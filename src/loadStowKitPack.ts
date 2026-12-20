@@ -9,6 +9,9 @@ const STOWKIT_CONFIG = {
 } as const;
 
 const packCache = new Map<string, StowKitPack>();
+/** Packs on their way. Everyone who asks in the meantime waits for the same one. */
+const coming = new Map<string, Promise<StowKitPack>>();
+const TRIES = 4;
 
 /** A short name for exactly these bytes. */
 function fingerprint(buffer: ArrayBuffer): string {
@@ -18,10 +21,31 @@ function fingerprint(buffer: ArrayBuffer): string {
   return `${buffer.byteLength.toString(36)}-${(h >>> 0).toString(36)}`;
 }
 
-export async function loadStowKitPack(packName: string): Promise<StowKitPack> {
+export function loadStowKitPack(packName: string): Promise<StowKitPack> {
   const cached = packCache.get(packName);
-  if (cached) return cached;
+  if (cached) return Promise.resolve(cached);
+  let pack = coming.get(packName);
+  if (!pack) {
+    pack = keepTrying(packName).finally(() => coming.delete(packName));
+    coming.set(packName, pack);
+  }
+  return pack;
+}
 
+/** A dropped connection should not leave anyone with the stand-in models for the whole visit. */
+async function keepTrying(packName: string): Promise<StowKitPack> {
+  for (let i = 1; ; i++) {
+    try {
+      return await load(packName);
+    } catch (err) {
+      if (i >= TRIES) throw err;
+      console.warn('Art pack failed, trying again', err);
+      await new Promise((r) => setTimeout(r, 1000 * i));
+    }
+  }
+}
+
+async function load(packName: string): Promise<StowKitPack> {
   if (import.meta.env.DEV) {
     await AssetMemoryCache.clear();
   }

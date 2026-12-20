@@ -187,7 +187,7 @@ function App() {
       if (l) setOnline(true);
     });
     // Never keep anybody waiting for paint. Whatever is still on its way puts itself on when it arrives.
-    const soon = new Promise((r) => setTimeout(r, 4500));
+    const soon = new Promise((r) => setTimeout(r, 12000));
     void Promise.race([game.loaded, soon]).then(() => {
       bootTo(1);
       game.friends.start();
