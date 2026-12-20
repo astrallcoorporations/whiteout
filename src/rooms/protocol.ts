@@ -20,24 +20,30 @@ export interface RideState {
   move: string;
 }
 
-export const FLAG = { grounded: 1, tuck: 2, braking: 4, dead: 8, cable: 16, left: 32 } as const;
+export const FLAG = { grounded: 1, tuck: 2, braking: 4, dead: 8, cable: 16, left: 32, wings: 64, chute: 128 } as const;
 
 export const RACE_TRACKS = 8;
 export const MAX_RACERS = 4;
+/** Racers and everyone watching them. */
+export const MAX_SEATS = 10;
+export const EMOTES = ['GG!', 'Nice one!', 'Hahaha!', 'Catch me!'];
 
 export type ToServer =
-  | { type: 'ready'; name: string; look: number; sled: boolean; hold: boolean }
+  | { type: 'ready'; look: number; sled: boolean }
   | { type: 'go' }
   | { type: 'ride'; state: RideState }
   | { type: 'hit'; to: string; side: number }
-  | { type: 'done'; time: number };
+  | { type: 'done'; time: number }
+  | { type: 'emote'; n: number };
 
 export type ToClient =
   | { type: 'lobby'; seats: Seat[]; track: number; goAt: number | null; racing: boolean }
   | { type: 'start'; track: number; at: number; racers: Seat[] }
+  /** The same race, for somebody who is not in it. */
+  | { type: 'watch'; track: number; at: number; racers: Seat[] }
+  | { type: 'shout'; id: string; n: number }
   | { type: 'rider'; id: string; state: RideState }
   | { type: 'struck'; side: number }
   | { type: 'finished'; id: string; time: number }
   | { type: 'gone'; id: string };
 
-export type Protocol = ToServer | ToClient;

@@ -44,6 +44,9 @@ export class HudView {
     const dt = Math.min(0.1, (now - this.lastTime) / 1000);
     this.lastTime = now;
 
+    this.attr('event', t.course === 'glide' ? 'glide' : 'ski');
+    this.attr('watching', t.watching ? 'yes' : 'no');
+    this.text('watching', t.watching);
     this.text('place', String(t.place));
     this.text('field', `/${t.racers.filter((r) => !r.away).length}`);
     if (t.place !== this.lastPlace) {
@@ -70,6 +73,14 @@ export class HudView {
     if (t.combo > this.lastCombo) this.bump('combo', 1.5);
     this.lastCombo = t.combo;
 
+    if (String(t.combo) !== this.cache.get('n:combo')) {
+      this.cache.set('n:combo', String(t.combo));
+      this.bump('multi', 1.4);
+    }
+    this.text('multi', `x${t.combo}`);
+    this.text('multiScore', Math.floor(this.shownScore).toLocaleString());
+    this.arc('multiArc', Math.min(1, t.combo / 9));
+
     const kmh = t.speed * 3.6;
     this.text('speed', String(Math.round(kmh)));
     this.arc('speedArc', Math.min(1, kmh / DIAL_MAX));
@@ -92,6 +103,15 @@ export class HudView {
       this.style('stick', 'transform', `translate(${t.stick.x.toFixed(0)}px, ${t.stick.y.toFixed(0)}px)`);
       this.style('stickDot', 'transform', `translateX(${t.stick.dx.toFixed(0)}px)`);
     }
+
+    t.racers.forEach((r, i) => {
+      if (!i) return;
+      const on = r.tag !== null && r.say !== '';
+      this.style(`say${i}`, 'opacity', on ? '1' : '0');
+      if (!on) return;
+      this.text(`say${i}`, r.say);
+      this.style(`say${i}`, 'transform', `translate(${(r.tag!.x * 100).toFixed(2)}vw, ${(r.tag!.y * 100).toFixed(2)}vh) translate(-50%, -100%)`);
+    });
 
     this.attr('air', t.airborne ? 'yes' : 'no');
     const off = Math.max(-1, Math.min(1, t.landingError / 1.35));

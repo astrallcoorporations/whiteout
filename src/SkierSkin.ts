@@ -62,16 +62,18 @@ export function outfitMaterial(source: THREE.Material, outfit: Outfit | null): T
   const jacket = new THREE.Color(outfit.jacket);
   const trim = new THREE.Color(outfit.trim);
   const eyes = { value: 0 };
+  const pattern = { value: outfit.pattern ?? 0 };
   mat.userData['eyes'] = eyes;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms['uEyes'] = eyes;
+    shader.uniforms['uPattern'] = pattern;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float limb;\nvarying float vLimb;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLimb = limb;');
+      .replace('#include <common>', '#include <common>\nattribute float limb;\nvarying float vLimb;\nvarying vec3 vCloth;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLimb = limb;\nvCloth = position;');
     shader.uniforms['uJacket'] = { value: jacket };
     shader.uniforms['uTrim'] = { value: trim };
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uJacket;\nuniform vec3 uTrim;\nuniform float uEyes;\nvarying float vLimb;')
+      .replace('#include <common>', '#include <common>\nuniform vec3 uJacket;\nuniform vec3 uTrim;\nuniform float uEyes;\nuniform float uPattern;\nvarying float vLimb;\nvarying vec3 vCloth;')
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
@@ -81,12 +83,23 @@ export function outfitMaterial(source: THREE.Material, outfit: Outfit | null): T
           vec3 c = diffuseColor.rgb;
           float red = smoothstep(0.06, 0.2, c.r - max(c.g, c.b) * 1.35) * (1.0 - smoothstep(0.13, 0.24, c.g / max(c.r, 0.01)));
           float blue = smoothstep(0.03, 0.14, c.b - c.r * 1.5);
-          diffuseColor.rgb = mix(c, uJacket * (0.25 + c.r * 1.5), red);
+          // Printed cloth: the second colour laid over the jacket in one of a few designs.
+          vec3 q = vCloth * 1.0;
+          float print = 0.0;
+          if (uPattern > 0.5) {
+            float w = fwidth(q.y) * 1.2 + 1e-5;
+            if (uPattern < 1.5) { float v = fract(q.y * 7.0); print = smoothstep(0.62 - w * 7.0, 0.62, v) * (1.0 - smoothstep(0.98, 1.0, v)); }
+            else if (uPattern < 2.5) { float v = fract((q.y + abs(q.x) * 0.9) * 5.0); print = smoothstep(0.5 - w * 5.0, 0.5, v); }
+            else if (uPattern < 3.5) { float v = sin(q.x * 21.0 + sin(q.y * 17.0) * 1.7) + sin(q.y * 23.0 + sin(q.z * 19.0 + q.x * 9.0) * 1.9); print = smoothstep(0.1, 0.2, v) * 0.75; }
+            else print = smoothstep(-0.004, 0.004, q.x);
+          }
+          vec3 cloth = mix(uJacket, uPattern > 2.5 && uPattern < 3.5 ? uJacket * 0.35 : uTrim, print);
+          diffuseColor.rgb = mix(c, cloth * (0.25 + c.r * 1.5), red);
           diffuseColor.rgb = mix(diffuseColor.rgb, uTrim * (0.15 + c.b * 1.7), blue * (1.0 - red));
         }`,
       );
   };
-  mat.userData['wear'] = { jacket, trim };
+  mat.userData['wear'] = { jacket, trim, pattern };
   // Same program for every outfit; only the uniforms differ.
   mat.customProgramCacheKey = () => 'skier-outfit';
   return mat;

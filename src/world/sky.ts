@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Build, wobble } from './build';
 import { blankTexture } from './realism';
 
-export const SUN_DIR = new THREE.Vector3(-0.45, 0.42, -1).normalize();
+export const SUN_DIR = new THREE.Vector3(-0.62, 0.36, -1).normalize();
 
 export interface SkyUniforms {
   [name: string]: THREE.IUniform;

@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "stringId": "bobble_file",
+  "tags": [],
+  "pack": "default",
+  "type": "glbContainer",
+  "children": [
+    {
+      "name": "texture_0.jpg",
+      "childType": "texture",
+      "stringId": "bobble_texture",
+      "quality": "fastest",
+      "resize": "quarter",
+      "filtering": "linear",
+      "generateMipmaps": true
+    },
+    {
+      "name": "mesh_0",
+      "childType": "staticMesh",
+      "stringId": "bobble",
+      "dracoQuality": "balanced",
+      "materialOverrides": {
+        "0": "bobble.glb/material_0.stowmat"
+      }
+    },
+    {
+      "name": "material_0.stowmat",
+      "childType": "materialSchema",
+      "stringId": "bobble_material",
+      "materialConfig": {
+        "schemaId": "",
+        "properties": [
+          {
+            "fieldName": "BaseColor",
+            "fieldType": "texture",
+            "previewFlag": "mainTex",
+            "value": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "textureAsset": "bobble.glb/texture_0.jpg"
+          },
+          {
+            "fieldName": "Tint",
+            "fieldType": "color",
+            "previewFlag": "tint",
+            "value": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "textureAsset": null
+          },
+          {
+            "fieldName": "Metallic",
+            "fieldType": "float",
+            "previewFlag": "none",
+            "value": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "textureAsset": null
+          },
+          {
+            "fieldName": "Roughness",
+            "fieldType": "float",
+            "previewFlag": "none",
+            "value": [
+              0.8,
+              0,
+              0,
+              0
+            ],
+            "textureAsset": null
+          }
+        ]
+      }
+    }
+  ]
+}

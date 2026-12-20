@@ -1,3 +1,5 @@
+import type { ToClient, ToServer } from './protocol';
+
 /** What the friends list and the lounge say to each other. */
 export interface Friend {
   id: string;
@@ -7,6 +9,13 @@ export interface Friend {
 }
 
 export type LoungeProtocol =
+  | ToServer
+  | ToClient
+  // Into a race: 'quick' for anyone's, 'friends' for a new party, or the code of one. And out again.
+  | { type: 'enter'; how: string }
+  | { type: 'exit' }
+  | { type: 'entered'; code: string; open: boolean }
+  | { type: 'refused'; text: string }
   // From a player
   | { type: 'add'; code: string }
   | { type: 'meet'; id: string }

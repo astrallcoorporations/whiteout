@@ -11,13 +11,13 @@ export interface Track extends Course {
 /** Eight races. Each one brings something new, then mixes it with what came before. A top-three finish opens the next. */
 export const TRACKS: Track[] = [
   {
-    id: 'first-light', name: 'First Light', about: 'Big jumps and one big surprise', seed: 1, zone: 0, bend: 0.7, hazard: 0, length: 1200,
-    slideAt: 850, slidePace: 29, peaks: [760], mix: ['ramp', 'bigRamp'], pace: [28, 31, 35],
-    sections: [{ type: 'routes', s: 400, len: 190, deep: 24, side: 1 }],
+    id: 'first-light', name: 'First Light', about: 'Big jumps and one big surprise', seed: 1, zone: 0, bend: 0.7, hazard: 0, length: 1400,
+    slideAt: 850, slidePace: 29, peaks: [760], mix: ['ramp', 'bigRamp'], pace: [28.5, 31, 35],
+    sections: [{ type: 'routes', s: 400, len: 190, deep: 24, side: 1 }, { type: 'drop', s: 980, len: 90, deep: 42 }],
   },
   {
     id: 'timberline', name: 'Timberline', about: 'Over, under or by cable car. Then run', seed: 5, zone: 0, bend: 1.05, hazard: 1, length: 1600,
-    slideAt: 770, slidePace: 33, peaks: [1000], mix: ['ramp', 'logs'], pace: [40, 44, 50],
+    slideAt: 770, slidePace: 33, peaks: [1000], mix: ['ramp', 'logs'], pace: [42, 47, 54],
     sections: [{ type: 'chicane', s: 260, len: 140 }, { type: 'routes', s: 600, len: 200, deep: 24, side: -1 }, { type: 'bends', s: 1240, len: 180, side: 1 }],
   },
   {
@@ -34,7 +34,7 @@ export const TRACKS: Track[] = [
     id: 'ember-descent', name: 'Ember Descent', about: 'High bridges, long drops, no mercy', seed: 22, zone: 2, bend: 1.3, hazard: 1.3, length: 2400,
     slideAt: 960, slidePace: 38, peaks: [880, 1800], mix: ['ramp', 'logs', 'bigRamp', 'gates'], pace: [58, 64, 73],
     sections: [
-      { type: 'drop', s: 280, len: 50, deep: 45 }, { type: 'routes', s: 520, len: 200, deep: 30, side: 1 }, { type: 'drop', s: 1060, len: 70, deep: 75 },
+      { type: 'drop', s: 280, len: 50, deep: 45 }, { type: 'routes', s: 520, len: 200, deep: 30, side: 1 }, { type: 'drop', s: 1060, len: 80, deep: 52 },
       { type: 'bends', s: 1330, len: 240, side: -1 }, { type: 'split', s: 2060, len: 130, side: -1 },
     ],
   },
@@ -43,7 +43,7 @@ export const TRACKS: Track[] = [
     slideAt: 920, slidePace: 39, peaks: [1080, 2030, 2620], mix: ['ramp', 'logs', 'crevasse', 'gates', 'bigRamp'], pace: [65, 71, 81],
     sections: [
       { type: 'canyon', s: 250, len: 170 }, { type: 'ice', s: 540, len: 110 }, { type: 'routes', s: 730, len: 190, deep: 30, side: 1 },
-      { type: 'drop', s: 1250, len: 60, deep: 65 }, { type: 'bends', s: 1500, len: 240, side: 1 }, { type: 'ice', s: 2180, len: 100 }, { type: 'canyon', s: 2360, len: 130 },
+      { type: 'drop', s: 1250, len: 80, deep: 50 }, { type: 'bends', s: 1500, len: 240, side: 1 }, { type: 'ice', s: 2180, len: 100 }, { type: 'canyon', s: 2360, len: 130 },
     ],
   },
   {
@@ -59,7 +59,7 @@ export const TRACKS: Track[] = [
     slideAt: 1080, slidePace: 40, peaks: [1600, 2650], mix: ['ramp', 'bigRamp', 'logs', 'crevasse', 'gates'], pace: [79, 87, 100],
     sections: [
       { type: 'drop', s: 300, len: 55, deep: 80 }, { type: 'bends', s: 540, len: 220, side: -1 }, { type: 'canyon', s: 860, len: 150 },
-      { type: 'drop', s: 1230, len: 90, deep: 125 }, { type: 'bends', s: 1780, len: 240, side: 1 }, { type: 'ice', s: 2140, len: 110 },
+      { type: 'drop', s: 1230, len: 100, deep: 75 }, { type: 'bends', s: 1780, len: 240, side: 1 }, { type: 'ice', s: 2140, len: 110 },
       { type: 'routes', s: 2330, len: 200, deep: 32, side: -1 }, { type: 'bends', s: 2810, len: 240, side: -1 },
     ],
   },
@@ -112,7 +112,14 @@ export function dailyTrack(day: number): Track {
 
 export const TODAY: Track = dailyTrack(dayNumber());
 
-export const trackById = (id: string): Track | null => TRACKS.find((t) => t.id === id) ?? (id === TODAY.id ? TODAY : null);
+/** No snow under you at all: off the edge and down through the rings. */
+export const GLIDE: Track = {
+  id: 'glide', name: 'Free Fall', about: 'Off the edge on a glider. Thread the rings, do not touch the ground', seed: 3, zone: 2, bend: 1.15, hazard: 0, length: 2100, flying: true,
+  slideAt: null, slidePace: 0, peaks: [], mix: [], pace: [40, 45, 50],
+  sections: [{ type: 'leap', s: 44, len: 2030, deep: 70 }],
+};
+
+export const trackById = (id: string): Track | null => TRACKS.find((t) => t.id === id) ?? (id === TODAY.id ? TODAY : id === GLIDE.id ? GLIDE : null);
 export const courseById = (id: string): Course => trackById(id) ?? OUTRUN;
 
 export interface Career {

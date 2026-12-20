@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SUN_DIR } from './World';
 
-const STREAKS = 220;
+const STREAKS = 80;
 const BOX = 40;
 const TRAIL_POINTS = 110;
 
@@ -145,7 +145,7 @@ export class Snowfall {
   }
 
   update(time: number, eye: THREE.Vector3, vel: { vx: number; vy: number; vz: number }, stretch: number, rush = 0) {
-    (this.mesh.material as THREE.LineBasicMaterial).opacity = 0.55 + rush * 0.4;
+    (this.mesh.material as THREE.LineBasicMaterial).opacity = 0.2 + rush * 0.18;
     const line = this.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
     const wrap = (v: number, c: number) => c + ((((v - c + BOX / 2) % BOX) + BOX) % BOX) - BOX / 2;
     for (let i = 0; i < STREAKS; i++) {

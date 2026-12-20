@@ -1,4 +1,4 @@
-import RundotGameAPI from '@series-inc/rundot-game-sdk/api';
+import { fetchBig } from './asset';
 
 /**
  * Effects are synthesised, so they can follow speed, danger and slow motion every frame. The music is
@@ -188,7 +188,7 @@ export class SkiAudio {
   private async loadSongs(rig: Rig) {
     for (const song of [this.want, ...SONGS.filter((s) => s !== this.want)]) {
       try {
-        const file = await RundotGameAPI.cdn.fetchAsset(`score_${song}.mp3`);
+        const file = await fetchBig(`score_${song}.mp3`);
         this.loops[song] = seamless(rig.ctx, await rig.ctx.decodeAudioData(await file.arrayBuffer()), SKIP[song]);
         this.safe(() => this.mixSongs());
       } catch {

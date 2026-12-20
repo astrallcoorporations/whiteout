@@ -1,3 +1,4 @@
+import fs from 'fs';
 import path from 'path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -5,11 +6,29 @@ import { rundotGameLibrariesPlugin, rundotMultiplayerPlugin } from '@series-inc/
 
 // CDN assets in cdn/ folder are automatically served in dev mode
 
+/**
+ * Ship the art pack inside the build as well. RUN's asset CDN only answers through its own page, and slowly,
+ * so this copy is the one the game uses. It also makes the build work on any other host.
+ */
+function packInBuild() {
+  return {
+    name: 'pack-in-build',
+    apply: 'build' as const,
+    generateBundle(this: { emitFile: (f: { type: 'asset'; fileName: string; source: Uint8Array }) => void }) {
+      for (const f of fs.readdirSync('public/cdn-assets')) {
+        if (/\.(stow|mp3)$/.test(f)) this.emitFile({ type: 'asset', fileName: `pack/${f.replace('.stow', '.bin')}`, source: fs.readFileSync(path.join('public/cdn-assets', f)) });
+      }
+    },
+    transformIndexHtml: () => [{ tag: 'link', attrs: { rel: 'preload', href: './pack/default.bin', as: 'fetch', crossorigin: 'anonymous' }, injectTo: 'head' as const }],
+  };
+}
+
 export default defineConfig({
   plugins: [
     react(), // Must come first - handles JSX transform
     rundotGameLibrariesPlugin(),
     rundotMultiplayerPlugin(),
+    packInBuild(),
   ],
   base: './',
   server: {

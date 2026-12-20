@@ -37,9 +37,9 @@ export class ErrorBoundary extends Component<Props, State> {
       return (
         <div className="error-screen">
           <div className="error-icon">⚠️</div>
-          <h2 className="error-title">Something went wrong</h2>
+          <h2 className="error-title">{/webgl/i.test(this.state.error?.message ?? '') ? 'This browser cannot draw 3D' : 'Something went wrong'}</h2>
           <p className="error-message">
-            {this.state.error?.message || 'An unexpected error occurred'}
+            {/webgl/i.test(this.state.error?.message ?? '') ? 'Turn on hardware acceleration in your browser settings, or try Chrome, Edge or Safari' : this.state.error?.message || 'An unexpected error occurred'}
           </p>
           <button className="error-reload" onClick={this.handleReload}>
             Reload App

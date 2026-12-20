@@ -1,4 +1,4 @@
-import RundotGameAPI from '@series-inc/rundot-game-sdk/api';
+import { fetchBig } from './asset';
 import { bootTo } from './boot';
 import { StowKitLoader, AssetMemoryCache, type StowKitPack } from '@series-inc/stowkit-three-loader';
 
@@ -26,7 +26,7 @@ export async function loadStowKitPack(packName: string): Promise<StowKitPack> {
     await AssetMemoryCache.clear();
   }
 
-  const blob = await RundotGameAPI.cdn.fetchAsset(`${packName}.stow`);
+  const blob = await fetchBig(`${packName}.stow`);
   const arrayBuffer = await blob.arrayBuffer();
   bootTo(0.8);
 

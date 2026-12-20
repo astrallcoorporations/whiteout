@@ -1,14 +1,11 @@
 import { useState } from 'react';
-import type { Lobby } from '../Online';
-import { MAX_RACERS } from '../rooms/protocol';
-import { OUTFITS } from '../models';
 import type { FriendList } from '../Friends';
+import type { Lobby } from '../Online';
+import { EMOTES, MAX_RACERS } from '../rooms/protocol';
 import { FriendsPanel } from './FriendsPanel';
-import { Face } from './Medal';
 import { pick } from './Home';
 
 interface LobbyProps {
-  /** Null before you have chosen how to race. */
   lobby: Lobby | null;
   onJoin: (how: string) => void;
   onGo: () => void;
@@ -19,89 +16,119 @@ interface LobbyProps {
   onAccept: (id: string) => void;
   onDrop: (id: string) => void;
   onInviteFriend: (id: string) => void;
+  onWatchFriend: (id: string) => void;
+  onEmote: (n: number) => void;
 }
 
-/** Counts down on its own in CSS, so nothing here has to re-render every second. */
-const Countdown = ({ until }: { until: number }) => {
-  const seconds = Math.max(1, Math.ceil((until - Date.now()) / 1000));
-  return <i key={until} className="starting" style={{ animationDuration: `${seconds}s` }} />;
-};
+/** The bar empties on its own in CSS, so nothing here has to re-render every second. */
+const Countdown = ({ until }: { until: number }) => <i key={until} className="starting" style={{ animationDuration: `${Math.max(1, Math.ceil((until - Date.now()) / 1000))}s` }} />;
 
-/** Race real people: find anyone, or bring your own friends. */
-export function LobbyScreen({ lobby, onJoin, onGo, onInvite, onBack, friends, onAdd, onAccept, onDrop, onInviteFriend }: LobbyProps) {
+/** Everyone in the party stands on the snow in front of you, with their name at their feet. Empty places are a plus. */
+export function LobbyScreen({ lobby, onJoin, onGo, onInvite, onBack, friends, onAdd, onAccept, onDrop, onInviteFriend, onWatchFriend, onEmote }: LobbyProps) {
+  const [inviting, setInviting] = useState(false);
   const [code, setCode] = useState('');
   const here = lobby?.status === 'waiting' || lobby?.status === 'racing' ? lobby : null;
+  const me = here?.seats.find((s) => s.id === here.you);
+  const party = here ? [me, ...here.seats.filter((s) => s.id !== here.you)] : [];
   const ready = here?.seats.filter((s) => s.ready).length ?? 0;
+  const searching = here !== null && !here.hold;
+  const waiting = friends.asks.length;
+  const title = !here ? (lobby?.status === 'error' ? lobby.message : 'Connecting') : here.goAt && ready > 1 ? 'Get ready' : searching ? 'Finding racers' : party.length > 1 ? 'Your party' : 'Your lobby';
   return (
-    <div className="screen home lobby">
+    <div className="screen lobby">
       <header>
-        <h1>Online</h1>
-        <button type="button" className="text-btn" onClick={pick(onBack)}>
-          Back
-        </button>
+        <div>
+          <h1>{title}</h1>
+          {here && <p>{searching && ready < 2 ? 'Nobody in 20 seconds? You race Moose, Yuki and Bjorn' : `Next up: ${here.track}`}</p>}
+          {here?.goAt && <Countdown until={here.goAt} />}
+        </div>
+        <nav>
+          <button type="button" className="text-btn" aria-expanded={inviting} onClick={pick(() => setInviting(!inviting))}>
+            Friends{waiting ? ` (${waiting})` : ''}
+          </button>
+          <button type="button" className="text-btn" onClick={pick(onBack)}>
+            Leave
+          </button>
+        </nav>
       </header>
-      <main>
-        {here ? (
-          <section className="panel room">
-            <p>{here.track}</p>
-            <h2>{ready < 2 ? (here.hold ? 'Waiting for friends' : 'Finding racers') : here.goAt || here.status === 'racing' ? 'Get ready' : 'Ready when you are'}</h2>
-            {ready < 2 && !here.hold && <p className="note">If nobody shows up you race Moose, Yuki and Bjorn</p>}
-            {here.goAt && <Countdown until={here.goAt} />}
-            <ol>
-              {Array.from({ length: MAX_RACERS }, (_, i) => {
-                const seat = here.seats[i];
-                return (
-                  <li key={seat?.id ?? i} className={seat?.id === here.you ? 'you' : undefined} data-empty={!seat || undefined}>
-                    {seat && <Face outfit={OUTFITS[seat.look] ?? OUTFITS[0]!} />}
-                    <span>{seat ? seat.name : 'Open'}</span>
-                  </li>
-                );
-              })}
-            </ol>
-            <p>
-              Code <b className="code">{here.code}</b>
-            </p>
-            <div className="actions">
-              {here.hold && (
-                <button type="button" className="cta" disabled={ready < 2} onClick={pick(onGo)}>
-                  Start
+
+      {inviting && (
+        <aside>
+          {here && (
+            <section className="share">
+              <h2>Bring somebody</h2>
+              <p>
+                Room code <b className="code">{here.code}</b>
+              </p>
+              <div className="actions">
+                {here.link && (
+                  <a href={`https://wa.me/?text=${encodeURIComponent(`Race me down the mountain: ${here.link}`)}`} target="_blank" rel="noreferrer">
+                    WhatsApp
+                  </a>
+                )}
+                <button type="button" onClick={pick(onInvite)}>
+                  Copy link
                 </button>
-              )}
-              <button type="button" className={here.hold ? 'text-btn' : 'cta'} onClick={pick(onInvite)}>
-                Share a link
-              </button>
-            </div>
-          </section>
-        ) : (
-          <section className="panel room">
-            <h2>{lobby?.status === 'joining' ? 'Connecting' : lobby?.status === 'error' ? lobby.message : 'Race real people'}</h2>
-            {lobby?.status !== 'joining' && (
-              <>
-                <div className="actions">
-                  <button type="button" className="cta" onClick={pick(() => onJoin('quick'))}>
-                    Quick race
-                  </button>
-                  <button type="button" className="text-btn" onClick={pick(() => onJoin('friends'))}>
-                    Race friends
-                  </button>
-                </div>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (code.trim().length > 3) onJoin(code);
-                  }}
-                >
-                  <input value={code} maxLength={8} placeholder="Room code" aria-label="Room code" autoComplete="off" onChange={(e) => setCode(e.currentTarget.value.toUpperCase())} />
-                  <button type="submit" className="text-btn" disabled={code.trim().length < 4}>
-                    Join
-                  </button>
-                </form>
-              </>
-            )}
-          </section>
+              </div>
+              <p className="note">Paste the link in Discord or Instagram. It opens right in this lobby</p>
+              {here.qr && <img src={here.qr} alt="Scan to join this lobby" width="132" height="132" />}
+            </section>
+          )}
+          <FriendsPanel list={friends} onAdd={onAdd} onAccept={onAccept} onDrop={onDrop} onInvite={onInviteFriend} onWatch={onWatchFriend} />
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (code.trim().length > 3) onJoin(code);
+            }}
+          >
+            <input value={code} maxLength={8} placeholder="Room code" aria-label="Room code" autoComplete="off" onChange={(e) => setCode(e.currentTarget.value.toUpperCase())} />
+            <button type="submit" className="text-btn" disabled={code.trim().length < 4}>
+              Join
+            </button>
+          </form>
+        </aside>
+      )}
+
+      <footer>
+        {here && (
+          <ol>
+            {Array.from({ length: MAX_RACERS }, (_, i) => {
+              const seat = party[i];
+              return (
+                <li key={seat?.id ?? i} data-said={(seat && here.said[seat.id]) || undefined} className={i === 0 ? 'you' : undefined}>
+                  {seat ? (
+                    <b>{i === 0 ? `${seat.name} (you)` : seat.name}</b>
+                  ) : (
+                    <button type="button" className="plus" aria-label="Invite somebody" onClick={pick(() => setInviting(true))}>
+                      +
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
         )}
-        <FriendsPanel list={friends} onAdd={onAdd} onAccept={onAccept} onDrop={onDrop} onInvite={onInviteFriend} />
-      </main>
+        {here && party.length > 1 && (
+          <div className="emotes" role="group" aria-label="Say something">
+            {EMOTES.map((e, i) => (
+              <button key={e} type="button" onClick={pick(() => onEmote(i))}>
+                {e}
+              </button>
+            ))}
+          </div>
+        )}
+        {here ? (
+          <button type="button" className="cta" disabled={searching} onClick={pick(() => (ready > 1 ? onGo() : onJoin('quick')))}>
+            {searching ? 'Searching' : ready > 1 ? 'Start race' : 'Find a race'}
+          </button>
+        ) : (
+          lobby?.status === 'error' && (
+            <button type="button" className="cta" onClick={pick(() => onJoin('friends'))}>
+              Try again
+            </button>
+          )
+        )}
+      </footer>
     </div>
   );
 }

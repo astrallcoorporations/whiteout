@@ -13,6 +13,8 @@ const LensShader = {
     ice: { value: null as THREE.Texture | null },
     blur: { value: 0 },
     rush: { value: 0 },
+    golden: { value: 0 },
+    amber: { value: 0 },
     frost: { value: 0 },
     rage: { value: 0 },
     danger: { value: 0 },
@@ -25,7 +27,7 @@ const LensShader = {
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
     uniform sampler2D tDiffuse; uniform sampler2D ice;
-    uniform float blur, rush, frost, rage, danger, focus, flash, time;
+    uniform float blur, rush, golden, amber, frost, rage, danger, focus, flash, time;
     uniform vec3 sun; uniform vec3 sunColor;
     varying vec2 vUv;
     #ifdef LITE
@@ -103,6 +105,21 @@ const LensShader = {
         vec2 ghost = (vec2(0.5) - sun.xy) * 0.55 + 0.5;
         float ring = length((vUv - ghost) * vec2(aspect, 1.0));
         col += sunColor.bgr * sun.z * smoothstep(0.07, 0.05, ring) * 0.035;
+        // A starburst, as through a stopped-down lens: long thin points turning very slowly.
+        float spin = atan(toSun.y, toSun.x * aspect) + time * 0.02;
+        float points = pow(abs(cos(spin * 4.0)), 150.0) + 0.45 * pow(abs(cos(spin * 4.0 + 0.6)), 260.0);
+        float burst = points * exp(-reach * 5.0) + exp(-reach * 19.0) * 1.1;
+        col += mix(sunColor * 0.95, vec3(1.0, 0.72, 0.34), amber) * sun.z * burst * (0.22 + golden * 0.75);
+        // Coloured ghosts strung out across the frame from the sun.
+        if (golden > 0.02) {
+          for (int i = 0; i < 3; i++) {
+            float k = 0.5 + float(i) * 0.42;
+            vec2 c = sun.xy + (vec2(0.5) - sun.xy) * 2.0 * k;
+            float d = length((vUv - c) * vec2(aspect, 1.0));
+            vec3 tint = i == 0 ? vec3(1.0, 0.45, 0.2) : i == 1 ? vec3(0.35, 0.8, 0.5) : vec3(0.6, 0.35, 0.8);
+            col += tint * smoothstep(0.05 + 0.03 * float(i), 0.0, d) * 0.13 * golden * sun.z;
+          }
+        }
       }
 
       // Glow: anything brighter than lit snow spills into what is next to it.
@@ -119,10 +136,19 @@ const LensShader = {
       // Grade: heavy contrast, held-back colour, steel-blue shadows under amber light, and a little film grain.
       col = min(col, vec3(1.0));
       float l = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(vec3(l), col, 1.04);
+      col = mix(vec3(l), col, 0.94);
       col = mix(col, col * col * (3.0 - 2.0 * col), 0.5);
       col += mix(vec3(-0.022, 0.0, 0.034), vec3(0.03, 0.013, -0.018), l);
       col += (hash(gl_FragCoord.xy * 0.71 + time) - 0.5) * 0.02;
+      // Golden hour: everything facing away from the sun falls to silhouette, and the air itself turns amber.
+      if (golden > 0.004) {
+        float g = dot(col, vec3(0.3, 0.55, 0.15));
+        vec3 dusk = mix(vec3(0.035, 0.016, 0.012), vec3(1.06, 0.6, 0.24), smoothstep(0.12, 0.95, g));
+        dusk += vec3(0.32, 0.3, 0.2) * smoothstep(0.82, 1.15, g);
+        col = mix(col, mix(dusk, col * dusk * 1.5, 0.3), golden * 0.86 * amber);
+        // Elsewhere only the contrast of shooting into the light.
+        col = mix(col, col * smoothstep(-0.1, 0.75, g) * 1.12, golden * 0.6 * (1.0 - amber));
+      }
       // Focus: the world drains to cold steel while anything gold or red keeps its colour.
       if (focus > 0.004) {
         float warm = smoothstep(0.08, 0.32, col.r - col.b);
@@ -148,7 +174,7 @@ const LensShader = {
         float run = fract(far * (0.5 + r1 * 0.5) - time * (2.4 + r1 * 2.2) + r1 * 9.0);
         float thin = 1.0 - smoothstep(0.0, 0.16 + 0.2 * r1, abs(fract(lane) - 0.5));
         float streak = thin * smoothstep(0.55, 0.95, run) * (1.0 - smoothstep(0.95, 1.0, run)) * step(0.5, r1);
-        col = mix(col, vec3(1.0), streak * rush * smoothstep(0.36, 0.95, far) * 0.75);
+        col = mix(col, vec3(1.0), streak * rush * smoothstep(0.42, 1.0, far) * 0.5);
       }
 
       // Powder curls in from the sides as the avalanche closes.
@@ -168,6 +194,10 @@ export interface LensState {
   sunColor: THREE.Color;
   blur: number;
   rush: number;
+  /** 0..1: the trick camera's sunset. */
+  golden: number;
+  /** 1 on the golden mountain, where that sunset turns everything amber. 0 elsewhere: same shot, its own light. */
+  amber: number;
   frost: number;
   rage: number;
   danger: number;

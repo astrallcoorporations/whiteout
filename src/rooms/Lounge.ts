@@ -1,5 +1,6 @@
 import { GameRoom, type GameMessage, type Player } from '@series-inc/rundot-game-sdk/mp-server';
 import type { LoungeProtocol } from './lounge-protocol';
+import { Race, type Venue } from './Race';
 
 /** One player's card, kept in the game's database. */
 interface Card {
@@ -22,10 +23,20 @@ const QUIET = 90_000; // ms before the same news about the same person is worth 
 const cardKey = (id: string) => `friend:card:${id}`;
 const codeKey = (code: string) => `friend:code:${code}`;
 
-/** Where everyone with the game open can be found: friends, invites, and who is looking for a race. */
+/** Where everyone with the game open can be found: friends, invites, and every race being run. */
 export default class Lounge extends GameRoom<LoungeProtocol> {
   private here = new Map<string, Here>();
   private said = new Map<string, number>();
+  private races = new Map<string, Race>();
+  /** Which race each player is in. */
+  private at = new Map<string, Race>();
+  private venue: Venue = {
+    send: (id, message) => {
+      if (this.isOn(id)) this.sendTo(id, message);
+    },
+    later: (name, act, ms) => this.clock.setTimeout(name, act, ms),
+    cancel: (name) => this.clock.clear(name),
+  };
 
   onCreate() {
     this.clock.setInterval('roll', () => this.roll(), 4000);
@@ -46,6 +57,7 @@ export default class Lounge extends GameRoom<LoungeProtocol> {
   }
 
   onPlayerLeave(player: Player) {
+    this.exit(player.id);
     this.here.delete(player.id);
     void this.refreshFriends(player.id);
   }
@@ -56,6 +68,7 @@ export default class Lounge extends GameRoom<LoungeProtocol> {
       const on = this.players.get(id)?.connected ?? false;
       if (on === at.connected) continue;
       at.connected = on;
+      if (!on) this.exit(id);
       void this.refreshFriends(id);
     }
     const now = Date.now();
@@ -68,6 +81,20 @@ export default class Lounge extends GameRoom<LoungeProtocol> {
     if (!me) return;
     try {
       switch (payload.type) {
+        case 'enter':
+          await this.enter(sender.id, me.name, String(payload.how));
+          break;
+        case 'exit':
+          this.exit(sender.id);
+          break;
+        case 'ready':
+        case 'go':
+        case 'ride':
+        case 'hit':
+        case 'done':
+        case 'emote':
+          this.at.get(sender.id)?.hear(sender.id, payload);
+          break;
         case 'add': {
           const found = await this.services.db.get(codeKey(String(payload.code).trim().toUpperCase().slice(0, 12)));
           const id = (found?.value as { id?: string } | undefined)?.id;
@@ -107,6 +134,48 @@ export default class Lounge extends GameRoom<LoungeProtocol> {
     } catch (err) {
       this.log.warn('lounge', { type: payload.type, err: String(err) });
       this.sendTo(sender.id, { type: 'said', text: 'That did not work. Try again' });
+    }
+  }
+
+  // --- Races -----------------------------------------------------------------
+
+  private async enter(id: string, name: string, how: string) {
+    this.exit(id);
+    // '@' and a friend's id: wherever they are.
+    if (how.startsWith('@')) {
+      const friend = how.slice(1);
+      const card = await this.read(id);
+      const there = card?.friends.includes(friend) ? this.at.get(friend) : undefined;
+      if (!there) return this.sendTo(id, { type: 'refused', text: 'They have left their race' });
+      how = there.code;
+    }
+    const code = how.trim().toUpperCase();
+    let race: Race | undefined;
+    if (how === 'quick') race = [...this.races.values()].filter((r) => r.open && !r.full && !r.running).sort((a, b) => b.size - a.size)[0];
+    else if (how !== 'friends') {
+      race = this.races.get(code);
+      const no = !race ? 'No race with that code' : race.packed || (race.full && !race.running) ? 'That race is full' : '';
+      if (no) return this.sendTo(id, { type: 'refused', text: no });
+    }
+    race ??= new Race(this.newCode(), how === 'quick', this.venue);
+    this.races.set(race.code, race);
+    this.at.set(id, race);
+    this.sendTo(id, { type: 'entered', code: race.code, open: race.open });
+    race.enter(id, name);
+  }
+
+  private exit(id: string) {
+    const race = this.at.get(id);
+    if (!race) return;
+    this.at.delete(id);
+    race.leave(id);
+    if (!race.size) this.races.delete(race.code);
+  }
+
+  private newCode(): string {
+    for (;;) {
+      const code = Array.from({ length: 6 }, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join('');
+      if (!this.races.has(code)) return code;
     }
   }
 

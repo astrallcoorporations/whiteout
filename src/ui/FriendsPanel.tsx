@@ -8,10 +8,11 @@ interface FriendsProps {
   onAccept: (id: string) => void;
   onDrop: (id: string) => void;
   onInvite: (id: string) => void;
+  onWatch: (id: string) => void;
 }
 
 /** Your code, who wants in, and who is around. */
-export function FriendsPanel({ list, onAdd, onAccept, onDrop, onInvite }: FriendsProps) {
+export function FriendsPanel({ list, onAdd, onAccept, onDrop, onInvite, onWatch }: FriendsProps) {
   const [code, setCode] = useState('');
   const [sure, setSure] = useState('');
   const short = code.trim().length < 4;
@@ -52,7 +53,11 @@ export function FriendsPanel({ list, onAdd, onAccept, onDrop, onInvite }: Friend
         {list.friends.map((f) => (
           <li key={f.id} data-online={f.online || undefined}>
             <span>{f.name}</span>
-            {f.online && f.racing && <small>Racing</small>}
+            {f.online && f.racing && (
+              <button type="button" className="text-btn" onClick={pick(() => onWatch(f.id))}>
+                Watch
+              </button>
+            )}
             {f.online && !f.racing && (
               <button type="button" className="text-btn" onClick={pick(() => onInvite(f.id))}>
                 Invite

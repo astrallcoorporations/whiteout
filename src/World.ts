@@ -27,6 +27,8 @@ import { rnd } from './world/build';
 import { ROCK_GLSL, blankTexture, firGeometry, firMaterial, loadSurfaces, stoneMaterial } from './world/realism';
 import { mountainRing, skyMesh, skyUniforms } from './world/sky';
 
+import { Range } from './world/range';
+
 export { SUN_DIR } from './world/sky';
 
 const AHEAD = 8;
@@ -289,6 +291,7 @@ export class World {
 
   private features = new Map<string, THREE.Group>();
   private lifts = new Map<number, Lift>();
+  private range = new Range(VIEW + (BEHIND + 1) * CHUNK_LEN);
   private gondolas: Pool;
 
   private tower = new THREE.Group();
@@ -354,7 +357,7 @@ export class World {
 
     this.sky = skyMesh(this.uniforms, phone);
     this.backdrop.add(this.sky, mountainRing(this.uniforms));
-    this.group.add(this.backdrop);
+    this.group.add(this.backdrop, this.range.mesh);
     this.look(0);
     void loadSurfaces()
       .then(({ cliff, stone, fir }) => {
@@ -386,6 +389,8 @@ export class World {
         slot.mesh.renderOrder = c - here + BEHIND;
       }
       this.streamStructures(s);
+      const { snow, rock } = paletteOf(zoneAt(s));
+      this.range.place((here - BEHIND) * CHUNK_LEN, snow, rock);
     }
     if (this.dirty) {
       this.dirty = false;
@@ -555,7 +560,8 @@ export class World {
           b = 0.78 * band;
         } else {
           const run = Math.abs(off) < halfAt(s) ? 1 : 0;
-          const bare = smoothstep(0.74 - n.y, 0, 0.14);
+          // The run itself keeps its snow however steep it gets. Only a sheer cliff shows rock.
+          const bare = smoothstep((run ? 0.4 : 0.74) - n.y, 0, 0.14);
           const band = (0.8 + 0.2 * Math.sin(y * 1.3 + s * 0.12)) * (0.92 + 0.08 * Math.sin(y * 4.1 + x));
           r = lerp(snow.r * (1 - run * 0.1), rock.r * band, bare);
           g = lerp(snow.g * (1 - run * 0.04), rock.g * band, bare);
@@ -774,6 +780,7 @@ export class World {
 
   dispose(): void {
     this.gone = true;
+    this.range.dispose();
     this.stoneMat.dispose();
     this.firMat?.dispose();
     this.group.traverse((o) => {

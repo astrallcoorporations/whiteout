@@ -102,6 +102,8 @@ export interface Course {
   zone: number;
   bend: number; // how twisty
   hazard: number; // how many trees and rocks stand on the run
+  /** Flown from start to finish on the glider, for rings. */
+  flying?: boolean;
   length: number; // metres to the finish, Infinity for the endless run
   slideAt: number | null; // where the avalanche breaks loose in a race
   slidePace: number; // its opening speed in a race
@@ -113,9 +115,10 @@ export interface Course {
 }
 
 export interface Section {
-  /** routes: the floor plunges away under a high bridge, with a cable car running down the other side.
+  /** leap: a sheer cliff right across the run. Fly, or fall.
+   *  routes: the floor plunges away under a high bridge, with a cable car running down the other side.
    *  split: a rock ridge forks the run. ice: no grip. canyon: walls close in. drop: the floor falls away. */
-  type: 'routes' | 'split' | 'ice' | 'canyon' | 'drop' | 'chicane' | 'bends';
+  type: 'leap' | 'routes' | 'split' | 'ice' | 'canyon' | 'drop' | 'chicane' | 'bends';
   s: number;
   len: number;
   /** For a split, the side the gold line takes. For bends, the way the first one goes. */
@@ -219,16 +222,17 @@ export function sectionsBetween(from: number, to: number): Section[] {
 const within = (x: Section, s: number, edge: number) => smooth(x.s, x.s + edge, s) * (1 - smooth(x.s + x.len - edge, x.s + x.len, s));
 
 const DROP = 15; // metres of extra fall in a drop
+const CLIFF = 24; // metres along the run from the edge of a leap to the foot of it
 const PLUNGE = 68; // metres the steep way down takes to fall
 
 /** Share of a section's extra fall behind you by `s`. */
-const fallBy = (x: Section, s: number) => (x.type === 'routes' ? smooth(x.s + 8, x.s + 8 + PLUNGE, s) : smooth(x.s, x.s + x.len, s));
+const fallBy = (x: Section, s: number) => (x.type === 'leap' ? smooth(x.s, x.s + CLIFF, s) : x.type === 'routes' ? smooth(x.s + 8, x.s + 8 + PLUNGE, s) : smooth(x.s, x.s + x.len, s));
 
 /** Total extra fall so far. */
 function fallen(s: number): number {
   if (isRace()) {
     let y = 0;
-    for (const x of course.sections) if (x.type === 'drop' || x.type === 'routes') y += (x.deep ?? DROP) * fallBy(x, s);
+    for (const x of course.sections) if (x.type === 'drop' || x.type === 'routes' || x.type === 'leap') y += (x.deep ?? DROP) * fallBy(x, s);
     return y;
   }
   const d = ACT_SECTIONS[0]!;
@@ -300,7 +304,7 @@ export function featureType(id: number): FeatureType {
   if (start + 60 > course.length) return 'none';
   // Nothing is built in a tunnel, at its mouth, or where you would land on its exit.
   if (peakNear(start + 40, 80, 130)) return 'none';
-  if (sectionAt('routes', start + 35, 70, 120)) return 'none';
+  if (sectionAt('routes', start + 35, 70, 120) || sectionAt('leap', start + 35, 75, 30)) return 'none';
   for (const type of ['split', 'ice', 'canyon', 'drop', 'chicane', 'bends'] as const) if (sectionAt(type, start + 35, 65, type === 'drop' ? 110 : 70)) return 'none';
   for (const s of [start - 30, start + 50, start + FEATURE_SPACING]) if (tunnelAt(s, 25)) return 'none';
   const type = PATTERN[(id + course.seed) % PATTERN.length]!;
@@ -328,7 +332,7 @@ export function getRamp(id: number): Ramp | null {
       big,
       x: trackCenter(lip) + (id === 0 ? 0 : (hash(id * 7.7) - 0.5) * 14),
       len: big ? 25 : 15 + hash(id * 5.3) * 4,
-      height: big ? 6.8 : 3 + hash(id * 9.9) * 1.6,
+      height: big ? 5.4 : 2.2 + hash(id * 9.9) * 1.2,
     };
     ramps.set(id, r);
   }
@@ -510,6 +514,36 @@ export function roofAt(c: Cable, s: number): { x: number; y: number } {
   return { x: x(s), y: Math.max(snow, y0 + (y1 - y0) * u - 3 * Math.sin(u * Math.PI)) };
 }
 
+export interface Ring {
+  id: string;
+  s: number;
+  x: number;
+  y: number;
+}
+export const RING = 7; // radius
+
+/** Hoops hung in the sky along the best way down from a leap. */
+export function ringsOf(x: Section): Ring[] {
+  if (course.flying) {
+    // A winding line of them all the way down: side to side, and up and over.
+    const out: Ring[] = [];
+    for (let i = 0, s = x.s + 130; s < course.length - 190; i++, s += 82) {
+      const p = trackCenter(s) + 13 * Math.sin(i * 1.25 + course.seed) * Math.min(1, i / 3);
+      out.push({ id: `sky${i}`, s, x: p, y: rimHeight(trackCenter(s), -s) + 33 + 15 * Math.sin(i * 0.83 + course.seed * 2) });
+    }
+    return out;
+  }
+  const reach = x.len * 0.66;
+  const deep = x.deep ?? 60;
+  // Measured from real flights: it goes down faster the taller the cliff.
+  const fall = 0.4 + Math.max(0, deep - 95) * 0.035;
+  return [0.17, 0.33, 0.49, 0.65, 0.81].map((u, i) => {
+    const s = x.s + reach * u;
+    const px = trackCenter(s) + (i % 2 ? 4 : -4) * Math.min(1, i);
+    return { id: `r${x.s}:${i}`, s, x: px, y: rimHeight(trackCenter(s), -s) + deep * (1 - Math.pow(u, 1.25) * fall) };
+  });
+}
+
 /** Where the gold line runs: a lazy weave down the valley that lines you up for every ramp and gate. */
 export function lineX(s: number): number {
   let x = trackCenter(s) + Math.sin(s / 38) * 5;
@@ -570,14 +604,14 @@ export function goldAt(id: number): Gold | null {
     for (const r of rampsNear(s)) {
       const d = s - r.lip;
       if (d < 0 || d > 75) continue;
-      y = Math.max(y, rimHeight(x, -s) + 0.95 + r.height + ((2 * r.height) / r.len) * d - (d * d) / 165);
+      y = Math.max(y, rimHeight(x, -s) + 0.95 + r.height + ((2 * r.height) / r.len) * d - (d * d) / 138);
     }
     // The line runs up over a peak before the peak exists, as a warning.
     y = Math.max(y, rimHeight(x, -s) + peakShape(x, s) + 0.95);
     const peak = peakNear(s, 0, 60);
     if (peak && s > peak.s) {
       const d = s - peak.s;
-      y = Math.max(y, rimHeight(x, -s) + 0.95 + PEAK_HEIGHT + ((2 * PEAK_HEIGHT) / PEAK_RUN) * d - (d * d) / 165);
+      y = Math.max(y, rimHeight(x, -s) + 0.95 + PEAK_HEIGHT + ((2 * PEAK_HEIGHT) / PEAK_RUN) * d - (d * d) / 138);
     }
     const deck = deckAt(x, s);
     if (deck !== null) y = Math.max(y, deck + 0.95);
@@ -668,6 +702,7 @@ export function obstaclesIn(chunk: number): Obstacle[] {
     if (tunnelAt(s, 40) && !tunnelAt(s, -30)) continue;
     const ways = sectionAt('routes', s, 12, 110);
     if (ways && (s > ways.s + ways.len || s < ways.s + PLUNGE + 20 || Math.abs(x - trackCenter(s)) > 5)) continue;
+    if (sectionAt('leap', s, 40, 20)) continue;
     if (peakNear(s, 50, 90) || sectionAt('ice', s, 10, 10) || sectionAt('bends', s, 20, 20) || sectionAt('drop', s, 10, 130)) continue;
     if (sectionAt('split', s, 12, 12) && Math.abs(x - trackCenter(s)) < 8) continue;
     if (Math.abs(x - trackCenter(s)) > halfAt(s) - 1) continue;

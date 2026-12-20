@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Outfit, Ride } from './models';
 import { makeSki } from './Ski';
 import { makeSled } from './Sled';
+import { dropChute, HATS, makeChute, makeHat, makeWings } from './Flight';
 import { SkierSkin, loadSkin } from './SkierSkin';
 import { height } from './terrain';
 import type { TrickPose } from './tricks';
@@ -247,6 +248,9 @@ export interface SkierPose {
   steer: number; // -1..1
   brake: number; // 0..1
   air: number; // 0..1
+  /** Flying on the wings, or hanging from the parachute. */
+  wings?: boolean;
+  chute?: boolean;
   tuck: number; // 0..1
   pushPhase: number; // 0..1, or below 0 when not poling
   trick?: { pose: TrickPose | null; spin: number; flip: number; roll: number; board: number };
@@ -286,6 +290,11 @@ export class Skier {
   private fists: THREE.Mesh[];
   private cuffs: THREE.Mesh[];
   private fp = false;
+  private air = { wings: 0, chute: 0 };
+  private wingSet: THREE.Group | null = null;
+  private canopy: THREE.Group | null = null;
+  private hat: THREE.Group | null = null;
+  private hatOn = 0;
   private upL = new THREE.Vector3();
   private upR = new THREE.Vector3();
   private stroke = { reach: 0, drive: 0, dip: 0, time: 0 };
@@ -361,7 +370,14 @@ export class Skier {
         this.realSkis = true;
       })
       .catch((err: unknown) => console.warn('Ski model unavailable, using the built-in one', err));
-    this.dressed = Promise.all([body, sledge, boards]).then(() => this.wear(this.outfit));
+    const wings = makeWings(o)
+      .then((g) => {
+        g.visible = false;
+        this.wingSet = g;
+        this.group.add(g);
+      })
+      .catch((err: unknown) => console.warn('Wings unavailable', err));
+    this.dressed = Promise.all([body, sledge, boards, wings]).then(() => this.wear(this.outfit));
   }
 
   /** The plain arms, used on their own in first person. */
@@ -374,14 +390,112 @@ export class Skier {
     return this.bones.slice(5, 9);
   }
 
+  private foldCanopy() {
+    if (!this.canopy) return;
+    this.group.remove(this.canopy);
+    dropChute(this.canopy);
+    this.canopy = null;
+  }
+
+  private putOn(index: number) {
+    this.hatOn = index;
+    if (this.hat) this.group.remove(this.hat);
+    this.hat = null;
+    void makeHat(index)
+      ?.then((hat) => {
+        // Changed their mind while it was being made.
+        if (this.hatOn !== index) return;
+        this.hat = hat;
+        this.group.add(hat);
+      })
+      .catch((err: unknown) => console.warn('Hat unavailable', err));
+  }
+
+  /**
+   * Off the edge: face down under the wings, or hanging below the canopy with the skis strapped to your back.
+   * Everything the ground pose worked out is eased over to this.
+   */
+  private fly(p: SkierPose) {
+    const { j } = this;
+    const wings = this.air.wings;
+    const chute = this.air.chute;
+    const on = Math.max(wings, chute);
+    if (this.wingSet) {
+      this.wingSet.visible = wings > 0.02;
+      // Snaps open a little past flat and settles.
+      const k = 1 + 2.7 * Math.pow(wings - 1, 3) + 1.7 * Math.pow(wings - 1, 2);
+      this.wingSet.scale.set(Math.max(0.02, k), Math.max(0.02, Math.min(1, wings * 1.5)), Math.max(0.02, Math.min(1, wings * 1.5)));
+    }
+    if (chute > 0.02 && !this.canopy) {
+      this.canopy = makeChute(this.outfit);
+      this.group.add(this.canopy);
+    }
+    if (this.canopy) this.canopy.visible = chute > 0.02;
+    for (const pole of this.poles) pole.visible = on < 0.3 && !this.sledding && !this.onFoot;
+    if (this.fp && this.wingSet) this.wingSet.visible = false;
+    if (on < 0.01) return;
+    const sway = Math.sin(p.time * 2.1) * 0.05 + p.steer * 0.16;
+    const flutter = Math.sin(p.time * 31) * 0.006;
+    const to = (n: Joint, prone: V3, hang: V3) => {
+      const [a, b] = [prone, hang];
+      const u = chute / Math.max(1e-4, wings + chute);
+      j[n].lerp(tmpA.set(mix(a[0], b[0] + sway * (1.6 - b[1]) * 0.5, u), mix(a[1], b[1], u), mix(a[2], b[2], u)), on);
+    };
+    const bank = p.steer * 0.12;
+    to('hip', [0, 1.0, 0.2], [0, 0.95, 0.05]);
+    to('chest', [0, 1.08 + flutter, -0.25], [0, 1.41, 0]);
+    to('head', [0, 1.2, -0.43], [0, 1.6, -0.06]);
+    for (const [s, sh, el, ha, hp, kn, an] of [[-1, 'shL', 'elL', 'haL', 'hpL', 'knL', 'anL'], [1, 'shR', 'elR', 'haR', 'hpR', 'knR', 'anR']] as const) {
+      to(sh, [s * 0.2, 1.08 - s * bank, -0.22], [s * 0.2, 1.41, 0]);
+      to(el, [s * 0.38, 0.98 - s * bank, -0.1], [s * 0.36, 1.58, -0.08]);
+      to(ha, [s * 0.44, 0.93 - s * bank, 0.14], [s * 0.24, 1.8 - Math.max(0, p.steer * s) * 0.3, -0.12]);
+      to(hp, [s * 0.11, 0.97, 0.26], [s * 0.11, 0.85, 0.05]);
+      to(kn, [s * 0.14, 0.98 + flutter * s, 0.67], [s * 0.13, 0.47, -0.1 + sway * s]);
+      to(an, [s * 0.15, 1.05 - flutter * s, 1.06], [s * 0.12, 0.08, 0.06 + sway * s]);
+      this.tips[s < 0 ? 0 : 1]!.set(j[ha].x + s * 0.1, j[ha].y - 0.2, j[ha].z + 1.1);
+    }
+    this.look.lerp(tmpA.set(p.steer * 0.2, 0.7, -0.62 + chute * 0.5).normalize(), on).normalize();
+    // Spine, and which way is out of the back.
+    const up = tmpA.copy(j.chest).sub(j.hip).normalize();
+    const back = tmpB.set(0, 0, 1).addScaledVector(up, -up.z).normalize();
+    if (back.y < 0 && wings > chute) back.negate();
+    if (wings > chute) back.set(0, 1, 0).addScaledVector(up, -up.y).normalize();
+    const right = tmpD.crossVectors(up, back).normalize();
+    basis.makeBasis(right, back, tmpC.copy(up).negate());
+    const along = turnQ.setFromRotationMatrix(basis);
+    const mid = tmpC.copy(j.hip).lerp(j.chest, 0.62);
+    if (this.wingSet && wings > 0.02) {
+      this.wingSet.position.copy(mid).addScaledVector(back, 0.1);
+      this.wingSet.quaternion.copy(along);
+    }
+    if (this.canopy && chute > 0.02) {
+      const open = Math.min(1, chute * 1.15);
+      this.canopy.scale.set(open, 0.4 + 0.6 * open, open);
+      this.canopy.position.set(j.chest.x, j.chest.y + 0.05, j.chest.z);
+      this.canopy.rotation.set(0.06 + Math.sin(p.time * 1.3) * 0.02, 0, -sway * 0.7 - p.steer * 0.16);
+    }
+    if (!this.sledding) for (const ski of this.skis) ski.visible = !this.onFoot;
+    if (on > 0.35 && !this.sledding && !(this.fp && chute >= wings)) {
+      this.skis.forEach((ski, i) => {
+        ski.position.copy(mid).addScaledVector(back, wings > chute ? 0.02 : 0.24).addScaledVector(right, (i ? 1 : -1) * 0.1);
+        ski.quaternion.copy(along);
+        // On the wings they are strapped flat behind you, where you cannot see them yourself.
+        ski.visible = !this.onFoot && !(this.fp && wings > chute);
+      });
+    }
+  }
+
   /** Change into another outfit. */
   wear(o: Outfit) {
+    if (this.canopy && (o.jacket !== this.outfit.jacket || o.trim !== this.outfit.trim)) this.foldCanopy();
     this.outfit = o;
+    if ((o.hat ?? 0) !== this.hatOn) this.putOn(o.hat ?? 0);
     this.group.traverse((x) => {
       const mat = (x as THREE.Mesh).material as THREE.Material | undefined;
-      const worn = mat?.userData?.['wear'] as { jacket: THREE.Color; trim: THREE.Color } | undefined;
+      const worn = mat?.userData?.['wear'] as { jacket: THREE.Color; trim: THREE.Color; pattern: { value: number } } | undefined;
       worn?.jacket.set(o.jacket);
       worn?.trim.set(o.trim);
+      if (worn) worn.pattern.value = o.pattern ?? 0;
     });
     this.sleeves.forEach((b, i) => (b.mesh.geometry = (i < 2 ? limbMesh(UPPER_ARM, 0.074, 0.062, o.jacket) : forearm(o, !!this.skin_)).geometry));
     for (const f of this.fists) f.geometry = fistMesh(o).geometry;
@@ -434,15 +548,18 @@ export class Skier {
     return pale;
   }
 
+  /** On your own two feet: nothing under you, nothing in your hands. */
+  onFoot = false;
+
   setRide(ride: Ride) {
     this.ride = ride;
     const on = this.sledding;
     if (this.sled) this.sled.visible = on;
-    for (const m of [...this.skis, ...this.poles]) m.visible = !on;
+    for (const m of [...this.skis, ...this.poles]) m.visible = !on && !this.onFoot;
   }
 
   private get sledding(): boolean {
-    return this.ride === 'sledge' && this.sled !== null;
+    return this.ride === 'sledge' && this.sled !== null && !this.onFoot;
   }
 
   /** What flies off in a crash. */
@@ -472,6 +589,9 @@ export class Skier {
 
   reset() {
     this.ragdoll = this.glide = false;
+    this.air.wings = this.air.chute = 0;
+    if (this.wingSet) this.wingSet.visible = false;
+    if (this.canopy) this.canopy.visible = false;
     this.hold = null;
     this.sled?.scale.setScalar(1);
     this.setRide(this.ride);
@@ -508,12 +628,15 @@ export class Skier {
     this.stroke = { reach, drive, dip: p.dip, time: p.time };
     if (p.pushPhase >= 0 && p.pushPhase < this.lastPhase) this.stride *= -1;
     this.lastPhase = p.pushPhase;
+    this.air.wings += ((p.wings ? 1 : 0) - this.air.wings) * (1 - Math.exp(-(p.wings ? 9 : 12) * dt));
+    this.air.chute += ((p.chute ? 1 : 0) - this.air.chute) * (1 - Math.exp(-(p.chute ? 5 : 14) * dt));
     const pose = trick?.pose ?? null;
     if (pose) this.grab = pose;
     w.grab += ((pose ? 1 : 0) - w.grab) * (1 - Math.exp(-13 * dt));
 
     if (this.sledding) {
       this.sit(p);
+      this.fly(p);
       this.skin();
       return;
     }
@@ -532,11 +655,14 @@ export class Skier {
     const chatter = Math.sin(p.time * 23) * 0.008 * Math.min(1, p.speed / 40) * ground + Math.sin(p.time * 2.2) * 0.006;
 
     // Tall, forward and over the boots. Only a full tuck or a hard landing gets low.
-    let crouch = 0.22 + w.tuck * 0.5 + carve * 0.14 + w.brake * 0.2 + w.air * 0.16 + drive * 0.3 - reach * 0.2 + w.grab * 0.62 - p.dip * 1.1 - pop * 0.34;
+    // Some tricks fold you up. The open ones are all about length.
+    const open = this.grab === 'spread' || this.grab === 'daffy' ? w.grab : 0;
+    const shut = w.grab - open;
+    let crouch = 0.09 + w.tuck * 0.62 + carve * 0.05 + w.brake * 0.2 + w.air * 0.16 + drive * 0.3 - reach * 0.2 + shut * 0.62 - open * 0.3 - p.dip * 1.1 - pop * 0.34;
     // Through your own eyes you stand taller, so your chest and arms stay out of the view.
     crouch = THREE.MathUtils.clamp(this.fp ? crouch * 0.6 : crouch, 0, 1);
     const bend = THREE.MathUtils.clamp(
-      0.5 + w.tuck * 0.72 - w.brake * 0.28 + carve * 0.12 + drive * 0.65 - reach * 0.25 - w.air * 0.1 + w.grab * 0.35 - p.dip * 0.5,
+      0.5 + w.tuck * 0.72 - w.brake * 0.28 + carve * 0.12 + drive * 0.65 - reach * 0.25 - w.air * 0.1 + shut * 0.35 - open * 0.4 - p.dip * 0.5,
       0.08,
       this.fp ? 0.16 : 1.35,
     );
@@ -579,19 +705,26 @@ export class Skier {
       const ski = this.skis[i]!;
       const wobble = Math.sin(p.time * 5 + i * 2) * 0.03 * w.air;
       ski.position.set(
-        s * (0.115 + w.brake * 0.29 + inside * 0.03 + w.air * 0.02 + kick * 0.2 + spread * 0.42 + boot * 0.64),
-        w.air * 0.05 + (tail + mute) * 0.4 + tuck * 0.46 + spread * 0.18 + daffy * 0.12 + inside * 0.03 + boot * 0.58,
-        inside * -0.12 + outside * 0.06 + wobble + kick * 0.22 - daffy * s * 0.46 - boot * 0.12,
+        s * (0.115 + w.brake * 0.29 + inside * 0.03 + w.air * 0.02 + kick * 0.2 + spread * 0.56 + boot * 0.64),
+        w.air * 0.05 + (tail + mute) * 0.4 + tuck * 0.46 + spread * 0.3 + daffy * 0.12 + inside * 0.03 + boot * 0.58,
+        inside * -0.07 + outside * 0.02 + wobble + kick * 0.22 - daffy * s * 0.46 - boot * 0.12,
       );
       ski.rotation.set(
         wobble + daffy * s * 0.95 + tail * 0.5 + mute * 0.15,
-        s * (w.brake * 0.44 - w.air * 0.03) - kick * s * 0.42 - spread * s * 0.3,
-        -w.lean * 0.34 * ground + kick * s * 0.18 + spread * s * 0.5 + boot * s * 0.95 + w.brake * s * 0.2,
+        s * (w.brake * 0.44 - w.air * 0.03) - kick * s * 0.42 - spread * s * 0.12,
+        -w.lean * 0.34 * ground + kick * s * 0.18 + spread * s * 0.34 + boot * s * 0.95 + w.brake * s * 0.2,
         'YXZ',
       );
       // Out in front, where you see them run ahead of you down the hill.
       if (this.fp) ski.position.z -= 0.46;
       ski.scale.set(this.fp ? 1.15 : 1, 1, this.fp ? 1.2 : 1);
+      if (this.onFoot) {
+        // A flat-out run: one leg driving through while the other swings back.
+        const pace = Math.min(1, p.speed / 8) * ground;
+        const t = p.time * 17 + i * Math.PI;
+        ski.position.set(s * 0.1, Math.max(0, Math.cos(t)) * 0.34 * pace, Math.sin(t) * 0.46 * pace);
+        ski.rotation.set(Math.max(0, Math.sin(t)) * 0.9 * pace, 0, 0, 'YXZ');
+      }
       const ankle = i ? j.anR : j.anL;
       const foot = tmpA.set(0, 0.15, 0.03).applyQuaternion(ski.quaternion).add(ski.position);
       // A knee bends the way its own ski points. Anything else looks broken.
@@ -626,8 +759,12 @@ export class Skier {
         if (this.grab === 'tail' && i === 1) to.add(tmpD.set(0.07, 0.05, 0.42));
         else if (this.grab === 'mute' && i === 0) to.copy(this.skis[1]!.position).add(tmpD.set(-0.07, 0.05, -0.3));
         else if (this.grab === 'tuck') to.add(tmpD.set(s * 0.08, 0.05, -0.22));
-        else to.set(s * 0.56, j.chest.y + 0.26, j.chest.z + 0.04);
+        else to.set(s * 0.72, j.chest.y + 0.2, j.chest.z - 0.02);
         hand.lerp(to, w.grab);
+      }
+      if (this.onFoot) {
+        const t = p.time * 17 + i * Math.PI;
+        hand.set(s * 0.3, j.chest.y - 0.24 - Math.sin(t) * 0.1, j.chest.z - 0.12 + Math.sin(t) * 0.34 * Math.min(1, p.speed / 8));
       }
       // The inside pole reaches forward for the next turn.
       const tap = this.edge === s ? pop : 0;
@@ -647,6 +784,7 @@ export class Skier {
       tip.lerp(tmpB.set(ha.x + s * 0.06, 0, ha.z + planted), plant);
       tip.lerp(tmpB.set(ha.x + s * 0.1, 0.02, ha.z - 0.12), Math.min(1, tap * 1.4));
     }
+    this.fly(p);
     this.skin();
   }
 
@@ -856,6 +994,7 @@ export class Skier {
    */
   holdUp(cam: THREE.Camera) {
     if (!this.fp || !this.skin_ || this.sledding || this.ragdoll || this.w.grab > 0.25) return;
+    const aloft = Math.max(this.air.wings, this.air.chute);
     const { j, w, stroke } = this;
     this.group.updateMatrixWorld();
     const local = (v: THREE.Vector3) => this.group.worldToLocal(v.applyMatrix4(cam.matrixWorld));
@@ -867,8 +1006,8 @@ export class Skier {
       const ha = i ? j.haR : j.haL;
       const el = i ? j.elR : j.elL;
       // Wide and low. They come together in a tuck, reach and slam in a push, and float up in the air.
-      const x = s * (0.6 - w.tuck * 0.33 + w.air * 0.05 + w.brake * 0.06 - stroke.reach * 0.16) + w.lean * 0.05;
-      const y = -0.36 + w.tuck * 0.03 + w.air * 0.1 - inside * 0.1 + stroke.reach * 0.24 - stroke.drive * 0.1 + stroke.dip * 0.14 + beat;
+      const x = s * (0.6 + this.air.wings * 0.12 - this.air.chute * 0.14 - w.tuck * 0.33 + w.air * 0.05 + w.brake * 0.06 - stroke.reach * 0.16) + w.lean * 0.05;
+      const y = -0.36 + this.air.wings * 0.06 + this.air.chute * 0.66 + aloft * 0.04 + w.tuck * 0.03 + w.air * 0.1 - inside * 0.1 + stroke.reach * 0.24 - stroke.drive * 0.1 + stroke.dip * 0.14 + beat;
       const z = -0.66 - stroke.reach * 0.1 + stroke.drive * 0.1;
       local(ha.set(x, y, z));
       const out = tmpB.set(s * 0.8, -0.5, 0.34).normalize();
@@ -904,8 +1043,19 @@ export class Skier {
   /** Stretch the meshes over the joints. */
   private skin() {
     const { j } = this;
+    if (this.hat) {
+      const up = tmpA.copy(this.ragdoll ? tmpB.copy(j.head).sub(j.chest) : this.look).normalize();
+      const fit = HATS[this.hatOn]!;
+      this.hat.visible = !this.fp;
+      const right = tmpB.copy(j.shR).sub(j.shL);
+      right.addScaledVector(up, -right.dot(up)).normalize();
+      basis.makeBasis(right, up, tmpC.crossVectors(right, up));
+      this.hat.quaternion.setFromRotationMatrix(basis);
+      this.hat.position.copy(j.head).addScaledVector(up, fit.lift).addScaledVector(tmpC, fit.back);
+    }
     if (this.skin_ && this.fp) {
       this.sleeve();
+      this.legs.forEach((b, i) => (b.mesh.visible = i > 1 && this.air.wings < 0.3));
       for (const b of this.legs) {
         b.mesh.position.copy(j[b.a]);
         const y = tmpA.copy(j[b.b]).sub(j[b.a]).normalize();

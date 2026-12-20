@@ -61,6 +61,26 @@ export async function savedSound(): Promise<Sound> {
   }
 }
 
+const WARDROBE_KEY = 'wardrobe';
+
+export interface Wardrobe {
+  jacket: number;
+  hat: number;
+}
+
+export async function savedWardrobe(): Promise<Wardrobe> {
+  try {
+    const w = JSON.parse((await RundotGameAPI.deviceCache.getItem(WARDROBE_KEY)) ?? 'null') as Wardrobe | null;
+    return w && Number.isInteger(w.jacket) && Number.isInteger(w.hat) ? w : { jacket: 0, hat: 0 };
+  } catch {
+    return { jacket: 0, hat: 0 };
+  }
+}
+
+export function saveWardrobe(w: Wardrobe): void {
+  RundotGameAPI.deviceCache.setItem(WARDROBE_KEY, JSON.stringify(w)).catch(() => undefined);
+}
+
 const GRAPHICS_KEY = 'graphics';
 
 export async function savedGraphics(): Promise<number> {

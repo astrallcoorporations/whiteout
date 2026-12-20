@@ -19,6 +19,8 @@ import {
   trackCenter,
   zoneAt,
   cableOf,
+  RING,
+  ringsOf,
   deckLine,
   DECK_HALF,
   roofAt,
@@ -82,13 +84,35 @@ export function buildFeature(id: number, mats: Materials): THREE.Group | null {
 /** Scenery for a section of the course, or null when the terrain says it all. */
 export function buildSection(x: Section, mats: Materials): THREE.Group | null {
   const l = layers();
-  if (x.type === 'routes') addRoutes(x, l);
+  if (x.type === 'leap') addLeap(x, l);
+  else if (x.type === 'routes') addRoutes(x, l);
   else if (x.type === 'split') addRidge(x, l);
   else if (x.type === 'ice') addIce(x, l);
   else if (x.type === 'drop' || x.type === 'canyon') addWarning(x, l);
   else if (x.type === 'bends') addCorners(x, l);
   else return null;
   return assemble(l, mats);
+}
+
+/** Flags along the edge of the world, and painted hoops to fly through once you have left it. */
+function addLeap(x: Section, l: Layers) {
+  for (const r of ringsOf(x)) {
+    const parts = 24;
+    for (let k = 0; k < parts; k++) {
+      const a = (k / parts) * Math.PI * 2;
+      const tint = Math.floor(k / 6) % 2 ? 0x1f7fe0 : 0xf0442a;
+      const g = new THREE.TorusGeometry(RING, 0.42, 7, 3, (Math.PI * 2) / parts);
+      l.solid.add(g, tint, at(r.x, r.y, -r.s, 0, 0, a));
+    }
+    l.glow.add(new THREE.TorusGeometry(RING - 0.45, 0.07, 5, 48), 0xffe08a, at(r.x, r.y, -r.s), 1.8);
+  }
+  const s = x.s - 3;
+  for (let i = -4; i <= 4; i++) {
+    const px = trackCenter(s) + i * 3.6;
+    const y = rimHeight(px, -s);
+    l.solid.beam(v3(px, y - 0.4, -s), v3(px, y + 2.3, -s), 0.09, 0x22242c);
+    l.ice.tri(v3(px, y + 2.3, -s), v3(px, y + 1.5, -s), v3(px + 1.3, y + 1.95, -s - 0.2), new THREE.Color(i % 2 ? 0x1f7fe0 : 0xf0442a));
+  }
 }
 
 /** A timber bridge over the plunge, and the towers and ropes of the cable car on the far side. */

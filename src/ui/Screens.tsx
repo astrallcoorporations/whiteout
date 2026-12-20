@@ -48,9 +48,11 @@ interface RaceOverProps {
   /** Straight into the race after this one, when it is open. */
   onNext: (() => void) | null;
   onMeet: (id: string) => void;
+  /** Others are still racing: go and see. */
+  onWatch: (() => void) | null;
 }
 
-export function RaceOverScreen({ ranking, result, race, onPlay, onMenu, onNext, onMeet }: RaceOverProps) {
+export function RaceOverScreen({ ranking, result, race, onPlay, onMenu, onNext, onMeet, onWatch }: RaceOverProps) {
   const [met, setMet] = useState<string[]>([]);
   const meet = (id: string) => {
     onMeet(id);
@@ -61,13 +63,17 @@ export function RaceOverScreen({ ranking, result, race, onPlay, onMenu, onNext, 
       <p className="reason">{race.track}</p>
       <div className="podium">
         {result.place <= 3 && <Medal place={result.place} size={190} />}
-        <div className="final">{PLACES[result.place - 1]}</div>
+        <div className="final">{race.rings ? ['Gold', 'Silver', 'Bronze', 'No medal'][result.place - 1] : PLACES[result.place - 1]}</div>
       </div>
       <p className={race.newBest ? 'best new' : 'best'}>
         {clock(race.time)}
         {race.newBest ? ' Personal best' : ` Best ${clock(race.bestTime)}`}
       </p>
-      {race.daily && ranking?.top.length ? (
+      {race.rings ? (
+        <p className="best">
+          {race.rings[0]} of {race.rings[1]} rings
+        </p>
+      ) : race.daily && ranking?.top.length ? (
         <Board ranking={ranking} />
       ) : (
         <ol className="order">
@@ -93,6 +99,11 @@ export function RaceOverScreen({ ranking, result, race, onPlay, onMenu, onNext, 
         {onNext && (
           <button type="button" className="text-btn" onClick={onPlay}>
             Race again
+          </button>
+        )}
+        {onWatch && (
+          <button type="button" className="text-btn" onClick={onWatch}>
+            Watch the rest
           </button>
         )}
         <button type="button" className="text-btn" onClick={onMenu}>

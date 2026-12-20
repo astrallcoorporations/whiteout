@@ -1,9 +1,13 @@
+import { HATS } from '../Flight';
+import { JACKETS } from '../models';
+import type { DailyJobs } from '../jobs';
+import type { Wardrobe } from './mode';
 import { useState, type MouseEvent } from 'react';
 import { OUTFITS, type Ride } from '../models';
 import type { Ranking } from '../ranking';
 import { Board } from './Board';
 import { trackCenter, type Section } from '../terrain';
-import { TODAY, TRACKS, clock, hoursLeft, starsOf, trackById, unlocked, type Career, type Track } from '../tracks';
+import { GLIDE, TODAY, TRACKS, clock, hoursLeft, starsOf, trackById, unlocked, type Career, type Track } from '../tracks';
 import { RIVALS } from '../Rival';
 import { Face, Stars } from './Medal';
 import { Settings, type SettingsProps } from './Settings';
@@ -68,26 +72,31 @@ interface HomeProps extends SettingsProps {
   onRide: (ride: Ride) => void;
   outfit: number;
   onOutfit: (index: number) => void;
+  wardrobe: Wardrobe;
+  onWardrobe: (w: Wardrobe) => void;
   career: Career;
   selected: string;
   onSelect: (id: string) => void;
   onStep: (by: 1 | -1) => void;
   onPlay: () => void;
   onOnline: () => void;
+  jobs: DailyJobs | null;
   /** Today's leaders, for the events ranked against everyone. */
   ranking: Ranking | null;
 }
 
 /** One race at a time over the live mountain: its name, its shape, and a big button. */
-export function HomeScreen({ ride, onRide, outfit, onOutfit, career, selected, onSelect, onStep, onPlay, onOnline, ranking, ...settings }: HomeProps) {
+export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrobe, career, selected, onSelect, onStep, onPlay, onOnline, jobs, ranking, ...settings }: HomeProps) {
   const [open, setOpen] = useState(false);
+  const [dressing, setDressing] = useState(false);
   const track = trackById(selected);
-  const stars = starsOf(career);
+  const stars = starsOf(career) + (jobs?.stars ?? 0);
   const next = OUTFITS.find((o) => o.stars > stars);
   const daily = selected === TODAY.id;
   const result = career.results[selected];
   const index = TRACKS.findIndex((t) => t.id === selected);
-  const kind = index >= 0 ? 'Race' : daily ? 'Daily race' : 'Endless';
+  const gliding = selected === GLIDE.id;
+  const kind = index >= 0 ? 'Race' : gliding ? 'Gliding' : daily ? 'Daily race' : 'Endless';
   const won = (id: string) => Math.max(0, 4 - (career.results[id]?.place ?? 4));
   return (
     <div className="screen home">
@@ -100,6 +109,41 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, career, selected, o
 
       {open ? (
         <Settings {...settings} />
+      ) : dressing ? (
+        <main className="wardrobe">
+          <h2>Wardrobe</h2>
+          <h3>Colours</h3>
+            <div className="outfits" role="group" aria-label="Outfit">
+              {OUTFITS.map((o, i) => (
+                <button
+                  key={o.name}
+                  type="button"
+                  disabled={o.stars > stars}
+                  aria-pressed={outfit === i}
+                  aria-label={o.stars > stars ? `${o.name}, needs ${o.stars} stars` : o.name}
+                  onClick={pick(() => onOutfit(i))}
+                >
+                  <Face outfit={o} />
+                </button>
+              ))}
+            </div>
+          {([['Jacket', JACKETS, 'jacket'], ['Headgear', HATS, 'hat']] as const).map(([name, list, key]) => (
+            <div key={key}>
+              <h3>{name}</h3>
+              <div className="picks" role="group" aria-label={name}>
+                {list.map((x, i) => (
+                  <button key={x.name} type="button" disabled={x.stars > stars} aria-pressed={wardrobe[key] === i} onClick={pick(() => onWardrobe({ ...wardrobe, [key]: i }))}>
+                    {x.name}
+                    {x.stars > stars && <small>{x.stars} stars</small>}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+          <button type="button" className="cta" onClick={pick(() => setDressing(false))}>
+            Done
+          </button>
+        </main>
       ) : (
         <main>
           <div className="select">
@@ -133,6 +177,7 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, career, selected, o
                   )}
                 </div>
                 {track && <TrackMap track={track} />}
+                {gliding && result && <p>Best medal {['Gold', 'Silver', 'Bronze', 'None yet'][result.place - 1]}</p>}
                 {(daily || !track) && <Board ranking={ranking} />}
                 {index >= 0 && (
                   <div className="versus">
@@ -167,10 +212,25 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, career, selected, o
             <button type="button" className="word" aria-pressed={daily} onClick={pick(() => onSelect(TODAY.id))}>
               Today
             </button>
+            <button type="button" className="word" aria-pressed={gliding} onClick={pick(() => onSelect(GLIDE.id))}>
+              Glide
+            </button>
             <button type="button" className="word" aria-pressed={!track} onClick={pick(() => onSelect('outrun'))}>
               Endless
             </button>
           </div>
+
+          {jobs && (
+            <ul className="jobs" aria-label="Today's jobs">
+              {jobs.jobs.filter((j) => j.done < j.goal).map((j) => (
+                <li key={j.kind} data-done={j.done >= j.goal || undefined}>
+                  <span>{j.text}</span>
+                  <b>{j.done >= j.goal ? 'Done' : `${j.done}/${j.goal}`}</b>
+                </li>
+              ))}
+              {jobs.jobs.every((j) => j.done >= j.goal) ? <li className="streak">All jobs done. {jobs.streak} day streak</li> : jobs.streak > 0 && <li className="streak">{jobs.streak} day streak</li>}
+            </ul>
+          )}
 
           <div className="kit">
             <div className="rides" role="group" aria-label="Ride">
@@ -180,22 +240,11 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, career, selected, o
                 </button>
               ))}
             </div>
-            <div className="outfits" role="group" aria-label="Outfit">
-              {OUTFITS.map((o, i) => (
-                <button
-                  key={o.name}
-                  type="button"
-                  disabled={o.stars > stars}
-                  aria-pressed={outfit === i}
-                  aria-label={o.stars > stars ? `${o.name}, needs ${o.stars} stars` : o.name}
-                  onClick={pick(() => onOutfit(i))}
-                >
-                  <Face outfit={o} />
-                </button>
-              ))}
-            </div>
+            <button type="button" className="text-btn" onClick={pick(() => setDressing(true))}>
+              Wardrobe
+            </button>
             <button type="button" className="cta" onClick={onPlay}>
-              {track ? 'Race' : 'Run'}
+              {gliding ? 'Jump' : track ? 'Race' : 'Run'}
             </button>
             <button type="button" className="text-btn online" onClick={pick(onOnline)}>
               Race online
@@ -211,7 +260,7 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, career, selected, o
           <kbd>D</kbd> Skis or sledge
         </p>
         <p>
-          <Stars count={1} size={20} of={1} /> <b>{stars}</b> of {TRACKS.length * 3}
+          <Stars count={1} size={20} of={1} /> <b>{stars}</b> stars
           {next ? `. ${next.name} outfit at ${next.stars}` : ''}
         </p>
       </footer>

@@ -1,5 +1,6 @@
 import {
   CHUNK_LEN,
+  course,
   GATE_HALF,
   crevasseNear,
   featuresNear,
@@ -12,13 +13,18 @@ import {
   deckLine,
   DECK_HALF,
   groundUnder,
+  RING,
+  ringsOf,
+  sectionsBetween,
   roofAt,
   type Cable,
   height,
   lineX,
   obstaclesIn,
   onIce,
+  rampHeight,
   rimHeight,
+  sectionAt,
   surfaceHeight,
   trackCenter,
   tunnelAt,
@@ -28,7 +34,8 @@ import {
 } from './terrain';
 import { pickMove, type Move, type TrickWay } from './tricks';
 
-const GRAVITY = 20;
+const GRAVITY = 24;
+const STICK = 85; // m/s² the knees can reach down with, to keep the skis on the snow over a roll
 const DRAG = 0.003;
 const FRICTION = 0.8;
 const MAX_SPEED = 64;
@@ -42,11 +49,11 @@ const FROST_HEIGHT = 10;
 const VALLEY = 32; // metres from the middle of the run you can stray
 
 /** Sideways grip in m/s²: how hard skis can turn before they run wide. Slow down for hairpins, or slide through. */
-const GRIP = 74;
+const GRIP = 62;
 const GRIP_DRIFT = 108;
-const DEEP_SNOW = 9; // m/s² lost off the groomed run
+const DEEP_SNOW = 14; // m/s² lost off the groomed run
 
-const JUMP = 10;
+const JUMP = 7.6;
 const JUMP_BUFFER = 0.13; // a press just before landing still counts
 const COYOTE = 0.1; // and so does one just after leaving a lip
 
@@ -66,8 +73,15 @@ const ASSIST_ANGLE = 0.3;
 
 export const ROCKET_TIME = 12; // seconds to recharge the mid-air boost
 export const SHIELD_TIME = 17; // seconds for the shield to grow back
-export const HOVER_TIME = 30; // seconds to recharge the glide
-export const HOVER_LAST = 2.2; // seconds it holds you up
+export const HOVER_TIME = 18; // seconds to refuel the wings
+export const HOVER_LAST = 1.7; // seconds of jet
+const CHUTE_SKY = 9; // metres of air a parachute needs to open in
+const CHUTE_SINK = 34;
+const CHUTE_SPEED = 54;
+/** There has to be a real cliff under you before the glider comes out. Ordinary jumps are just jumps. */
+export const GLIDER_SKY = 30;
+/** Fall further than this with nothing to hold you up and you do not get up again. */
+export const DEADLY = 46;
 const DRIFT_TIME = 1.1; // seconds of sliding for a full charge
 const DRIFT_MIN = 0.28;
 const OVERDRIVE = 24; // m/s added to the top speed by a rocket or a turbo
@@ -86,7 +100,7 @@ export const CREST = 6;
 export const SURF_TIME = 8;
 
 export type Quality = 'perfect' | 'clean' | 'sloppy';
-export type CrashReason = 'landing' | 'tree' | 'rock' | 'log' | 'crevasse' | 'avalanche';
+export type CrashReason = 'landing' | 'tree' | 'rock' | 'log' | 'crevasse' | 'avalanche' | 'fall';
 
 export interface SkiInput {
   steer: number; // -1 left..1 right
@@ -96,6 +110,8 @@ export interface SkiInput {
   jump?: boolean; // true on the step the button goes down
   /** The trick was asked for by name, so there is nobody else to blame. */
   greedy?: boolean;
+  /** Air: turn over by hand, -1 forwards..1 backwards, for as long as it is held. */
+  flip?: number;
   trick?: TrickWay | null; // air: throw the biggest trick this way that there is time for
 }
 
@@ -118,6 +134,9 @@ export type SkiEvent =
   | { type: 'unboard'; flung: boolean }
   | { type: 'rocket' }
   | { type: 'hover' }
+  | { type: 'chute' }
+  | { type: 'gust' }
+  | { type: 'ring'; count: number }
   | { type: 'drift'; power: number }
   | { type: 'stumble'; obstacle: Obstacle | null }
   | { type: 'crash'; reason: CrashReason; obstacle?: Obstacle };
@@ -161,6 +180,16 @@ export class SkiPhysics {
   /** Seconds until you can hover again, and seconds left of the one in progress. */
   hoverWait = 0;
   hoverLeft = 0;
+  /** Hanging under a parachute. */
+  chute = false;
+  /** Height above the snow when you were last held up by anything. */
+  fallFrom = 0;
+  private blown = 0;
+  private rings = 0;
+  ringsTaken = 0;
+  ringsPassed = 0;
+  private reached = 0;
+  private stalled = 0;
   /** Skis or sledge thrown sideways through a bend, loading up a boost. */
   drifting = false;
   /** 0..1 of the boost waiting for release. */
@@ -232,7 +261,9 @@ export class SkiPhysics {
     this.rage = this.rageTime = this.jumpBuffer = this.sinceGround = this.gateChain = 0;
     this.goldChain = this.goldMissed = this.drift = 0;
     this.hoverWait = this.hoverLeft = this.rocketWait = this.shieldWait = this.grace = this.overdrive = this.charge = 0;
-    this.drifting = false;
+    this.drifting = this.chute = false;
+    this.rings = this.ringsTaken = this.ringsPassed = 0;
+    this.fallFrom = this.blown = this.reached = this.stalled = 0;
     this.cable = null;
     this.cableRest = 0;
     this.carve = this.carveSide = this.carveChain = 0;
@@ -251,13 +282,21 @@ export class SkiPhysics {
 
   /** Back on your skis after a fall in a race, `ahead` metres on: points and adrenaline stay, the clock does not stop. */
   getUp(ahead = 3) {
-    const { points, rage, bestTrick, bestTrickPoints } = this;
+    const { points, rage, bestTrick, bestTrickPoints, ringsTaken, ringsPassed } = this;
     const to = this.distance + ahead;
     const hole = crevasseNear(to, 3);
     const at = hole ? hole.end + 8 : to;
     this.reset(at, lineX(at) - trackCenter(at), 20);
-    Object.assign(this, { points, rage, bestTrick, bestTrickPoints });
+    Object.assign(this, { points, rage, bestTrick, bestTrickPoints, ringsTaken, ringsPassed });
     this.grace = 2.2;
+    if (course.flying) {
+      // Set down on the snow you would never get off it again.
+      this.y += 42;
+      this.grounded = false;
+      this.airTime = 1;
+      this.vy = 0;
+      this.vz = -55;
+    }
   }
 
   /** Add speed along the current direction of travel. */
@@ -325,19 +364,77 @@ export class SkiPhysics {
   }
 
   /** The slide button, held in the air: glide flat and fast until it runs out or you let go. */
-  private hoverStep(dt: number, held: boolean, events: SkiEvent[]) {
+  private hoverStep(dt: number, held: boolean, steer: number, events: SkiEvent[], lean = 0) {
+    if (!course.flying) return;
+    if (this.daring) return this.glideStep(dt, steer, lean, events);
+    // Rivals look after themselves.
+    if (!this.daring) held = !this.grounded && (this.chute ? this.clearance > 3 : this.clearance > 22 && this.vy < 0);
+    if (this.chute) {
+      this.chute = !this.grounded && this.clearance > 1.5;
+      const flat = Math.hypot(this.vx, this.vz) || 1;
+      const k = 1 + (CHUTE_SPEED / flat - 1) * Math.min(1, 1.1 * dt);
+      this.vx = this.vx * k + (steer * 24 + Math.sin(this.z / 31) * 7) * dt;
+      this.vz *= k;
+      // High up it comes down fast, and it flares as the snow arrives.
+      this.vy += (-(CHUTE_SINK + this.clearance * 0.5) - this.vy) * Math.min(1, 2.6 * dt);
+    }
     if (this.hoverLeft > 0) {
-      this.hoverLeft = held && !this.grounded ? Math.max(0, this.hoverLeft - dt) : 0;
+      this.vx += steer * 30 * dt;
+      // One press and it looks after itself: glider first, then the parachute opens on its own.
+      this.hoverLeft = this.grounded || this.clearance < 5 ? 0 : Math.max(0, this.hoverLeft - dt);
+      if (this.hoverLeft <= 0 && this.clearance > CHUTE_SKY) {
+        this.chute = true;
+        events.push({ type: 'chute' });
+      }
       // Settles onto a gentle sink, so the mountain always comes back up to meet you.
-      this.vy += (-7 - this.vy) * Math.min(1, 3.5 * dt);
-      this.push(5 * dt);
+      this.vy += (-(14 + this.clearance * 0.3) - this.vy) * Math.min(1, 3.2 * dt);
+      this.push(9 * dt);
       return;
     }
     this.hoverWait = Math.max(0, this.hoverWait - dt);
-    if (!held || this.grounded || this.hoverWait > 0 || this.airTime < 0.15 || this.clearance < 1) return;
+    if (!held || this.grounded || this.chute || this.airTime < 0.15 || this.clearance < (this.daring ? GLIDER_SKY : 20)) return;
+    if (!this.daring) {
+      // No jets left: the parachute, if there is room for it.
+      if (this.clearance < CHUTE_SKY || this.vy > 2) return;
+      this.chute = true;
+      this.clearMoves();
+      events.push({ type: 'chute' });
+      return;
+    }
+    this.clearMoves();
     this.hoverLeft = HOVER_LAST;
     this.hoverWait = HOVER_TIME;
     events.push({ type: 'hover' });
+  }
+
+  /**
+   * The gliding event. The wings hold you level with the mountain: lean forward to dive and gather speed, back to climb
+   * and lose it. Near the bottom the parachute takes over.
+   */
+  private glideStep(dt: number, steer: number, lean: number, events: SkiEvent[]) {
+    if (this.grounded) return;
+    if (this.hoverLeft <= 0 && !this.chute) {
+      if (this.airTime < 0.25) return;
+      events.push({ type: 'hover' });
+    }
+    const left = course.length - this.distance;
+    if (left < 150 && !this.chute) {
+      this.chute = true;
+      this.hoverLeft = 0;
+      events.push({ type: 'chute' });
+    }
+    const flat = Math.hypot(this.vx, this.vz) || 1;
+    const want = this.chute ? 34 : 60 - lean * 26;
+    const k = 1 + (want / flat - 1) * Math.min(1, (lean < 0 ? 0.9 : 0.6) * dt * (this.chute ? 2.5 : 1));
+    this.vz *= k;
+    // Banks into the turn and slides out of it. A breath of wind keeps it alive.
+    this.vx += (steer * 38 - this.vx + (trackCenter(this.distance + 3) - trackCenter(this.distance - 3)) * (flat / 6) + Math.sin(this.z / 47) * 1.5) * Math.min(1, 2.6 * dt);
+    if (!this.chute) this.hoverLeft = HOVER_LAST;
+    // Level means level with the slope. High up there is less and less to climb on.
+    const thin = Math.max(0, this.clearance - 62) * 0.8;
+    const climb = this.chute ? -this.clearance * 0.42 - 2 : lean * (lean > 0 ? 17 : 24) - thin;
+    const slope = (rimHeight(this.x, this.z) - rimHeight(this.x, this.z + 14)) / 14;
+    this.vy += (slope * flat + climb - this.vy) * Math.min(1, 3.4 * dt);
   }
 
   /** Off the groomed run the snow is thick and takes your speed. */
@@ -349,7 +446,7 @@ export class SkiPhysics {
 
   /** How hard the mountain pulls. Long flights get heavy, so nobody can camp in the sky. */
   private gravityAt(air: number): number {
-    if (this.hoverLeft > 0) return 0;
+    if (this.hoverLeft > 0 || this.chute) return 0;
     return GRAVITY * (air > HANG ? Math.min(2.4, 1 + (air - HANG) * 0.8) : this.move ? FLOAT : 1);
   }
 
@@ -432,7 +529,7 @@ export class SkiPhysics {
     if (this.dead) return events;
     const { steer } = input;
     // Off the ground the skis look after the landing. Holding a key can never tip you onto your face.
-    const pitchIn = this.grounded ? input.pitch : 0;
+    const pitchIn = this.grounded ? input.pitch : course.flying ? 0 : (input.flip ?? 0);
     const before = this.distance;
     if (this.cable) {
       this.ride(dt, input, events);
@@ -454,6 +551,8 @@ export class SkiPhysics {
     const slow = (drag * speed * speed + (this.grounded && !this.icy ? FRICTION : 0) + this.deep(speed) + bite) * dt;
     this.scaleVelocity(Math.max(0, 1 - slow / speed));
     this.vy -= this.gravityAt(this.grounded ? 0 : this.airTime) * dt;
+    // Skiers do not fly off every bump: the legs reach down and follow the hill. Ramps, lips and cliffs still throw you.
+    if (this.grounded && this.surf <= 0 && this.y - this.floor(this.x, this.z) > 0.004 && !this.lipBehind()) this.vy -= STICK * dt;
     this.surfRest = Math.max(0, this.surfRest - dt);
 
     this.rageTime = Math.max(0, this.rageTime - dt);
@@ -468,7 +567,7 @@ export class SkiPhysics {
 
     this.rocketWait = Math.max(0, this.rocketWait - dt);
     this.shieldWait = Math.max(0, this.shieldWait - dt);
-    this.hoverStep(dt, !!input.brake, events);
+    this.hoverStep(dt, !!input.brake, steer, events, input.pitch);
     this.overdrive = Math.max(0, this.overdrive - dt);
     this.grace = Math.max(0, this.grace - dt);
     const airborne = !this.grounded && (this.jumped || this.sinceGround > COYOTE);
@@ -476,7 +575,7 @@ export class SkiPhysics {
       // Second jump in the air: a rocket kick upward and onward.
       this.rocketWait = ROCKET_TIME;
       // Fired downhill it is mostly speed: less lift the more the hill falls away.
-      this.vy = Math.max(this.vy, 0) + 8;
+      this.vy = Math.max(this.vy, 0) + 6;
       this.surge(26);
       events.push({ type: 'rocket' });
       input = { ...input, jump: false };
@@ -500,7 +599,7 @@ export class SkiPhysics {
       const run = Math.atan2(trackCenter(before) - trackCenter(before + 8), 8);
       // At speed they will not take a hairpin for you.
       const lazy = Math.max(0.35, Math.min(1, 1.5 - speed / 60));
-      this.yaw += (run - this.yaw) * (1 - Math.abs(steer)) * Math.min(1, 3.4 * lazy * dt);
+      this.yaw += (run - this.yaw) * (1 - Math.abs(steer)) * Math.min(1, (this.daring ? 1.1 : 3.4) * lazy * dt);
       const reach = this.drifting ? 1.05 : 0.85;
       this.yaw = Math.max(-1.42, run - reach, Math.min(1.42, run + reach, this.yaw));
       // Edges bite: swing the velocity toward where the skis point.
@@ -514,12 +613,13 @@ export class SkiPhysics {
     } else {
       this.vx += (steer * 15 - (this.vx - this.drift) * (1 - Math.abs(steer)) * 0.6) * dt;
       this.yaw -= steer * 0.35 * dt;
-      let target = pitchIn * 3.1;
+      let target = pitchIn * 6.4;
       if (Math.abs(pitchIn) < 0.12) {
         // No input: ease the tips toward the landing.
         const error = this.landingError();
         const over = Math.abs(error) - ASSIST_ANGLE;
-        target = over > 0 ? -Math.sign(error) * Math.min(3.2, over * 5) : 0;
+        // It tidies up a small miss. Let go upside down and you are on your own. Rivals get full help.
+        target = over > 0 && (!this.daring || Math.abs(error) < 0.95) ? -Math.sign(error) * Math.min(this.daring ? 1.5 : 3.2, over * 5) : 0;
       }
       this.pitchVel += (target - this.pitchVel) * Math.min(1, 8 * dt);
       this.pitch += this.pitchVel * dt;
@@ -533,10 +633,16 @@ export class SkiPhysics {
     this.z += this.vz * dt;
 
     // Too slow to hold a line up on a bank: slip back down to the run instead of hanging there.
-    if (this.grounded && this.speed < 12) {
+    if (this.grounded && this.speed < 20 && this.surf <= 0) {
       const side = this.x - trackCenter(-this.z);
-      const over = Math.abs(side) - halfAt(-this.z) * 0.55;
-      if (over > 0) this.x -= Math.sign(side) * Math.min(5, over) * dt;
+      const over = Math.abs(side) - halfAt(-this.z) * 0.4;
+      if (over > 0) {
+        const slip = Math.min(1, over / 4);
+        this.x -= Math.sign(side) * 8 * slip * dt;
+        // And let the tips fall away down the hill, whatever the bank is doing.
+        this.vx *= 1 - 2.5 * slip * dt;
+        if (!this.braking) this.vz -= 22 * slip * dt;
+      }
     }
 
     // Rope rails: the bridge holds on to you until you jump.
@@ -549,6 +655,8 @@ export class SkiPhysics {
         if (this.vx * over > 0) this.vx *= 0.6;
       }
     }
+
+    this.keepGoing(dt);
 
     // The valley walls turn you back long before you leave the mountain.
     const mid = trackCenter(-this.z);
@@ -566,8 +674,23 @@ export class SkiPhysics {
       events.push(this.kill('crevasse'));
       return events;
     }
-    if (this.y <= ground) this.contact(ground, events);
-    else if (this.grounded && this.y - ground > 0.15) {
+    // Held up by jets or cloth, the count starts again.
+    const held = this.grounded || this.chute || this.hoverLeft > 0;
+    this.fallFrom = held ? this.clearance : Math.max(this.fallFrom, this.clearance);
+    // Nobody skis a cliff face. The wind up there picks you off it.
+    this.blown = this.grounded && this.daring && course.flying && this.slopeAngle() < -1.05 && this.surf <= 0 ? this.blown + dt : 0;
+    if (this.blown > 0.12) {
+      this.blown = 0;
+      this.y += 1.2;
+      this.vy = Math.max(this.vy, -8) + 7;
+      this.vz -= 14;
+      this.leaveGround(events);
+      events.push({ type: 'gust' });
+    } else if (this.y <= ground) this.contact(ground, events);
+    else if (this.grounded && this.y - ground < 1.1 && this.surf <= 0 && !this.lipBehind()) {
+      // Over a roll or off a banked wall the skis stay down and the hill keeps you. Only something built to throw you, throws you.
+      this.contact(ground, events);
+    } else if (this.grounded && this.y - ground > 0.15) {
       this.leaveGround(events);
       events.push({ type: 'takeoff' });
     }
@@ -579,17 +702,18 @@ export class SkiPhysics {
     this.clearance = Math.max(0, this.clearance);
 
     this.cableRest = Math.max(0, this.cableRest - dt);
-    if (this.daring && !this.grounded && this.cableRest <= 0 && this.surf <= 0) this.board(events);
+    if (this.daring && !course.flying && !this.grounded && this.cableRest <= 0 && this.surf <= 0) this.board(events);
 
     // High air freezes the goggles; riding on the snow thaws them.
     if (this.clearance > FROST_HEIGHT) this.frost += (0.12 + (this.clearance - FROST_HEIGHT) * 0.035) * dt;
     else this.frost -= 0.4 * dt;
-    this.frost = Math.max(0, Math.min(0.5, this.frost)); // a trim of ice, never a curtain
+    this.frost = 0; // the ice on the lens looked like cobwebs
 
     // The avalanche rolls over everything it carries you past.
     if (this.surf <= 0) this.hitTest(events);
     this.gateTest(before, events);
     this.goldTest(before, events);
+    this.ringTest(before, events);
 
     const cap = Math.min(84, MAX_SPEED + this.distance / 350) + (this.rageTime > 0 ? 12 : 0) + (this.overdrive > 0 ? OVERDRIVE : 0);
     // Extra speed bleeds off when the boost ends instead of hitting a wall.
@@ -653,6 +777,29 @@ export class SkiPhysics {
     this.boost = Math.max(this.boost, 1);
     this.overdrive = Math.max(this.overdrive, flung ? 2 : 1.2);
     events.push({ type: 'unboard', flung });
+  }
+
+  /** Just come off something meant to send you flying: a ramp, a peak, the end of a bridge, a cliff. */
+  private lipBehind(): boolean {
+    const s = -this.z;
+    const back = Math.max(1.5, -this.vz * 0.03);
+    return rampHeight(this.x - this.vx * 0.03, this.z + back) > 0.6 || (deckAt(this.x, s - back) !== null && deckAt(this.x, s) === null) || sectionAt('leap', s, 5, 0) !== null;
+  }
+
+  /** Wedged on a bank with nowhere to go: the hill takes you by the skis and leads you back onto the run. */
+  private keepGoing(dt: number) {
+    const s = -this.z;
+    if (s > this.reached + 4 || s < this.reached - 30) {
+      this.reached = s;
+      this.stalled = 0;
+    } else this.stalled += dt;
+    if (!this.grounded || this.stalled < 1.3) return;
+    const ahead = s + 12;
+    const dx = trackCenter(ahead) - this.x;
+    const len = Math.hypot(dx, 12);
+    this.vx = (dx / len) * 15;
+    this.vz = (-12 / len) * 15;
+    this.yaw = Math.atan2(-this.vx, -this.vz);
   }
 
   /** Hold it through a turn: the tails break loose and the edges load. Let go and they fire you out. */
@@ -739,6 +886,7 @@ export class SkiPhysics {
       return;
     }
     this.noMove = Math.max(0, this.noMove - dt);
+    if (this.chute || this.hoverLeft > 0) return;
     if (!input.trick || this.airTime < 0.12 || this.noMove > 0) return;
     const way = input.trick;
     const move = pickMove(this.sled, way, this.airLeft(), this.moves.map((m) => m.name), input.greedy);
@@ -841,6 +989,14 @@ export class SkiPhysics {
       const error = Math.abs(this.landingError());
       const air = this.airTime;
       const impact = Math.max(0, -vn);
+      this.chute = false;
+      // Over the edge the ground is out of bounds, until the parachute brings you in.
+      const edge = course.flying ? (course.sections[0]?.s ?? 0) + 25 : Infinity;
+      if (this.daring && this.distance > edge && course.length - this.distance > 150) {
+        this.grounded = true;
+        events.push(this.kill('fall'));
+        return;
+      }
       this.grounded = true;
       this.jumped = false;
       if (onCrest && this.surf <= 0) {
@@ -872,7 +1028,7 @@ export class SkiPhysics {
     if (this.move && this.moveAt > 0.78) this.endMove(events);
     const messy = this.move !== null;
     // Still upside down when the snow arrives: that is a fall. Nearly round is only ugly.
-    if (messy && this.moveAt < 0.6 && this.rageTime <= 0) {
+    if (((messy && this.moveAt < 0.6) || (this.daring && error > 1.15)) && this.rageTime <= 0) {
       this.combo = 1;
       events.push(this.kill('landing'));
       return;
@@ -974,6 +1130,30 @@ export class SkiPhysics {
         this.addRage(0.016);
         events.push({ type: 'gold', id: g.id, chain: this.goldChain });
       } else if (++this.goldMissed > 1) this.goldChain = 0;
+    }
+  }
+
+  /** Through a hoop: a shove, more fuel, and the next one worth more. */
+  private ringTest(before: number, events: SkiEvent[]) {
+    if (this.grounded || !this.daring) return;
+    for (const x of sectionsBetween(before - 400, this.distance + 1)) {
+      if (x.type !== 'leap') continue;
+      for (const r of ringsOf(x)) {
+        if (before >= r.s || this.distance < r.s) continue;
+        this.ringsPassed++;
+        if (Math.hypot(this.x - r.x, this.y + 1 - r.y) > RING + 1.5) {
+          this.rings = 0;
+          continue;
+        }
+        this.rings++;
+        this.ringsTaken++;
+        this.points += 150 * this.rings * this.combo;
+        this.push(9);
+        this.overdrive = Math.max(this.overdrive, 1.6);
+        if (this.hoverLeft > 0) this.hoverLeft = Math.min(HOVER_LAST, this.hoverLeft + 1);
+        this.addRage(0.1);
+        events.push({ type: 'ring', count: this.rings });
+      }
     }
   }
 

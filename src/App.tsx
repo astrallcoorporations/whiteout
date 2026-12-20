@@ -6,17 +6,18 @@ import { readBoard, type Ranking } from './ranking';
 import { HoldButton } from './ui/HoldButton';
 import { HudView } from './ui/HudView';
 import { EndlessMap, MiniMap } from './ui/MiniMap';
-import { TODAY, TRACKS, nextTrack, trackById, unlocked, type Career } from './tracks';
+import { GLIDE, TODAY, TRACKS, nextTrack, trackById, unlocked, type Career } from './tracks';
 import { HomeScreen } from './ui/Home';
 import { GameOverScreen, PauseScreen, RaceOverScreen } from './ui/Screens';
 import type { Sound } from './ui/Settings';
 import { CALLOUT_ICONS, CameraIcon, PauseIcon } from './ui/icons';
+import type { DailyJobs } from './jobs';
 import type { FriendList, Ping } from './Friends';
 import type { Lobby } from './Online';
 import { Toast } from './ui/Toast';
 import { LobbyScreen } from './ui/LobbyScreen';
 import RundotGameAPI from '@series-inc/rundot-game-sdk/api';
-import { DEFAULT_SOUND, defaultMode, savedClean, savedGraphics, savedMode, savedOutfit, savedRide, savedSound, saveClean, saveGraphics, saveMode, saveOutfit, saveRide, saveSound } from './ui/mode';
+import { DEFAULT_SOUND, defaultMode, savedClean, savedGraphics, savedWardrobe, saveWardrobe, type Wardrobe, savedMode, savedOutfit, savedRide, savedSound, saveClean, saveGraphics, saveMode, saveOutfit, saveRide, saveSound } from './ui/mode';
 import { OUTFITS, type Ride } from './models';
 import '@fontsource/saira-condensed/latin-500.css';
 import '@fontsource/saira-condensed/latin-600.css';
@@ -37,9 +38,10 @@ const HINTS: Record<NonNullable<Tick['hint']>, [ReactNode, ReactNode]> = {
   steer: [<><kbd>A</kbd><kbd>D</kbd>to steer</>, 'Slide your left thumb to steer'],
   jump: [<><kbd>Space</kbd>to jump</>, 'Tap Jump'],
   rocket: [<><kbd>Space</kbd>again for a rocket</>, 'Jump again for a rocket'],
-  trick: [<><kbd>W</kbd><kbd>S</kbd><kbd>Q</kbd><kbd>E</kbd>in the air for tricks</>, 'Hold Jump in the air for a trick'],
+  trick: [<>Hold<kbd>W</kbd>or<kbd>S</kbd>to flip, let go and land in the green</>, 'Hold Jump in the air for a trick'],
   look: [<>Hold<kbd>B</kbd>to look back</>, 'Hold Look back'],
   drift: [<>Hold<kbd>Shift</kbd>in a turn, then let go</>, 'Hold Drift in a turn, then let go'],
+  fly: [<><kbd>W</kbd>dive<kbd>S</kbd>climb<kbd>A</kbd><kbd>D</kbd>turn. Fly the rings</>, 'Slide your thumb: up dives, down climbs. Fly the rings'],
   ghost: ['That is your best run. Beat it', 'That is your best run. Beat it'],
   hit: [<>Tap<kbd>Q</kbd><kbd>E</kbd>to kick, hold to pull them off</>, 'Tap Kick, or hold it to pull them off'],
 };
@@ -79,6 +81,9 @@ function App() {
   const [friends, setFriends] = useState<FriendList>({ code: '', friends: [], asks: [], note: '' });
   const [ping, setPing] = useState<(Ping & { id: number }) | null>(null);
   const [graphics, setGraphics] = useState(0);
+  const [wardrobe, setWardrobe] = useState<Wardrobe>({ jacket: 0, hat: 0 });
+  const worn = useRef({ outfit: 0, jacket: 0, hat: 0 });
+  const [jobs, setJobs] = useState<DailyJobs | null>(null);
 
   const press = useCallback((button: Button, down: boolean) => gameRef.current?.press(button, down), []);
 
@@ -115,10 +120,12 @@ function App() {
       setRide(saved);
       game.setRide(saved);
     });
-    void savedOutfit().then((saved) => {
+    void Promise.all([savedOutfit(), savedWardrobe()]).then(([saved, w]) => {
       const known = OUTFITS[saved] ? saved : 0;
       setOutfit(known);
-      game.setOutfit(OUTFITS[known]!);
+      setWardrobe(w);
+      worn.current = { outfit: known, ...w };
+      game.setOutfit({ ...OUTFITS[known]!, pattern: w.jacket, hat: w.hat });
     });
     let id = 0;
     game.events.on('stateChange', (s) => {
@@ -143,6 +150,7 @@ function App() {
       // A result arrives while its race is still the one on screen. Only a fresh load picks for you.
       if (lastState.current !== 'playing') setSelected(nextTrack(c).id);
     });
+    game.events.on('jobs', setJobs);
     game.events.on('friends', setFriends);
     game.events.on('ping', (p) => {
       // Strangers looking for a race can wait until yours is over.
@@ -153,7 +161,9 @@ function App() {
       setLobby(l);
       if (l) setOnline(true);
     });
-    void game.loaded.then(() => {
+    // Never keep anybody waiting for paint. Whatever is still on its way puts itself on when it arrives.
+    const soon = new Promise((r) => setTimeout(r, 4500));
+    void Promise.race([game.loaded, soon]).then(() => {
       bootTo(1);
       void game.friends.connect();
       // Opened from a friend's invite: straight to their gate.
@@ -210,11 +220,18 @@ function App() {
   const changeOutfit = useCallback((index: number) => {
     setOutfit(index);
     saveOutfit(index);
-    gameRef.current?.setOutfit(OUTFITS[index]!);
+    worn.current.outfit = index;
+    gameRef.current?.setOutfit({ ...OUTFITS[index]!, pattern: worn.current.jacket, hat: worn.current.hat });
+  }, []);
+  const changeWardrobe = useCallback((w: Wardrobe) => {
+    setWardrobe(w);
+    saveWardrobe(w);
+    Object.assign(worn.current, w);
+    gameRef.current?.setOutfit({ ...OUTFITS[worn.current.outfit]!, pattern: w.jacket, hat: w.hat });
   }, []);
 
   const step = (by: 1 | -1) => {
-    const open = [...TRACKS.filter((_, i) => unlocked(career, i)).map((t) => t.id), TODAY.id, 'outrun'];
+    const open = [...TRACKS.filter((_, i) => unlocked(career, i)).map((t) => t.id), TODAY.id, GLIDE.id, 'outrun'];
     choose(open[(open.indexOf(selected) + by + open.length) % open.length]!);
   };
   const playNext = (id: string) => {
@@ -335,6 +352,13 @@ function App() {
             {track ? <MiniMap track={track} colors={colors} /> : <EndlessMap colors={colors} />}
           </div>
           <div className="film" />
+          <p className="watching">
+            Watching <b data-hud="watching" />
+            <small>{mode === 'phone' ? '' : 'Space to switch'}</small>
+          </p>
+          {RIVALS.map((r, i) => (
+            <p key={r.name} className="say" data-hud={`say${i + 1}`} />
+          ))}
 
           <div className="hint">
             {(Object.keys(HINTS) as (keyof typeof HINTS)[]).map((h) => (
@@ -369,6 +393,15 @@ function App() {
           <HoldButton className="rage" label="Adrenaline" onHold={(down) => press('rage', down)}>
             {mode === 'phone' ? 'Boost' : <kbd>R</kbd>}
           </HoldButton>
+
+          <div className="multi" aria-hidden="true">
+            <svg viewBox="0 0 72 72">
+              <circle cx="36" cy="36" r="30" />
+              <circle className="arc" cx="36" cy="36" r="30" pathLength={100} data-hud="multiArc" transform="rotate(-90 36 36)" />
+            </svg>
+            <b data-hud="multi">x1</b>
+            <span data-hud="multiScore">0</span>
+          </div>
 
           <div className="abilities">
             {ABILITIES.map(([id, name, key, icon]) => (
@@ -446,16 +479,24 @@ function App() {
             onAccept={(id) => gameRef.current?.friends.accept(id)}
             onDrop={(id) => gameRef.current?.friends.drop(id)}
             onInviteFriend={(id) => gameRef.current?.inviteFriend(id)}
+            onWatchFriend={(id) => gameRef.current?.joinOnline(`@${id}`)}
+            onEmote={(n) => gameRef.current?.emote(n)}
           />
         )}
         {gameState === 'ready' && !online && (
           <HomeScreen
-            onOnline={() => setOnline(true)}
+            jobs={jobs}
+            onOnline={() => {
+              setOnline(true);
+              gameRef.current?.joinOnline('friends');
+            }}
             {...settings}
             ride={ride}
             onRide={changeRide}
             outfit={outfit}
             onOutfit={changeOutfit}
+            wardrobe={wardrobe}
+            onWardrobe={changeWardrobe}
             career={career}
             selected={selected}
             onSelect={choose}
@@ -464,7 +505,7 @@ function App() {
             onPlay={play}
           />
         )}
-        {gameState === 'gameover' && result?.race && <RaceOverScreen onMeet={(id) => gameRef.current?.friends.meet(id)} ranking={ranking} result={result} race={result.race} onPlay={result.race.online ? () => gameRef.current?.onlineAgain() : play} onMenu={toMenu} onNext={result.race.online ? null : next && (() => playNext(next.id))} />}
+        {gameState === 'gameover' && result?.race && <RaceOverScreen onWatch={result.race.online && gameRef.current?.othersRacing ? () => gameRef.current?.watchRest() : null} onMeet={(id) => gameRef.current?.friends.meet(id)} ranking={ranking} result={result} race={result.race} onPlay={result.race.online ? () => gameRef.current?.onlineAgain() : play} onMenu={toMenu} onNext={result.race.online ? null : next && (() => playNext(next.id))} />}
         {gameState === 'gameover' && result && !result.race && <GameOverScreen result={result} ranking={ranking} onPlay={play} onMenu={toMenu} />}
       </div>
     </div>

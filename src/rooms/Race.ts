@@ -1,5 +1,4 @@
-import { GameRoom, type GameMessage, type Player } from '@series-inc/rundot-game-sdk/mp-server';
-import { MAX_RACERS, RACE_TRACKS, type Protocol, type RideState, type Seat } from './protocol';
+import { EMOTES, MAX_RACERS, MAX_SEATS, RACE_TRACKS, type RideState, type Seat, type ToClient, type ToServer } from './protocol';
 
 const WAIT = 12_000; // ms for more people to turn up once two are ready
 const WAIT_FULL = 4_000;
@@ -10,58 +9,105 @@ const LONGEST = 240_000;
 
 const num = (v: unknown, most: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(-most, Math.min(most, v)) : 0);
 
-/** Up to four people on one mountain. Everyone skis their own run; the room keeps the clock and passes the news on. */
-export default class Race extends GameRoom<Protocol> {
+/** What a race needs from the room it is held in. */
+export interface Venue {
+  send(id: string, message: ToClient): void;
+  later(name: string, act: () => void, ms: number): void;
+  cancel(name: string): void;
+}
+
+/**
+ * Up to four people on one mountain. Everyone skis their own run; this keeps the clock and passes the news on.
+ * Races are held inside the lounge, because a player can only ever be in one room at a time.
+ */
+export class Race {
   private seats = new Map<string, Seat>();
   private track = Math.floor(Math.random() * RACE_TRACKS);
-  /** Friends' rooms wait for somebody to press start. */
-  private hold = false;
   private goAt: number | null = null;
   private startAt = 0;
   private armedFor = 0;
   private racing = new Set<string>();
+  private field: Seat[] = [];
   private times = new Map<string, number>();
+  private spoke = new Map<string, number>();
 
-  onPlayerJoin(player: Player) {
-    if (this.seats.size >= MAX_RACERS && !this.seats.has(player.id)) this.reject({ reason: 'Race is full' });
-    this.seats.set(player.id, { id: player.id, name: String(player.username || 'Skier').slice(0, 16), look: 0, sled: false, ready: false });
-    this.tell();
+  /** An open race takes anybody and starts itself. A party waits for somebody to press start. */
+  constructor(readonly code: string, readonly open: boolean, private venue: Venue) {}
+
+  get size(): number {
+    return this.seats.size;
   }
 
-  onPlayerLeave(player: Player) {
-    this.seats.delete(player.id);
-    if (this.racing.delete(player.id)) {
-      this.broadcast({ type: 'gone', id: player.id });
+  get full(): boolean {
+    return this.seats.size >= MAX_RACERS;
+  }
+
+  /** Not even standing room. */
+  get packed(): boolean {
+    return this.seats.size >= MAX_SEATS;
+  }
+
+  get running(): boolean {
+    return this.racing.size > 0;
+  }
+
+  enter(id: string, name: string) {
+    this.seats.set(id, { id, name: name.slice(0, 16), look: 0, sled: false, ready: false });
+    this.tell();
+    if (this.running) this.show(id);
+  }
+
+  leave(id: string) {
+    this.seats.delete(id);
+    if (this.racing.delete(id)) {
+      this.broadcast({ type: 'gone', id });
       this.checkOver();
     }
-    this.arm();
+    if (this.seats.size) this.arm();
+    else for (const t of ['go', 'over']) this.venue.cancel(this.timer(t));
   }
 
-  onGameMessage(message: GameMessage<Protocol>) {
-    const { sender, payload } = message;
-    const seat = this.seats.get(sender.id);
+  hear(id: string, m: ToServer) {
+    const seat = this.seats.get(id);
     if (!seat) return;
-    switch (payload.type) {
+    switch (m.type) {
       case 'ready':
-        seat.look = Math.abs(Math.round(num(payload.look, 50)));
-        seat.sled = payload.sled === true;
+        seat.look = Math.abs(Math.round(num(m.look, 999)));
+        seat.sled = m.sled === true;
         seat.ready = true;
-        if (payload.hold === true && this.seats.size === 1) this.hold = true;
         this.arm();
         break;
       case 'go':
         if (this.waiting().length > 1) this.start();
         break;
-      case 'ride':
-        if (this.racing.has(sender.id)) this.broadcast({ type: 'rider', id: sender.id, state: this.clean(payload.state) });
+      case 'ride': {
+        if (!this.racing.has(id)) break;
+        const news: ToClient = { type: 'rider', id, state: this.clean(m.state) };
+        for (const to of this.seats.keys()) if (to !== id) this.venue.send(to, news);
         break;
+      }
       case 'hit':
-        if (this.racing.has(sender.id) && this.racing.has(String(payload.to))) this.sendTo(String(payload.to), { type: 'struck', side: payload.side < 0 ? -1 : 1 });
+        if (this.racing.has(id) && this.racing.has(String(m.to))) this.venue.send(String(m.to), { type: 'struck', side: m.side < 0 ? -1 : 1 });
         break;
+      case 'emote': {
+        const n = num(m.n, EMOTES.length - 1) | 0;
+        if (Date.now() - (this.spoke.get(id) ?? 0) < 900 || n < 0) break;
+        this.spoke.set(id, Date.now());
+        this.broadcast({ type: 'shout', id, n });
+        break;
+      }
       case 'done':
-        this.finish(sender.id, num(payload.time, 600));
+        this.finish(id, num(m.time, 600));
         break;
     }
+  }
+
+  private timer(name: string) {
+    return `${name}:${this.code}`;
+  }
+
+  private broadcast(message: ToClient) {
+    for (const id of this.seats.keys()) this.venue.send(id, message);
   }
 
   private clean(s: RideState): RideState {
@@ -81,46 +127,56 @@ export default class Race extends GameRoom<Protocol> {
     };
   }
 
+  /** Put the race in progress up for somebody who is only watching. */
+  private show(id: string) {
+    this.venue.send(id, { type: 'watch', track: this.track, at: this.startAt, racers: this.field });
+    for (const [who, time] of this.times) this.venue.send(id, { type: 'finished', id: who, time });
+  }
+
   private waiting(): Seat[] {
     return [...this.seats.values()].filter((s) => s.ready);
   }
 
-  /** Two people ready start the clock. More bring it forward. */
+  /** In an open race two people ready start the clock, and more bring it forward. */
   private arm() {
     const count = this.waiting().length;
-    if (this.racing.size || count < 1 || this.hold) {
+    if (this.racing.size || count < 1 || !this.open) {
       this.goAt = null;
-      this.clock.clear('go');
+      this.armedFor = 0;
+      this.venue.cancel(this.timer('go'));
     } else {
       const by = Date.now() + (count >= MAX_RACERS ? WAIT_FULL : count > 1 ? WAIT : WAIT_ALONE);
       // A second racer turning up always gets the full wait, so nobody is rushed off the line.
       if (this.goAt === null || by < this.goAt || (count > 1 && this.armedFor < 2)) {
         this.armedFor = count;
         this.goAt = by;
-        this.clock.clear('go');
-        this.clock.setTimeout('go', () => this.start(), by - Date.now());
+        this.venue.cancel(this.timer('go'));
+        this.venue.later(this.timer('go'), () => this.start(), by - Date.now());
       }
     }
     this.tell();
   }
 
   private tell() {
-    this.broadcast({ type: 'lobby', seats: [...this.seats.values()], track: this.track, goAt: this.goAt, racing: this.racing.size > 0 });
+    this.broadcast({ type: 'lobby', seats: [...this.seats.values()], track: this.track, goAt: this.goAt, racing: this.running });
   }
 
   private start() {
-    const racers = this.waiting();
-    if (!racers.length || (this.hold && racers.length < 2) || this.racing.size) return;
+    const racers = this.waiting().slice(0, MAX_RACERS);
+    if (!racers.length || (!this.open && racers.length < 2) || this.racing.size) return;
+    this.venue.cancel(this.timer('go'));
     this.armedFor = 0;
-    this.clock.clear('go');
     this.goAt = null;
-    this.lock();
     this.times.clear();
     this.racing = new Set(racers.map((r) => r.id));
+    this.field = racers.map((r) => ({ ...r }));
     for (const r of racers) r.ready = false;
     this.startAt = Date.now() + LOAD;
-    this.broadcast({ type: 'start', track: this.track, at: this.startAt, racers });
-    this.clock.setTimeout('over', () => this.over(), LOAD + LONGEST);
+    for (const id of this.seats.keys()) {
+      if (this.racing.has(id)) this.venue.send(id, { type: 'start', track: this.track, at: this.startAt, racers: this.field });
+      else this.show(id);
+    }
+    this.venue.later(this.timer('over'), () => this.over(), LOAD + LONGEST);
   }
 
   private finish(id: string, said: number) {
@@ -132,8 +188,8 @@ export default class Race extends GameRoom<Protocol> {
     this.times.set(id, time);
     this.broadcast({ type: 'finished', id, time });
     if (this.times.size === 1) {
-      this.clock.clear('over');
-      this.clock.setTimeout('over', () => this.over(), LAST_CALL);
+      this.venue.cancel(this.timer('over'));
+      this.venue.later(this.timer('over'), () => this.over(), LAST_CALL);
     }
     this.checkOver();
   }
@@ -143,10 +199,9 @@ export default class Race extends GameRoom<Protocol> {
   }
 
   private over() {
-    this.clock.clear('over');
+    this.venue.cancel(this.timer('over'));
     this.racing.clear();
     this.track = (this.track + 1 + Math.floor(Math.random() * (RACE_TRACKS - 1))) % RACE_TRACKS;
-    this.unlock();
     this.arm();
   }
 }

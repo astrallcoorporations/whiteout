@@ -1,3 +1,4 @@
+import type { DailyJobs } from './jobs';
 import type { FriendList, Ping } from './Friends';
 import type { Lobby } from './Online';
 import type { Ranking } from './ranking';
@@ -25,6 +26,8 @@ export interface RacerInfo {
   away: boolean;
   /** Where to draw the name tag, 0..1 across the view. Null when off screen. */
   tag: { x: number; y: number } | null;
+  /** What they are shouting right now. */
+  say: string;
 }
 
 /** Co-driver callout: the next thing on the course. */
@@ -36,7 +39,9 @@ export interface Callout {
 /** Sent every frame. The HUD writes this straight to the DOM, never to React state. */
 export interface Tick {
   /** One thing to try right now, shown until it is done. */
-  hint: 'steer' | 'jump' | 'rocket' | 'drift' | 'trick' | 'look' | 'hit' | 'ghost' | null;
+  /** Whoever you are watching, or empty when you are the one racing. */
+  watching: string;
+  hint: 'steer' | 'jump' | 'rocket' | 'drift' | 'trick' | 'look' | 'hit' | 'ghost' | 'fly' | null;
   /** The eagle has someone behind you. Worth a look back. */
   eagle: boolean;
   /** Film bars are up for a big trick. */
@@ -105,6 +110,9 @@ export interface RaceResult {
   newBest: boolean;
   /** Finishing order, fastest first. Real people have an id, so you can add them. */
   order: { name: string; time: number; you: boolean; id?: string }[];
+  /** Gliding: rings flown through, out of how many, and the medal they earned. */
+  rings?: [number, number];
+  place?: number;
   /** Raced against real people. */
   online: boolean;
   /** Name of the track this result just opened, if any. */
@@ -128,6 +136,7 @@ export type GameEventMap = {
   lobby: Lobby | null;
   friends: FriendList;
   ping: Ping;
+  jobs: DailyJobs;
 };
 
 type Handler<T> = (data: T) => void;

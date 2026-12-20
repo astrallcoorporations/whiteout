@@ -12,7 +12,7 @@ function only() {
   return process.argv[2];
 }
 
-const FALL_TIME = 1.6;
+const FALL_TIME = 2.5;
 
 const DT = 1 / 120;
 type Rider = (p: SkiPhysics, t: number) => SkiInput;
@@ -104,7 +104,8 @@ for (const [name, make] of Object.entries(riders)) {
 
 for (const sled of [false, true]) {
 console.log(`\nRACES on ${sled ? 'SLEDGE' : 'SKIS'} (seconds, place, falls)`);
-for (const track of TRACKS) {
+// One track by id, or all of them.
+for (const track of TRACKS.filter((t) => !process.argv[3] || t.id === process.argv[3])) {
   setCourse(track);
   const row: string[] = [];
   for (const name of ['perfect', 'good player', 'average player', 'beginner', 'holds nothing']) {
@@ -112,6 +113,7 @@ for (const track of TRACKS) {
     risen.clear();
     const me = new SkiPhysics();
     me.sled = sled;
+    me.daring = true; // the rules a person plays by
     const slide = new Avalanche();
     const rivals = RIVALS.map((s, i) => new Rival(s, i));
     rivals.forEach((r) => r.reset());
@@ -130,7 +132,9 @@ for (const track of TRACKS) {
           slide.fallBack(me.distance);
         }
       } else {
-        me.step(DT, ride(me, t));
+        const input = ride(me, t);
+        // Everybody but the one who does nothing opens the glider off a cliff.
+        me.step(DT, { ...input, flip: 0, brake: input.brake || (name !== 'holds nothing' && !me.grounded && me.clearance > 34) });
         slide.step(DT, me.distance, me.grounded ? 0 : me.clearance, me.surf > 0);
         me.crestReady = slide.under && slide.distance > me.distance + 4;
         if (slide.active && slide.distance > me.distance && !slide.under && me.surf <= 0) me.kill('avalanche');

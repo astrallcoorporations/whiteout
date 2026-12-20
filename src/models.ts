@@ -11,7 +11,22 @@ export const OUTFITS: (Outfit & { name: string; stars: number })[] = [
   { name: 'Champion', stars: 21, jacket: 0xf2b705, trim: 0xffffff, trousers: 0x5c3d00 },
 ];
 
+/** Jacket designs. The numbers are what the shader draws. */
+export const JACKETS: { name: string; stars: number }[] = [
+  { name: 'Plain', stars: 0 },
+  { name: 'Stripes', stars: 1 },
+  { name: 'Chevron', stars: 3 },
+  { name: 'Camo', stars: 6 },
+  { name: 'Split', stars: 10 },
+];
+
+/** One number for everything somebody is wearing, to send to the others in a race. */
+export const packLook = (outfit: number, jacket: number, hat: number) => outfit + jacket * 10 + hat * 100;
+export const unpackLook = (look: number): Outfit => ({ ...(OUTFITS[look % 10] ?? OUTFITS[0]!), pattern: Math.floor(look / 10) % 10, hat: Math.floor(look / 100) % 10 });
+
 export interface Outfit {
+  pattern?: number;
+  hat?: number;
   jacket: number;
   trim: number; // helmet, skis, pole grips
   trousers: number;

@@ -39,6 +39,10 @@ export class Friends {
   private list: FriendList = { code: '', friends: [], asks: [], note: '' };
   private gone = false;
   private tries = 0;
+  private waiting: ((ok: boolean) => void)[] = [];
+  /** Whoever is following a race hears everything that is not about friends. */
+  onRace: ((m: LoungeProtocol) => void) | null = null;
+  onLost: (() => void) | null = null;
 
   constructor(private on: Handlers) {}
 
@@ -48,20 +52,51 @@ export class Friends {
       if (this.gone) return room.leave();
       this.room = room;
       this.tries = 0;
+      this.settle(true);
       const hear = (m: LoungeProtocol) => this.hear(m);
       room.on({
         onMessage: hear,
         onPrivateMessage: hear,
         onEnded: () => {
           this.room = null;
+          this.onLost?.();
           this.again();
         },
       });
     } catch (err) {
       console.warn('Friends unavailable', err);
       this.show({ note: 'Friends are unavailable right now' });
+      this.settle(false);
       this.again();
     }
+  }
+
+  private settle(ok: boolean) {
+    for (const tell of this.waiting.splice(0)) tell(ok);
+  }
+
+  /** True once connected, false if that is not going to happen. */
+  ready(): Promise<boolean> {
+    if (this.room) return Promise.resolve(true);
+    const answer = new Promise<boolean>((r) => this.waiting.push(r));
+    if (this.tries > 4) {
+      this.tries = 0;
+      void this.connect();
+    }
+    return answer;
+  }
+
+  get id(): string {
+    return this.room?.playerId ?? '';
+  }
+
+  /** The server's clock, so everybody's race starts together. */
+  get now(): number {
+    return this.room?.getServerTime?.() ?? Date.now();
+  }
+
+  send(m: LoungeProtocol) {
+    this.room?.send(m);
   }
 
   private again() {
@@ -88,7 +123,7 @@ export class Friends {
           .submitMessageAsync({ channels: ['local'], title: 'Whiteout', body: pingText(ping), delaySeconds: 1, notificationId: `friend-${m.kind}`, payload: m.room ? { room: m.room } : {} })
           .catch(() => undefined);
       }
-    }
+    } else this.onRace?.(m);
   }
 
   add(code: string) {
