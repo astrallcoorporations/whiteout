@@ -30,6 +30,9 @@ export default class Lounge extends GameRoom<LoungeProtocol> {
   private races = new Map<string, Race>();
   /** Which race each player is in. */
   private at = new Map<string, Race>();
+  /** Each player's latest move in or out of a race, so an older one still waiting on the database knows to give up. */
+  private moves = new Map<string, number>();
+  private moved = 0;
   private venue: Venue = {
     send: (id, message) => {
       if (this.isOn(id)) this.sendTo(id, message);
@@ -58,6 +61,7 @@ export default class Lounge extends GameRoom<LoungeProtocol> {
 
   onPlayerLeave(player: Player) {
     this.exit(player.id);
+    this.moves.delete(player.id);
     this.here.delete(player.id);
     void this.refreshFriends(player.id);
   }
@@ -141,10 +145,13 @@ export default class Lounge extends GameRoom<LoungeProtocol> {
 
   private async enter(id: string, name: string, how: string) {
     this.exit(id);
+    const move = this.moves.get(id);
     // '@' and a friend's id: wherever they are.
     if (how.startsWith('@')) {
       const friend = how.slice(1);
       const card = await this.read(id);
+      // They joined something else, left, or dropped off in the meantime.
+      if (this.moves.get(id) !== move) return;
       const there = card?.friends.includes(friend) ? this.at.get(friend) : undefined;
       if (!there) return this.sendTo(id, { type: 'refused', text: 'They have left their race' });
       how = there.code;
@@ -165,6 +172,7 @@ export default class Lounge extends GameRoom<LoungeProtocol> {
   }
 
   private exit(id: string) {
+    this.moves.set(id, ++this.moved);
     const race = this.at.get(id);
     if (!race) return;
     this.at.delete(id);
