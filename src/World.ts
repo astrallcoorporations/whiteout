@@ -1,0 +1,793 @@
+import * as THREE from 'three';
+import {
+  ACT_LEN,
+  CHUNK_LEN,
+  CREVASSE_WALL,
+  baseHeight,
+  cliffAt,
+  crevasseNear,
+  obstaclesIn,
+  rimHeight,
+  spiresIn,
+  trackCenter,
+  tunnelAt,
+  tunnelOf,
+  course,
+  featureStart,
+  halfAt,
+  sectionsBetween,
+  cableOf,
+  roofAt,
+  zoneAt,
+} from './terrain';
+import { ZONES, zoneOf, type Zone } from './zones';
+import { LIFT_LENGTH, Materials, buildFeature, buildLift, buildArch, buildSection, buildTunnel, type Lift } from './world/features';
+import { cabinGeometry, gondolaGeometry, logGeometry, poleGeometry, rockGeometry, spireGeometry, treeGeometry } from './world/props';
+import { rnd } from './world/build';
+import { ROCK_GLSL, blankTexture, firGeometry, firMaterial, loadSurfaces, stoneMaterial } from './world/realism';
+import { mountainRing, skyMesh, skyUniforms } from './world/sky';
+
+export { SUN_DIR } from './world/sky';
+
+const AHEAD = 8;
+const BEHIND = 2;
+const SLOTS = AHEAD + BEHIND + 1;
+const ROWS = CHUNK_LEN / CREVASSE_WALL; // a vertex row on every crevasse edge
+const HALF_WIDTH = 84;
+const DETAIL_AHEAD = 3; // chunks with full trees and shadows
+const VIEW = AHEAD * CHUNK_LEN;
+const LIFTS = [330, 1560]; // start of each ski lift within an act
+
+const TOWER_OFF = 70;
+const TOWER_WIDTH = 21;
+const TOWER_TALL = 156;
+
+export interface Look {
+  haze: THREE.Color;
+  sun: THREE.Color;
+  sunPower: number;
+  hemiSky: THREE.Color;
+  hemiGround: THREE.Color;
+  hemiPower: number;
+  fogNear: number;
+  fogFar: number;
+  inTunnel: number;
+}
+
+const { lerp, smoothstep } = THREE.MathUtils;
+
+/** Zone colours, converted once. */
+const PALETTE = ZONES.map((z) => {
+  const c = (hex: number) => new THREE.Color(hex);
+  return {
+    haze: c(z.haze),
+    mid: c(z.skyMid),
+    top: c(z.skyTop),
+    sun: c(z.sun),
+    hemiSky: c(z.hemiSky),
+    hemiGround: c(z.hemiGround),
+    snow: c(z.snow),
+    rock: c(z.rock),
+    glow: c(z.glow),
+    zone: z,
+  };
+});
+const paletteOf = (index: number) => PALETTE[index % PALETTE.length]!;
+
+/** Snow carved by hundreds of skis. The long curved grooves are what make speed readable. */
+function snowTexture(size: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext('2d')!;
+  const k = size / 1024;
+  g.fillStyle = '#eef2fa';
+  g.fillRect(0, 0, size, size);
+  // Wind-packed mottling under the tracks.
+  for (let i = 0; i < 260; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const r = (20 + Math.random() * 90) * k;
+    const blot = g.createRadialGradient(x, y, 0, x, y, r);
+    const tone = Math.random() < 0.5 ? '255,255,255' : '190,208,238';
+    blot.addColorStop(0, `rgba(${tone},0.2)`);
+    blot.addColorStop(1, `rgba(${tone},0)`);
+    g.fillStyle = blot;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  const groove = (x: number, sway: number, waves: number, phase: number, width: number, alpha: number) => {
+    // Drawn wrapped, so the tile is seamless. A groove is a blue shadow beside a lit ridge.
+    for (const wrap of [-size, 0, size]) {
+      for (const [dx, color] of [
+        [0, `rgba(112,146,206,${alpha})`],
+        [width * 0.9, `rgba(255,255,255,${Math.min(1, alpha + 0.35)})`],
+      ] as const) {
+        g.strokeStyle = color;
+        g.lineWidth = width;
+        g.beginPath();
+        for (let y = 0; y <= size; y += 16 * k) {
+          g.lineTo(x + wrap + dx + Math.sin((y / size) * Math.PI * 2 * waves + phase) * sway, y);
+        }
+        g.stroke();
+      }
+    }
+  };
+  for (let i = 0; i < 70; i++) {
+    groove(Math.random() * size, (Math.random() - 0.5) * 40 * k, 1, Math.random() * 6, (1 + Math.random() * 6) * k, 0.1 + Math.random() * 0.24);
+  }
+  // Pairs of sweeping turns, the way a skier actually carves.
+  for (let i = 0; i < 9; i++) {
+    const x = Math.random() * size;
+    const sway = (60 + Math.random() * 130) * k;
+    const phase = Math.random() * 6;
+    for (const gap of [0, 30 * k]) groove(x + gap, sway, 1 + (i % 2), phase, (4 + Math.random() * 3) * k, 0.32);
+  }
+  for (let i = 0; i < 1600; i++) {
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.7)' : 'rgba(130,160,212,0.22)';
+    g.fillRect(Math.random() * size, Math.random() * size, (1 + Math.random() * 3) * k, (3 + Math.random() * 18) * k);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 16;
+  return tex;
+}
+
+function snowMaterial(map: THREE.Texture, phone: boolean, time: { value: number }, rock: { value: THREE.Texture }): THREE.MeshStandardMaterial | THREE.MeshLambertMaterial {
+  // Snow covers most of the screen, so the light version uses the cheapest lit material there is.
+  if (phone) map.anisotropy = 4;
+  const mat = phone
+    ? new THREE.MeshLambertMaterial({ map, vertexColors: true })
+    : new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.8 });
+  if (!phone) {
+    mat.bumpMap = map;
+    mat.bumpScale = 2.2;
+  }
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms['uTime'] = time;
+    shader.uniforms['tRock'] = rock;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSnowPos;\nvarying vec3 vSnowN;')
+      .replace('#include <fog_vertex>', '#include <fog_vertex>\nvSnowPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvSnowN = normal;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vSnowPos;
+        varying vec3 vSnowN;
+        uniform float uTime;
+        ${ROCK_GLSL}
+        float cliffLight = 0.0;
+        float cellHash(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
+        float cellNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(cellHash(i), cellHash(i + vec2(1, 0)), f.x), mix(cellHash(i + vec2(0, 1)), cellHash(i + vec2(1, 1)), f.x), f.y); }`)
+      // Ski tracks belong on snow. Bare rock (dark vertex colour) keeps none of them.
+      .replace('#include <map_fragment>', `
+        float bareRock = 1.0 - smoothstep(0.3, 0.62, vColor.b);
+        vec3 beforeMap = diffuseColor.rgb;
+        #include <map_fragment>
+        if (bareRock > 0.01) {
+          vec3 sn = normalize(vSnowN);
+          vec3 face = rockFaceAt(vSnowPos, sn);
+          cliffLight = dot(face, vec3(0.4, 0.4, 0.2));
+          vec3 rockFace = mix(beforeMap * (0.55 + cliffLight * 7.5), face * 2.2, 0.2);
+          // Snow clings to the ledges.
+          float ledge = smoothstep(0.5, 0.75, sn.y * 0.75 + cliffLight * 0.9 + cellNoise(vSnowPos.zy * 0.35) * 0.22);
+          rockFace = mix(rockFace, vec3(0.86, 0.91, 1.0), ledge * 0.9);
+          cliffLight *= 1.0 - ledge;
+          diffuseColor.rgb = mix(diffuseColor.rgb, rockFace, bareRock);
+        }`)
+      .replace('#include <normal_fragment_maps>', `
+        vec3 smoothNormal = normal;
+        #include <normal_fragment_maps>
+        normal = normalize(mix(normal, rockBump(smoothNormal, -vViewPosition, cliffLight, 0.9), bareRock));`)
+      .replace('#include <opaque_fragment>', `
+        vec3 toEye = cameraPosition - vSnowPos;
+        float eyeDist = length(toEye);
+        vec3 eyeDir = toEye / eyeDist;
+        #if NUM_DIR_LIGHTS > 0
+          vec3 sunTint = min(directionalLights[0].color, vec3(2.6));
+          vec3 sunView = directionalLights[0].direction;
+        #else
+          vec3 sunTint = vec3(1.0);
+          vec3 sunView = vec3(0.0, 1.0, 0.0);
+        #endif
+        #ifdef LITE_SNOW
+          // Cheap stand-in for sky reflections, which this material does not sample.
+          outgoingLight += diffuseColor.rgb * vec3(0.07, 0.11, 0.21);
+        #endif
+        // Cloud shadows sliding down the mountain.
+        vec2 drift = vSnowPos.xz * 0.0085 + vec2(uTime * 0.035, uTime * 0.02);
+        float cloud = cellNoise(drift) * 0.65 + cellNoise(drift * 2.7 + 9.0) * 0.35;
+        outgoingLight *= mix(vec3(1.0), vec3(0.62, 0.7, 0.88), smoothstep(0.5, 0.72, cloud));
+        // Looking toward the sun, light scatters through the snow and the surface glows warm.
+        float glaze = pow(max(0.0, dot(reflect(-normalize(vViewPosition), normal), sunView)), 9.0);
+        outgoingLight += sunTint * vec3(1.0, 0.82, 0.62) * glaze * 0.17 * (1.0 - bareRock);
+        // Single ice grains that flash as the view angle changes. Near the camera only.
+        if (eyeDist < 38.0) {
+          vec3 grain = floor(mod(vSnowPos, 48.0) * 13.0);
+          float id = fract(sin(dot(grain, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+          float turn = fract(id * 31.0 + dot(eyeDir, vec3(11.0, 5.0, 8.0)));
+          float spark = step(0.984, id) * smoothstep(0.86, 1.0, turn) * (1.0 - eyeDist / 38.0);
+          outgoingLight += spark * 3.0 * (1.0 - bareRock) * sunTint * 0.6;
+        }
+        #include <opaque_fragment>`);
+  };
+  if (phone) mat.defines = { ...mat.defines, LITE_SNOW: '' };
+  return mat;
+}
+
+/** A growable-by-design fixed pool of instances, refilled whenever the window of chunks moves. */
+class Pool {
+  readonly mesh: THREE.InstancedMesh;
+
+  /** Put on the real model once it has been decoded. */
+  dress(geo: THREE.BufferGeometry, mat: THREE.Material) {
+    this.mesh.geometry.dispose();
+    this.mesh.geometry = geo;
+    this.mesh.material = mat;
+  }
+
+  private n = 0;
+
+  constructor(parent: THREE.Group, geo: THREE.BufferGeometry, mat: THREE.Material, private cap: number, shadow: boolean) {
+    this.mesh = new THREE.InstancedMesh(geo, mat, cap);
+    this.mesh.castShadow = shadow;
+    this.mesh.receiveShadow = shadow;
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+    parent.add(this.mesh);
+  }
+
+  begin() {
+    this.n = 0;
+  }
+
+  put(m: THREE.Matrix4) {
+    if (this.n < this.cap) this.mesh.setMatrixAt(this.n++, m);
+  }
+
+  end() {
+    this.mesh.count = this.n;
+    this.mesh.visible = this.n > 0;
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
+interface Slot {
+  chunk: number;
+  mesh: THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+}
+
+/** Streams the mountain around the rider: terrain, forest, structures, tunnels, sky. */
+export class World {
+  readonly group = new THREE.Group();
+
+  private cols: number;
+  private slots: Slot[] = [];
+  private heights: Float32Array;
+  private here = NaN;
+  private dirty = true;
+  private hidden = new Set<string>();
+
+  private snow: THREE.CanvasTexture;
+  private snowMat: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial;
+  private propMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
+  private mats = new Materials();
+  private cliffMap = { value: blankTexture() as THREE.Texture };
+  private stoneMap = { value: blankTexture() as THREE.Texture };
+  private stoneMat = stoneMaterial(this.stoneMap);
+  private firMat: THREE.Material | null = null;
+  private gone = false;
+
+  private trees: Pool[];
+  private farTrees: Pool[];
+  private rocks: Pool[];
+  private spires: Pool[];
+  private logs: Pool;
+  private poles: Pool;
+  private cabins: Pool;
+  private lamps: Pool;
+  private pools: Pool[];
+
+  private features = new Map<string, THREE.Group>();
+  private lifts = new Map<number, Lift>();
+  private gondolas: Pool;
+
+  private tower = new THREE.Group();
+  private towerMeshes: THREE.Mesh[];
+  private towerKey = '';
+  private towerLean = 0;
+  private collapse = { fall: 0, s: -1, side: 1 };
+
+  private uniforms = skyUniforms();
+  private sky: THREE.Mesh;
+  private backdrop = new THREE.Group();
+  private current: Look = {
+    haze: new THREE.Color(),
+    sun: new THREE.Color(),
+    sunPower: 1,
+    hemiSky: new THREE.Color(),
+    hemiGround: new THREE.Color(),
+    hemiPower: 1,
+    fogNear: 90,
+    fogFar: 460,
+    inTunnel: 0,
+  };
+  private caveTint = new THREE.Color();
+
+  private m = new THREE.Matrix4();
+  private q = new THREE.Quaternion();
+  private p = new THREE.Vector3();
+  private sc = new THREE.Vector3();
+  private e = new THREE.Euler();
+
+  constructor(private phone: boolean) {
+    this.snow = snowTexture(phone ? 512 : 1024);
+    this.snowMat = snowMaterial(this.snow, phone, this.uniforms.time, this.cliffMap);
+    this.cols = phone ? 48 : 72;
+    this.heights = new Float32Array((ROWS + 3) * (this.cols + 3));
+    this.buildSlots();
+
+    const each = (make: (z: Zone) => THREE.BufferGeometry, cap: number, shadow: boolean, mat: THREE.Material = this.propMat) =>
+      ZONES.map((z) => new Pool(this.group, make(z), mat, cap, shadow));
+    const chunksNear = DETAIL_AHEAD + BEHIND + 1;
+    this.trees = each((z) => treeGeometry(z, !phone), chunksNear * 38, true);
+    this.farTrees = each((z) => treeGeometry(z, false), SLOTS * 38, false);
+    this.rocks = each((z) => rockGeometry(z), SLOTS * 7, true, this.stoneMat);
+    this.spires = each(spireGeometry, SLOTS * 2, false, this.stoneMat);
+    this.logs = new Pool(this.group, logGeometry(), this.propMat, 16, true);
+    this.poles = new Pool(this.group, poleGeometry(), this.propMat, SLOTS * 10, false);
+    const cabin = cabinGeometry();
+    this.cabins = new Pool(this.group, cabin.solid, this.propMat, SLOTS, false);
+    this.lamps = new Pool(this.group, cabin.glow, this.mats.glow, SLOTS, false);
+    this.gondolas = new Pool(this.group, gondolaGeometry(), this.propMat, 44, false);
+    this.pools = [...this.trees, ...this.farTrees, ...this.rocks, ...this.spires, this.logs, this.poles, this.cabins, this.lamps];
+
+    this.towerMeshes = this.spires.map((pool) => {
+      const mesh = new THREE.Mesh(pool.mesh.geometry, this.stoneMat);
+      mesh.scale.set(TOWER_WIDTH, TOWER_TALL, TOWER_WIDTH);
+      mesh.castShadow = true;
+      mesh.frustumCulled = false;
+      this.tower.add(mesh);
+      return mesh;
+    });
+    this.tower.visible = false;
+    this.group.add(this.tower);
+
+    this.sky = skyMesh(this.uniforms, phone);
+    this.backdrop.add(this.sky, mountainRing(this.uniforms));
+    this.group.add(this.backdrop);
+    this.look(0);
+    void loadSurfaces()
+      .then(({ cliff, stone, fir }) => {
+        if (this.gone) return;
+        this.cliffMap.value = cliff;
+        this.uniforms.tRock.value = cliff;
+        this.stoneMap.value = stone;
+        this.firMat = firMaterial(fir);
+        ZONES.forEach((z, i) => {
+          this.trees[i]!.dress(firGeometry(z, true), this.firMat!);
+          this.farTrees[i]!.dress(firGeometry(z, false), this.firMat!);
+        });
+      })
+      .catch((err: unknown) => console.warn('Photographed surfaces unavailable, keeping the painted ones', err));
+  }
+
+  // --- Per frame -------------------------------------------------------------
+
+  update(eye: THREE.Vector3, _dt: number, time: number): void {
+    const s = -eye.z;
+    const here = Math.floor(s / CHUNK_LEN);
+    if (here !== this.here) {
+      this.here = here;
+      this.dirty = true;
+      for (let c = here - BEHIND; c <= here + AHEAD; c++) {
+        const slot = this.slots[((c % SLOTS) + SLOTS) % SLOTS]!;
+        if (slot.chunk !== c) this.fillTerrain(slot, c);
+        // Nearest first, so hills hide what is behind them before it is shaded.
+        slot.mesh.renderOrder = c - here + BEHIND;
+      }
+      this.streamStructures(s);
+    }
+    if (this.dirty) {
+      this.dirty = false;
+      this.fillPools();
+    }
+    this.placeTower(s);
+    this.moveGondolas(s, time);
+    this.look(s);
+    this.uniforms.time.value = time;
+    this.backdrop.position.copy(eye);
+  }
+
+  /** Remove a smashed obstacle until `restore`. */
+  hide(obstacleId: string): void {
+    this.hidden.add(obstacleId);
+    this.dirty = true;
+  }
+
+  restore(): void {
+    this.hidden.clear();
+    this.dirty = true;
+  }
+
+  setCollapse(fall: number, towerS: number, side: number): void {
+    this.collapse.fall = fall;
+    this.collapse.s = towerS;
+    this.collapse.side = side;
+  }
+
+  /** Reflections baked from the current sky. Call again after a zone change if wanted. */
+  environment(renderer: THREE.WebGLRenderer): THREE.Texture {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const scene = new THREE.Scene();
+    scene.add(new THREE.Mesh(this.sky.geometry, this.sky.material));
+    const { texture } = pmrem.fromScene(scene, 0, 0.1, 1000);
+    pmrem.dispose();
+    return texture;
+  }
+
+  /** Light and fog at `s`. Returns a shared object that the next call overwrites. */
+  look(s: number): Look {
+    const l = this.current;
+    const act = Math.max(0, Math.round((s - tunnelOf(0).start) / ACT_LEN));
+    const t = tunnelOf(act);
+    // Zones swap deep in the tunnel, where neither sky can be seen.
+    const k = smoothstep(s, t.start + 80, t.end - 80);
+    const a = paletteOf(course.zone + act);
+    const b = paletteOf(course.zone + act + 1);
+    const dark = smoothstep(s, t.start - 4, t.start + 40) * (1 - smoothstep(s, t.end - 40, t.end + 4));
+    l.inTunnel = dark;
+
+    const u = this.uniforms;
+    u.haze.value.lerpColors(a.haze, b.haze, k);
+    u.mid.value.lerpColors(a.mid, b.mid, k);
+    u.top.value.lerpColors(a.top, b.top, k);
+    u.glow.value.lerpColors(a.glow, b.glow, k);
+    u.snow.value.lerpColors(a.snow, b.snow, k);
+    u.rock.value.lerpColors(a.rock, b.rock, k);
+    u.aurora.value = lerp(a.zone.aurora, b.zone.aurora, k);
+    u.embers.value = lerp(a.zone.embers, b.zone.embers, k);
+
+    const cave = this.caveTint.copy(b.glow).multiplyScalar(0.35);
+    cave.r += 0.1;
+    cave.g += 0.24;
+    cave.b += 0.4;
+    l.haze.copy(u.haze.value).lerp(cave, dark * 0.75);
+    l.sun.lerpColors(a.sun, b.sun, k);
+    l.sunPower = lerp(a.zone.sunPower, b.zone.sunPower, k) * (1 - dark * 0.93);
+    l.hemiSky.lerpColors(a.hemiSky, b.hemiSky, k).lerp(cave, dark);
+    l.hemiGround.lerpColors(a.hemiGround, b.hemiGround, k).lerp(cave, dark * 0.8);
+    l.hemiPower = lerp(lerp(a.zone.hemiPower, b.zone.hemiPower, k), 1.5, dark);
+    l.fogNear = lerp(90, 25, dark);
+    l.fogFar = lerp(460, 330, dark);
+    return l;
+  }
+
+  // --- Terrain ---------------------------------------------------------------
+
+  /** Sideways offset of a column. Columns are packed tighter on and near the run. */
+  private offset(j: number): number {
+    const t = (j / this.cols) * 2 - 1;
+    const a = Math.abs(t);
+    return Math.sign(t) * (a < 0.45 ? (a / 0.45) * 20 : 20 + ((a - 0.45) / 0.55) * (HALF_WIDTH - 20));
+  }
+
+  private buildSlots() {
+    const { cols } = this;
+    const index: number[] = [];
+    for (let i = 0; i < ROWS; i++) {
+      for (let j = 0; j < cols; j++) {
+        const a = i * (cols + 1) + j;
+        const c = a + cols + 1;
+        index.push(a, a + 1, c, a + 1, c + 1, c);
+      }
+    }
+    const count = (ROWS + 1) * (cols + 1);
+    for (let i = 0; i < SLOTS; i++) {
+      const geo = new THREE.BufferGeometry();
+      for (const [name, size] of [['position', 3], ['normal', 3], ['color', 3], ['uv', 2]] as const) {
+        geo.setAttribute(name, new THREE.BufferAttribute(new Float32Array(count * size), size));
+      }
+      geo.setIndex(index);
+      const mesh = new THREE.Mesh(geo, this.snowMat);
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      this.group.add(mesh);
+      this.slots.push({ chunk: NaN, mesh });
+    }
+  }
+
+  private fillTerrain(slot: Slot, chunk: number) {
+    slot.chunk = chunk;
+    const { cols, heights } = this;
+    const geo = slot.mesh.geometry;
+    const pos = geo.getAttribute('position').array as Float32Array;
+    const nor = geo.getAttribute('normal').array as Float32Array;
+    const col = geo.getAttribute('color').array as Float32Array;
+    const uv = geo.getAttribute('uv').array as Float32Array;
+    const wide = cols + 3;
+
+    // One border row and column on each side, so normals match across chunks.
+    const row = (i: number) => (chunk + i / ROWS) * CHUNK_LEN;
+    const centres: number[] = [];
+    for (let i = -1; i <= ROWS + 1; i++) {
+      const s = row(i);
+      const centre = trackCenter(s);
+      centres.push(centre);
+      for (let j = -1; j <= cols + 1; j++) heights[(i + 1) * wide + j + 1] = baseHeight(centre + this.offset(j), -s);
+    }
+
+    const n = new THREE.Vector3();
+    let k = 0;
+    for (let i = 0; i <= ROWS; i++) {
+      const s = row(i);
+      const centre = centres[i + 1]!;
+      const palette = paletteOf(zoneAt(s));
+      const { snow, rock } = palette;
+      const c = crevasseNear(s);
+      const cut = c ? Math.min(1, (s - c.start) / CREVASSE_WALL, (c.end - s) / CREVASSE_WALL) : 0;
+      const cave = tunnelAt(s) ? 1 : 0;
+      for (let j = 0; j <= cols; j++, k++) {
+        const off = this.offset(j);
+        const x = centre + off;
+        const o = (i + 1) * wide + j + 1;
+        const y = heights[o]!;
+        pos[k * 3] = x;
+        pos[k * 3 + 1] = y;
+        pos[k * 3 + 2] = -s;
+
+        const gx = (heights[o + 1]! - heights[o - 1]!) / (this.offset(j + 1) - this.offset(j - 1));
+        // Rows shift sideways with the run, so take that back out of the downhill slope.
+        const bend = centres[i + 2]! - centres[i]!;
+        const gs = (heights[o + wide]! - heights[o - wide]! - gx * bend) / (2 * CREVASSE_WALL);
+        n.set(-gx, 1, gs).normalize();
+        nor[k * 3] = n.x;
+        nor[k * 3 + 1] = n.y;
+        nor[k * 3 + 2] = n.z;
+
+        let r: number;
+        let g: number;
+        let b: number;
+        if (cut > 0.01) {
+          // Glacier ice inside a crevasse, darkening with depth.
+          const band = 0.8 + 0.2 * Math.sin(x * 0.9 + s);
+          r = 0.1 * band;
+          g = 0.38 * band;
+          b = 0.78 * band;
+        } else {
+          const run = Math.abs(off) < halfAt(s) ? 1 : 0;
+          const bare = smoothstep(0.74 - n.y, 0, 0.14);
+          const band = (0.8 + 0.2 * Math.sin(y * 1.3 + s * 0.12)) * (0.92 + 0.08 * Math.sin(y * 4.1 + x));
+          r = lerp(snow.r * (1 - run * 0.1), rock.r * band, bare);
+          g = lerp(snow.g * (1 - run * 0.04), rock.g * band, bare);
+          b = lerp(snow.b, rock.b * band, bare);
+          if (cave) {
+            r = lerp(r, 0.42, 0.6);
+            g = lerp(g, 0.74, 0.6);
+            b = lerp(b, 0.95, 0.6);
+          }
+        }
+        col[k * 3] = r;
+        col[k * 3 + 1] = g;
+        col[k * 3 + 2] = b;
+        // Grooves follow the run, so they curve with it.
+        uv[k * 2] = off / 10;
+        uv[k * 2 + 1] = -s / 30;
+      }
+    }
+    for (const name of ['position', 'normal', 'color', 'uv']) geo.getAttribute(name).needsUpdate = true;
+  }
+
+  // --- Props -----------------------------------------------------------------
+
+  private fillPools() {
+    const { m, q, p, sc, e, here } = this;
+    for (const pool of this.pools) pool.begin();
+
+    for (let c = here - BEHIND; c <= here + AHEAD; c++) {
+      const zone = zoneAt((c + 0.5) * CHUNK_LEN) % ZONES.length;
+      const near = c <= here + DETAIL_AHEAD;
+      for (const o of obstaclesIn(c)) {
+        if (this.hidden.has(o.id)) continue;
+        p.set(o.x, o.y, o.z);
+        if (o.type === 'log') {
+          this.logs.put(m.compose(p, q.setFromEuler(e.set(0, 0, o.rot)), sc.set(o.r * 2, 1, 1)));
+          continue;
+        }
+        q.setFromEuler(e.set(0, o.rot, 0));
+        sc.setScalar(o.scale);
+        if (o.type === 'tree') {
+          p.y -= 0.15;
+          (near ? this.trees : this.farTrees)[zone]!.put(m.compose(p, q, sc));
+        } else this.rocks[zone]!.put(m.compose(p, q, sc));
+      }
+      for (const sp of spiresIn(c)) {
+        m.compose(p.set(sp.x, sp.y, sp.z), q.setFromEuler(e.set(0, sp.rot, 0)), sc.set(sp.width, sp.tall, sp.width));
+        this.spires[zone]!.put(m);
+      }
+      if (c < 0) continue;
+
+      for (let i = 0; i < 5; i++) {
+        const s = c * CHUNK_LEN + i * 12 + 6;
+        if (crevasseNear(s, 1)) continue;
+        for (const side of [-1, 1]) {
+          const x = trackCenter(s) + side * (halfAt(s) + 0.5);
+          m.compose(p.set(x, rimHeight(x, -s) - 0.1, -s), q.setFromEuler(e.set(0, 0, -side * 0.06)), sc.setScalar(1));
+          this.poles.put(m);
+        }
+      }
+
+      // A cabin on the odd quiet bank.
+      const s = (c + 0.3 + rnd(c * 3.1) * 0.4) * CHUNK_LEN;
+      const side = rnd(c * 7.7) < 0.5 ? -1 : 1;
+      if (rnd(c * 1.9) < 0.34 && cliffAt(s, side) < 0.02 && !tunnelAt(s, 120) && !crevasseNear(s, 10)) {
+        const x = trackCenter(s) + side * (35 + rnd(c) * 6);
+        m.compose(p.set(x, rimHeight(x, -s) + 0.6, -s), q.setFromEuler(e.set(0, side * (Math.PI / 2 - 0.3), 0)), sc.setScalar(0.95));
+        this.cabins.put(m);
+        this.lamps.put(m);
+      }
+    }
+    for (const pool of this.pools) pool.end();
+  }
+
+  /** Build what has come into view and drop what has gone. Runs once per chunk travelled. */
+  private streamStructures(s: number) {
+    const from = s - BEHIND * CHUNK_LEN - 40;
+    const to = s + VIEW + 60;
+    const wanted = new Set<string>();
+    const want = (key: string, make: () => THREE.Group | null) => {
+      wanted.add(key);
+      if (this.features.has(key)) return;
+      const g = make() ?? new THREE.Group();
+      this.features.set(key, g);
+      this.group.add(g);
+    };
+    for (let id = Math.max(0, Math.floor((from - featureStart(0)) / (featureStart(1) - featureStart(0))) - 1); featureStart(id) - 30 < to; id++) {
+      want(`f${id}`, () => buildFeature(id, this.mats));
+    }
+    for (let act = Math.max(0, Math.floor(from / ACT_LEN) - 1); act * ACT_LEN < to; act++) {
+      const t = tunnelOf(act);
+      // Built in three pieces on different chunks, so no single frame pays for the whole mountain.
+      if (t.end <= from) continue;
+      if (t.start < to) want(`t${act}a`, () => buildTunnel(t, 'entrance', this.mats, this.phone));
+      if (t.start + 70 < to) want(`t${act}b`, () => buildTunnel(t, 'cave', this.mats, this.phone));
+      if (t.end < to) want(`t${act}c`, () => buildTunnel(t, 'exit', this.mats, this.phone));
+    }
+    for (const x of sectionsBetween(from, to)) want(`x${x.type}${x.s}`, () => buildSection(x, this.mats));
+    if (from < 20) want('start', () => buildArch(this.mats, 12));
+    if (course.length > from && course.length < to) want('finish', () => buildArch(this.mats, course.length));
+    for (const [key, g] of this.features) {
+      if (wanted.has(key)) continue;
+      this.drop(g);
+      this.features.delete(key);
+    }
+
+    const live = new Set<number>();
+    for (let act = Math.max(0, Math.floor(from / ACT_LEN) - 1); act * ACT_LEN < to; act++) {
+      for (const offset of LIFTS) {
+        const start = act * ACT_LEN + offset;
+        if (start > to || start + LIFT_LENGTH < from) continue;
+        // Two sets of cables over one bridge would tangle.
+        if (sectionsBetween(start - 20, start + LIFT_LENGTH + 20).some((x) => x.type === 'routes')) continue;
+        live.add(start);
+        if (this.lifts.has(start)) continue;
+        const lift = buildLift(start, this.mats);
+        this.lifts.set(start, lift);
+        this.group.add(lift.group);
+      }
+    }
+    for (const [start, lift] of this.lifts) {
+      if (live.has(start)) continue;
+      this.drop(lift.group);
+      this.lifts.delete(start);
+    }
+  }
+
+  /** The course changed: refill everything from the new one, keeping meshes and compiled shaders. */
+  refresh() {
+    for (const slot of this.slots) slot.chunk = NaN;
+    for (const g of this.features.values()) this.drop(g);
+    for (const lift of this.lifts.values()) this.drop(lift.group);
+    this.features.clear();
+    this.lifts.clear();
+    this.here = NaN;
+    this.restore();
+    this.look(0);
+  }
+
+  private drop(g: THREE.Group) {
+    this.group.remove(g);
+    for (const o of g.children) (o as THREE.Mesh).geometry.dispose();
+  }
+
+  /** The cabin somebody is standing on, if anyone is. */
+  boarded: { x: number; y: number; s: number; sway: number } | null = null;
+
+  /** Cabins running down the cable car lines. Yours leaves the queue and races off with you. */
+  private moveCabins(s: number, time: number) {
+    const put = (x: number, y: number, at: number, yaw: number, sway: number) => {
+      // The model hangs from its origin, with the roof 2.37 below it.
+      this.q.setFromEuler(this.e.set(0, yaw, sway));
+      this.p.set(x, y + 2.37 * 1.25, -at);
+      this.gondolas.put(this.m.compose(this.p, this.q, this.sc.setScalar(1.25)));
+    };
+    const mine = this.boarded;
+    if (mine) put(mine.x, mine.y - 0.02, mine.s, 0, -mine.sway * 0.14);
+    for (const r of sectionsBetween(s - 60, s + VIEW)) {
+      if (r.type !== 'routes') continue;
+      const c = cableOf(r);
+      const len = c.to - c.from;
+      for (let i = 0; i < 9; i++) {
+        const at = c.from + ((i * len) / 9 + time * 16) % len;
+        if (mine && Math.abs(at - mine.s) < 9) continue;
+        const roof = roofAt(c, at);
+        put(roof.x, roof.y, at, 0, Math.sin(time * 1.4 + i * 2) * 0.05);
+      }
+    }
+  }
+
+  private moveGondolas(s: number, time: number) {
+    this.gondolas.begin();
+    this.moveCabins(s, time);
+    for (const { path } of this.lifts.values()) {
+      const spans = path.length - 1;
+      for (let i = 0; i < 10; i++) {
+        const up = i % 2 === 0;
+        let u = (i / 10 + time * 0.012) % 1;
+        if (up) u = 1 - u;
+        const at = Math.min(spans - 1e-4, u * spans);
+        const k = Math.floor(at);
+        this.p.lerpVectors(path[k]!, path[k + 1]!, at - k);
+        this.p.x += up ? 1.7 : -1.7;
+        this.q.setFromEuler(this.e.set(0, 0, Math.sin(time * 1.3 + i * 2) * 0.05));
+        this.gondolas.put(this.m.compose(this.p, this.q, this.sc.setScalar(1)));
+      }
+    }
+    this.gondolas.end();
+  }
+
+  // --- Falling tower ---------------------------------------------------------
+
+  private placeTower(s: number) {
+    const { s: ts, side, fall } = this.collapse;
+    const show = ts > 0 && ts > s - 160 && ts < s + VIEW + 30;
+    this.tower.visible = show;
+    if (!show) return;
+    const key = `${ts}:${side}`;
+    if (key !== this.towerKey) {
+      this.towerKey = key;
+      const centre = trackCenter(ts);
+      const run = rimHeight(centre, -ts);
+      const x = centre + side * TOWER_OFF;
+      const y = run + Math.max(44, rimHeight(x, -ts) - run - 4);
+      this.tower.position.set(x, y, -ts);
+      // Come to rest on the far bank, but never lower than a safe arch over the run.
+      const farX = centre - side * TOWER_OFF;
+      const rest = Math.max(run + 46, rimHeight(farX, -ts) + 5);
+      this.towerLean = Math.PI / 2 - Math.atan2(rest - y, TOWER_OFF * 2);
+      const zone = zoneAt(ts) % ZONES.length;
+      this.towerMeshes.forEach((mesh, i) => (mesh.visible = i === zone));
+    }
+    // Leaning +Z rotation tips the top toward -X, so the sign follows the side it stands on.
+    const groan = fall > 0 && fall < 0.12 ? Math.sin(fall * 900) * 0.004 : 0;
+    this.tower.rotation.z = side * (fall * this.towerLean + groan);
+  }
+
+  dispose(): void {
+    this.gone = true;
+    this.stoneMat.dispose();
+    this.firMat?.dispose();
+    this.group.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      mesh.geometry?.dispose();
+      if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();
+    });
+    for (const mesh of this.backdrop.children) ((mesh as THREE.Mesh).material as THREE.Material).dispose();
+    this.snow.dispose();
+    this.snowMat.dispose();
+    this.propMat.dispose();
+    this.mats.dispose();
+  }
+}
+
+/** Kept here so callers can name the zone they are in without importing the palette. */
+export const zoneName = (index: number): string => zoneOf(index).name;

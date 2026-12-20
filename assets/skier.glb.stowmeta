@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "stringId": "skier",
+  "tags": [],
+  "pack": "default",
+  "type": "glbContainer",
+  "children": [
+    {
+      "name": "Image_0.jpg",
+      "childType": "texture",
+      "stringId": "image_0",
+      "quality": "fastest",
+      "resize": "quarter",
+      "filtering": "linear",
+      "generateMipmaps": false
+    },
+    {
+      "name": "char1",
+      "childType": "skinnedMesh",
+      "stringId": "char1",
+      "materialOverrides": {
+        "0": "skier.glb/Material_0.stowmat"
+      }
+    },
+    {
+      "name": "Material_0.stowmat",
+      "childType": "materialSchema",
+      "stringId": "Material_0",
+      "materialConfig": {
+        "schemaId": "",
+        "properties": [
+          {
+            "fieldName": "BaseColor",
+            "fieldType": "texture",
+            "previewFlag": "mainTex",
+            "value": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "textureAsset": "skier.glb/Image_0.jpg"
+          },
+          {
+            "fieldName": "Tint",
+            "fieldType": "color",
+            "previewFlag": "tint",
+            "value": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "textureAsset": null
+          },
+          {
+            "fieldName": "Metallic",
+            "fieldType": "float",
+            "previewFlag": "none",
+            "value": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "textureAsset": null
+          },
+          {
+            "fieldName": "Roughness",
+            "fieldType": "float",
+            "previewFlag": "none",
+            "value": [
+              0.800000011920929,
+              0,
+              0,
+              0
+            ],
+            "textureAsset": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "Armature|clip0|baselayer",
+      "childType": "animationClip",
+      "stringId": "armature|clip0|baselayer",
+      "targetMeshId": null
+    }
+  ]
+}

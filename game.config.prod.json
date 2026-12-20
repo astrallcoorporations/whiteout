@@ -1,0 +1,20 @@
+{
+  "gameId": "L6fDT7QOjNCiKFXn6YdG",
+  "relativePathToDistFolder": "dist",
+  "usesPreloader": false,
+  "fullscreenEnabled": true,
+  "maxDpr": 1.5,
+  "orientation": "both",
+  "platformFit": "both",
+  "keywords": [
+    "skiing",
+    "racing",
+    "snow",
+    "avalanche",
+    "tricks",
+    "arcade",
+    "endless",
+    "winter"
+  ],
+  "kitId": null
+}

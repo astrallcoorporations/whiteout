@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "stringId": "stone",
+  "tags": [],
+  "pack": "default",
+  "type": "texture",
+  "quality": "normal",
+  "resize": "half",
+  "filtering": "linear",
+  "generateMipmaps": true,
+  "cache": {
+    "sourceSize": 927082,
+    "sourceLastModified": 1797750130326.6807,
+    "settingsHash": "2|q=2|r=1|f=0|m=true"
+  }
+}

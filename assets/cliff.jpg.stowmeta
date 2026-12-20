@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "stringId": "cliff",
+  "tags": [],
+  "pack": "default",
+  "type": "texture",
+  "quality": "normal",
+  "resize": "half",
+  "filtering": "linear",
+  "generateMipmaps": true,
+  "cache": {
+    "sourceSize": 859756,
+    "sourceLastModified": 1797750130272.3052,
+    "settingsHash": "2|q=2|r=1|f=0|m=true"
+  }
+}

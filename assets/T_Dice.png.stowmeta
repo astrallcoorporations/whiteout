@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "stringId": "t_dice",
+  "tags": [],
+  "pack": "default",
+  "type": "texture",
+  "quality": "normal",
+  "resize": "full",
+  "generateMipmaps": false,
+  "cache": {
+    "sourceSize": 13314,
+    "sourceLastModified": 1797664668294.9602,
+    "settingsHash": "2|q=2|r=0|f=0|m=false"
+  }
+}

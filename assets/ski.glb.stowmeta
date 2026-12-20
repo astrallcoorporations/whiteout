@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "stringId": "ski_file",
+  "tags": [],
+  "pack": "default",
+  "type": "glbContainer",
+  "children": [
+    {
+      "name": "texture_0.jpg",
+      "childType": "texture",
+      "stringId": "ski_texture",
+      "quality": "fastest",
+      "resize": "quarter",
+      "filtering": "linear",
+      "generateMipmaps": true
+    },
+    {
+      "name": "mesh_0",
+      "childType": "staticMesh",
+      "stringId": "ski",
+      "dracoQuality": "balanced",
+      "materialOverrides": {
+        "0": "ski.glb/material_0.stowmat"
+      }
+    },
+    {
+      "name": "material_0.stowmat",
+      "childType": "materialSchema",
+      "stringId": "ski_material",
+      "materialConfig": {
+        "schemaId": "",
+        "properties": [
+          {
+            "fieldName": "BaseColor",
+            "fieldType": "texture",
+            "previewFlag": "mainTex",
+            "value": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "textureAsset": "ski.glb/texture_0.jpg"
+          },
+          {
+            "fieldName": "Tint",
+            "fieldType": "color",
+            "previewFlag": "tint",
+            "value": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "textureAsset": null
+          },
+          {
+            "fieldName": "Metallic",
+            "fieldType": "float",
+            "previewFlag": "none",
+            "value": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "textureAsset": null
+          },
+          {
+            "fieldName": "Roughness",
+            "fieldType": "float",
+            "previewFlag": "none",
+            "value": [
+              0.8,
+              0,
+              0,
+              0
+            ],
+            "textureAsset": null
+          }
+        ]
+      }
+    }
+  ]
+}

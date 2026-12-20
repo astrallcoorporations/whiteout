@@ -1,0 +1,648 @@
+import * as THREE from 'three';
+import {
+  BRIDGE_HALF,
+  CREVASSE_LEN,
+  ICE_HALF,
+  RIDGE_HALF,
+  halfAt,
+  ridgeShape,
+  GATE_HALF,
+  TRACK_HALF,
+  TUNNEL_HALF,
+  TUNNEL_ROOF,
+  gatesOf,
+  getCrevasse,
+  getRamp,
+  onBridge,
+  rampHeight,
+  rimHeight,
+  trackCenter,
+  zoneAt,
+  cableOf,
+  deckLine,
+  DECK_HALF,
+  roofAt,
+  type Crevasse,
+  type Ramp,
+  type Section,
+  type Tunnel,
+} from '../terrain';
+import { zoneOf } from '../zones';
+import { Build, at, rnd, wobble } from './build';
+
+/** Shared by every structure. `glow` takes HDR vertex colours so it blooms. */
+export class Materials {
+  solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
+  ice = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.05, side: THREE.DoubleSide });
+  glow = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  cave = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, side: THREE.DoubleSide, emissive: 0x123a55, emissiveIntensity: 1 });
+
+  dispose() {
+    for (const m of [this.solid, this.ice, this.glow, this.cave]) m.dispose();
+  }
+}
+
+interface Layers {
+  solid: Build;
+  ice: Build;
+  glow: Build;
+}
+
+const layers = (): Layers => ({ solid: new Build(), ice: new Build(), glow: new Build() });
+
+function assemble(l: Layers, mats: Materials): THREE.Group {
+  const g = new THREE.Group();
+  for (const k of ['solid', 'ice', 'glow'] as const) {
+    if (!l[k].triangles) continue;
+    const mesh = new THREE.Mesh(l[k].geometry(), mats[k]);
+    mesh.receiveShadow = k !== 'glow';
+    mesh.castShadow = k === 'solid';
+    g.add(mesh);
+  }
+  return g;
+}
+
+const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+const glowAt = (s: number) => zoneOf(zoneAt(s)).glow;
+
+/** Everything built for one course slot, or null if the slot is empty or only holds logs. */
+export function buildFeature(id: number, mats: Materials): THREE.Group | null {
+  const l = layers();
+  const ramp = getRamp(id);
+  const crevasse = getCrevasse(id);
+  const gates = gatesOf(id);
+  if (ramp) addRamp(ramp, l);
+  else if (crevasse) addBridge(crevasse, l);
+  else if (gates.length) {
+    for (const g of gates) addGate(g.x, g.s, l);
+  } else return null;
+  return assemble(l, mats);
+}
+
+/** Scenery for a section of the course, or null when the terrain says it all. */
+export function buildSection(x: Section, mats: Materials): THREE.Group | null {
+  const l = layers();
+  if (x.type === 'routes') addRoutes(x, l);
+  else if (x.type === 'split') addRidge(x, l);
+  else if (x.type === 'ice') addIce(x, l);
+  else if (x.type === 'drop' || x.type === 'canyon') addWarning(x, l);
+  else if (x.type === 'bends') addCorners(x, l);
+  else return null;
+  return assemble(l, mats);
+}
+
+/** A timber bridge over the plunge, and the towers and ropes of the cable car on the far side. */
+function addRoutes(x: Section, l: Layers) {
+  const wood = [0x8a5a34, 0x7a4d2b, 0x9a6840];
+  const tint = glowAt(x.s);
+  const from = x.s + 1.2;
+  const to = x.s + x.len - 0.05;
+  const deck = (s: number, off: number, lift: number) => {
+    const d = deckLine(Math.max(from, Math.min(to, s)))!;
+    return v3(d.x + off, d.y + lift, -s);
+  };
+  // Planks, with a strip of packed snow down the middle to ride on.
+  const snow = new THREE.Color(0xeaf3ff);
+  for (let i = 0, s = from; s < to; i++, s += 1.5) {
+    const a = deck(s, 0, -0.12);
+    const b = deck(s + 1.5, 0, -0.12);
+    const tilt = Math.atan2(b.y - a.y, 1.5);
+    l.solid.add(new THREE.BoxGeometry(DECK_HALF * 2 + (rnd(i) - 0.5) * 0.4, 0.16, 1.44), wood[i % 3]!, at((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2, tilt));
+    const w = DECK_HALF - 0.75;
+    const [p, q, r, t] = [deck(s, -w, 0.03), deck(s, w, 0.03), deck(s + 1.5, -w, 0.03), deck(s + 1.5, w, 0.03)];
+    l.solid.tri(p, q, r, snow).tri(q, t, r, snow);
+  }
+  for (const side of [-1, 1]) {
+    const edge = side * (DECK_HALF + 0.05);
+    for (let s = from; s < to - 1; s += 6) {
+      const n = Math.min(to, s + 6);
+      l.solid.beam(deck(s, edge, 1.15), deck(n, edge, 1.15), 0.09, 0xd8c49a);
+      l.solid.beam(deck(s, edge, 0.6), deck(n, edge, 0.6), 0.06, 0xd8c49a);
+      l.solid.beam(deck(s, edge, -0.4), deck(s, edge, 1.25), 0.18, 0x5c3a20);
+      l.solid.beam(deck(s, side * (DECK_HALF - 0.6), -0.4), deck(n, side * (DECK_HALF - 0.6), -0.4), 0.45, 0x4a2d19);
+      // A lit edge, so the way ahead reads at any speed.
+      l.glow.beam(deck(s, side * (DECK_HALF - 0.35), 0.06), deck(n, side * (DECK_HALF - 0.35), 0.06), 0.1, 0xffb347, 1.5);
+    }
+  }
+  // Trestles down to the snow, braced crosswise.
+  for (let s = from + 12; s < to; s += 15) {
+    const feet = [-1, 1].map((side) => {
+      const top = deck(s, side * (DECK_HALF - 0.5), -0.5);
+      const fx = top.x + side * 1.1;
+      return [top, v3(fx, rimHeight(fx, -s) - 1, -s)] as const;
+    });
+    for (const [a, b] of feet) l.solid.beam(a, b, 0.5, 0x5c3a20);
+    const [[a0, a1], [b0, b1]] = feet as [readonly [THREE.Vector3, THREE.Vector3], readonly [THREE.Vector3, THREE.Vector3]];
+    const tall = a0.y - a1.y;
+    for (let k = 0; k < Math.floor(tall / 5); k++) {
+      const u = (k * 5) / tall;
+      const n = Math.min(1, ((k + 1) * 5) / tall);
+      l.solid.beam(a0.clone().lerp(a1, u), b0.clone().lerp(b1, n), 0.2, 0x4a2d19);
+      l.solid.beam(b0.clone().lerp(b1, u), a0.clone().lerp(a1, n), 0.2, 0x4a2d19);
+    }
+  }
+  // The end of the bridge kicks up.
+  l.glow.beam(deck(to, -DECK_HALF, 0.05), deck(to, DECK_HALF, 0.05), 0.3, 0xff5a1f, 2.4);
+
+  // Chevrons on the snow: straight on over the edge.
+  const mid = new THREE.Color(0xff3a2a).multiplyScalar(1.4);
+  for (const d of [0, 4, 8]) {
+    const s = x.s - 6 + d;
+    const g = (off: number, ps: number) => {
+      const px = trackCenter(ps) + off;
+      return v3(px, rimHeight(px, -ps) + 0.07, -ps);
+    };
+    for (const side of [-1, 1]) {
+      const [a, b, c, e] = [g(0, s + 2), g(0, s + 1), g(side * 2, s), g(side * 2, s - 1)];
+      l.glow.tri(a, b, c, mid).tri(b, e, c, mid);
+    }
+  }
+
+  // Cable car: ropes over every tower, and a lit frame where you jump on.
+  const c = cableOf(x);
+  const rope = (s: number) => {
+    const r = roofAt(c, s);
+    return v3(r.x, r.y + 2.95, -s);
+  };
+  for (let s = c.from; s < c.to; s += 7) l.solid.beam(rope(s), rope(Math.min(c.to, s + 7)), 0.1, 0x1c1f2a);
+  for (const s of [c.from, c.from + 62, c.from + 122, c.from + 180, c.to]) {
+    if (s > c.to) continue;
+    const top = rope(s);
+    const px = top.x + c.side * 2.6;
+    l.solid.beam(v3(px, rimHeight(px, -s) - 2, -s), v3(px, top.y + 0.8, -s), 0.7, 0x55606e);
+    l.solid.beam(v3(px + c.side * 0.4, top.y + 0.6, -s), v3(top.x - c.side * 0.8, top.y + 0.6, -s), 0.45, 0xffb81f);
+    l.glow.add(new THREE.IcosahedronGeometry(0.28, 1), 0xff3b2a, at(px, top.y + 1.2, -s), 3);
+  }
+  for (const s of [c.from + 2, c.from + 10, c.from + 18]) {
+    const r = roofAt(c, s);
+    // Arrows in the air over the first few metres: up here.
+    for (const side of [-1, 1]) for (const k of [0, 0.7]) l.glow.beam(v3(r.x + side * 1.1, r.y + 3.6 + k, -s), v3(r.x, r.y + 4.4 + k, -s), 0.2, tint, 1.8);
+  }
+}
+
+/** Red and white arrow boards round the outside of every hairpin. */
+function addCorners(x: Section, l: Layers) {
+  for (let s = x.s + 6; s < x.s + x.len - 4; s += 5) {
+    const bend = trackCenter(s + 10) - 2 * trackCenter(s) + trackCenter(s - 10);
+    if (Math.abs(bend) < 2.6) continue;
+    // The run curves toward `turn`, so the boards stand on the far side of it.
+    const turn = Math.sign(bend);
+    const px = trackCenter(s) - turn * (halfAt(s) + 1.2);
+    const y = rimHeight(px, -s) + 0.5;
+    const lean = Math.atan((trackCenter(s + 3) - trackCenter(s - 3)) / 6);
+    const m = at(px, y + 1, -s, 0, -lean * 0.7, 0);
+    l.solid.add(new THREE.BoxGeometry(2.9, 1.5, 0.14), 0xe3273a, m);
+    for (const side of [0.09, -0.09]) {
+      for (const k of [-0.45, 0.45]) {
+        for (const up of [1, -1]) {
+          l.solid.add(new THREE.BoxGeometry(0.75, 0.24, 0.05), 0xffffff, m.clone().multiply(at(k, up * 0.23, side, 0, 0, -turn * up * 0.75)));
+        }
+      }
+    }
+    for (const k of [-1.1, 1.1]) l.solid.add(new THREE.BoxGeometry(0.12, 2, 0.12), 0x27304a, m.clone().multiply(at(k, -1, 0)));
+  }
+}
+
+/** Broken rock capped with snow, down the middle of the run. */
+function addRidge(x: Section, l: Layers) {
+  const zone = zoneOf(zoneAt(x.s));
+  const snow = new THREE.Color(zone.snow);
+  const rock = new THREE.Color(zone.rock).multiplyScalar(0.95);
+  const half = RIDGE_HALF + 0.6;
+  const point = (s: number, off: number) => {
+    const px = trackCenter(s) + off;
+    const tall = ridgeShape(px, s);
+    // Rough only near the top, where nobody rides.
+    const jag = Math.abs(wobble(off * 0.9, 2.3, s * 0.31)) * Math.max(0, tall - 1.6) * 0.75;
+    return v3(px, rimHeight(px, -s) + tall + jag + (tall > 0.05 ? 0.03 : -0.5), -s);
+  };
+  const cover = (p: THREE.Vector3, q: THREE.Vector3, r: THREE.Vector3) =>
+    q.clone().sub(p).cross(r.clone().sub(p)).normalize().y > 0.66 ? snow : rock;
+  for (let s = x.s; s < x.s + x.len; s += 2.5) {
+    for (let k = 0; k < 8; k++) {
+      const o0 = -half + (k * half) / 4;
+      const o1 = o0 + half / 4;
+      const [a, b, c, d] = [point(s, o0), point(s, o1), point(s + 2.5, o0), point(s + 2.5, o1)];
+      l.solid.tri(a, b, c, cover(a, b, c)).tri(b, d, c, cover(b, d, c));
+    }
+  }
+  // Two arrows on the nose of the ridge: go either way.
+  const s = x.s + 5;
+  const mid = trackCenter(s);
+  const y = rimHeight(mid, -s) + 2.6;
+  for (const side of [-1, 1]) {
+    for (const k of [0, 1]) {
+      const px = mid + side * (0.7 + k * 1.1);
+      l.glow.beam(v3(px, y + 0.8, -s), v3(px + side * 0.8, y, -s), 0.2, glowAt(s), 1.6);
+      l.glow.beam(v3(px, y - 0.8, -s), v3(px + side * 0.8, y, -s), 0.2, glowAt(s), 1.6);
+    }
+  }
+  l.solid.beam(v3(mid, y - 3, -s - 0.2), v3(mid, y + 1.1, -s - 0.2), 0.16, 0x27304a);
+}
+
+/** Polished blue ice with pale cracks and a ragged shore. */
+function addIce(x: Section, l: Layers) {
+  const pale = new THREE.Color(0x9be9ff);
+  const deep = new THREE.Color(0x0877c9);
+  const point = (s: number, u: number) => {
+    const taper = Math.min(1, (s - x.s) / 14, (x.s + x.len - s) / 14);
+    const shore = ICE_HALF + wobble(s * 0.11, u, 1) * 1.2;
+    const px = trackCenter(s) + u * shore * Math.sqrt(Math.max(0.02, taper));
+    return v3(px, rimHeight(px, -s) + 0.07, -s);
+  };
+  const tint = (p: THREE.Vector3) => {
+    const n = Math.abs(wobble(p.x * 0.23, 0.4, p.z * 0.17));
+    return deep.clone().lerp(pale, n < 0.11 ? 1 : n * 0.3);
+  };
+  const rows = Math.ceil(x.len / 2.5);
+  for (let i = 0; i < rows; i++) {
+    const s0 = x.s + (x.len * i) / rows;
+    const s1 = x.s + (x.len * (i + 1)) / rows;
+    for (let j = 0; j < 14; j++) {
+      const u0 = (j / 14) * 2 - 1;
+      const u1 = ((j + 1) / 14) * 2 - 1;
+      const [a, b, c, d] = [point(s0, u0), point(s0, u1), point(s1, u0), point(s1, u1)];
+      l.ice.tri(a, b, c, tint(a), tint(b), tint(c)).tri(b, d, c, tint(b), tint(d), tint(c));
+    }
+    // A lit shoreline, so you can tell where your edges stop working.
+    for (const side of [-1, 1]) {
+      const a = point(s0, side);
+      const b = point(s1, side);
+      a.y += 0.06;
+      b.y += 0.06;
+      l.glow.beam(a, b, 0.2, 0x6fe6ff, 1.3);
+    }
+  }
+}
+
+/** Lit chevrons on posts either side, just before the run changes. Down for a drop, inward for a canyon. */
+function addWarning(x: Section, l: Layers) {
+  const s = x.s - 8;
+  const tint = glowAt(s);
+  for (const side of [-1, 1]) {
+    const px = trackCenter(s) + side * (halfAt(s) - 1.2);
+    const y = rimHeight(px, -s);
+    l.solid.beam(v3(px, y - 0.5, -s), v3(px, y + 3.6, -s), 0.16, 0x27304a);
+    for (const k of [0, 1, 2]) {
+      if (x.type === 'drop') {
+        const top = y + 3.3 - k * 0.75;
+        l.glow.beam(v3(px - 0.7, top, -s), v3(px, top - 0.6, -s), 0.17, tint, 1.6);
+        l.glow.beam(v3(px + 0.7, top, -s), v3(px, top - 0.6, -s), 0.17, tint, 1.6);
+      } else {
+        const ix = px - side * k * 0.7;
+        l.glow.beam(v3(ix, y + 3.4, -s), v3(ix - side * 0.6, y + 2.8, -s), 0.17, tint, 1.6);
+        l.glow.beam(v3(ix, y + 2.2, -s), v3(ix - side * 0.6, y + 2.8, -s), 0.17, tint, 1.6);
+      }
+    }
+  }
+}
+
+function addRamp(r: Ramp, l: Layers) {
+  const accent = r.big ? 0xffb81f : 0xff5a1f;
+  const top = (x: number, s: number, lift: number) => v3(x, rimHeight(x, -s) + rampHeight(x, -s) + lift, -s);
+
+  /** A strip of the ramp surface between two x offsets and two positions along it. */
+  const patch = (x0: number, x1: number, u0: number, u1: number, lift: number, rows: number, cols: number, skew = 0) => {
+    const verts: number[] = [];
+    const idx: number[] = [];
+    for (let i = 0; i <= rows; i++) {
+      for (let j = 0; j <= cols; j++) {
+        const x = r.x + x0 + ((x1 - x0) * j) / cols;
+        const u = Math.min(0.999, u0 + ((u1 - u0) * i) / rows - skew * Math.abs(x - r.x));
+        const p = top(x, r.lip - r.len + u * r.len, lift);
+        verts.push(p.x, p.y, p.z);
+        if (i < rows && j < cols) {
+          const a = i * (cols + 1) + j;
+          const c = a + cols + 1;
+          idx.push(a, a + 1, c, a + 1, c + 1, c);
+        }
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    return geo;
+  };
+
+  const pale = new THREE.Color(0xbfeaff);
+  const deep = new THREE.Color(0x3f9fe0);
+  const c = new THREE.Color();
+  l.ice.add(patch(-6, 6, 0, 0.999, 0.03, 18, 16), (p) => c.copy(pale).lerp(deep, THREE.MathUtils.clamp((-p.z - (r.lip - r.len)) / r.len, 0, 1) * 0.8 + wobble(p.x, 0, p.z) * 0.12));
+  // Lit chevrons pull the eye up the ramp, and a hot strip marks the lip.
+  for (const u of [0.26, 0.45, 0.64, 0.83]) l.glow.add(patch(-2.7, 2.7, u, u + 0.06, 0.08, 3, 8, 0.045), accent, undefined, 1.7);
+  l.glow.add(patch(-4.5, 4.5, 0.965, 0.999, 0.09, 1, 8), accent, undefined, 2.4);
+  for (const side of [-1, 1]) {
+    const x = side * 4.6;
+    l.solid.add(patch(Math.min(x, x + side * 0.22), Math.max(x, x + side * 0.22), 0.04, 0.999, 0.16, 12, 1), 0xf7fbff);
+  }
+
+  // Face under the lip: ribbed ice over timber.
+  const s = r.lip - 0.02;
+  for (let j = 0; j < 12; j++) {
+    const a = top(r.x - 6 + j, s, 0.03);
+    const b = top(r.x - 5 + j, s, 0.03);
+    const a0 = v3(a.x, rimHeight(a.x, a.z) - 0.6, a.z);
+    const b0 = v3(b.x, rimHeight(b.x, b.z) - 0.6, b.z);
+    const tint = new THREE.Color(j % 2 ? 0x2f86cc : 0x5fb6ea);
+    l.ice.tri(a, a0, b, tint).tri(a0, b0, b, tint);
+  }
+
+  for (const side of [-1, 1]) {
+    const x = r.x + side * 6.6;
+    const base = rimHeight(x, -s);
+    const tall = r.height + (r.big ? 7 : 4.2);
+    for (let k = 0; k < 6; k++) {
+      l.solid.add(new THREE.CylinderGeometry(0.1, 0.1, tall / 6, 7, 1, true), k % 2 ? 0xffffff : accent, at(x, base + (tall * (k + 0.5)) / 6, -s));
+    }
+    // Pennant, cut to a point and bent by the wind.
+    const f0 = v3(x, base + tall, -s);
+    const f1 = v3(x, base + tall - 1.5, -s);
+    const f2 = v3(x + side * 2.3, base + tall - 0.6, -s + 0.5);
+    const cloth = new THREE.Color(accent);
+    l.ice.tri(f0, f1, f2, cloth);
+    l.glow.add(new THREE.IcosahedronGeometry(0.2, 1), accent, at(x, base + tall + 0.15, -s), 3);
+  }
+  if (r.big) {
+    const y = rimHeight(r.x, -s) + r.height + 6.6;
+    l.solid.add(new THREE.BoxGeometry(13.2, 1.3, 0.18), 0x1c2f66, at(r.x, y, -s));
+    for (let k = -5; k <= 5; k++) l.glow.add(new THREE.BoxGeometry(0.55, 0.7, 0.22), k % 2 ? 0xffffff : accent, at(r.x + k * 1.12, y, -s, 0, 0, 0.35), 1.5);
+  }
+}
+
+function addBridge(c: Crevasse, l: Layers) {
+  const wood = [0x8a5a34, 0x7a4d2b, 0x9a6840];
+  const x = c.bridgeX;
+  const place = (px: number, s: number, lift: number) => v3(px, rimHeight(px, -s) + lift, -s);
+  const count = Math.floor(CREVASSE_LEN / 0.6) + 3;
+  for (let i = 0; i < count; i++) {
+    const s = c.start - 0.6 + i * 0.6;
+    if (s > c.start && s < c.end && !onBridge(x, s, c)) continue;
+    const along = Math.atan2(rimHeight(x, -(s + 0.5)) - rimHeight(x, -(s - 0.5)), 1);
+    const tilt = Math.atan2(rimHeight(x + 1, -s) - rimHeight(x - 1, -s), 2);
+    const p = place(x, s, -0.05);
+    const ragged = (rnd(i + c.id) - 0.5) * 0.35;
+    l.solid.add(new THREE.BoxGeometry(BRIDGE_HALF * 2 + ragged, 0.12, 0.52), wood[i % 3]!, at(p.x + ragged * 0.3, p.y, p.z, along, (rnd(i * 3) - 0.5) * 0.05, tilt));
+  }
+  // Posts and two rope rails. A broken bridge leaves its ropes hanging into the gap.
+  for (const side of [-1, 1]) {
+    const px = x + side * (BRIDGE_HALF + 0.12);
+    let last: THREE.Vector3 | null = null;
+    for (let i = 0; i <= 8; i++) {
+      const s = c.start - 0.4 + (i * (CREVASSE_LEN + 0.8)) / 8;
+      if (s > c.start && s < c.end && !onBridge(x, s, c)) {
+        if (last) l.solid.beam(last, v3(px, last.y - 5, last.z - 0.8), 0.06, 0xd8c49a);
+        last = null;
+        continue;
+      }
+      const foot = place(px, s, -0.3);
+      const head = place(px, s, 1.15);
+      l.solid.beam(foot, head, 0.14, 0x5c3a20);
+      if (last) l.solid.beam(last, head, 0.06, 0xd8c49a);
+      last = head;
+    }
+    // Main beams under the deck.
+    for (const [u0, u1] of c.broken ? ([[0, 0.3], [0.7, 1]] as const) : ([[0, 1]] as const)) {
+      l.solid.beam(place(x + side * 1.7, c.start + u0 * CREVASSE_LEN - 0.5, -0.3), place(x + side * 1.7, c.start + u1 * CREVASSE_LEN + 0.5, -0.3), 0.3, 0x4a2d19);
+    }
+    // Lamps on the bridge mouth show where it is from far up the run.
+    const lamp = place(px + side * 0.35, c.start - 1.6, 0);
+    l.solid.beam(lamp, v3(lamp.x, lamp.y + 4.4, lamp.z), 0.16, 0x3a2416);
+    l.glow.add(new THREE.IcosahedronGeometry(0.34, 1), 0xffb347, at(lamp.x, lamp.y + 4.5, lamp.z), 3.5);
+  }
+  // Warning flags along the lip, and icicles of blue ice hanging from the far wall.
+  const mid = trackCenter(c.start);
+  for (let i = -5; i <= 5; i++) {
+    const fx = mid + i * 3.1;
+    if (Math.abs(fx - x) < BRIDGE_HALF + 1.2) continue;
+    const f = place(fx, c.start - 2.2, 0);
+    l.solid.beam(f, v3(f.x, f.y + 1.5, f.z), 0.07, 0x22242c);
+    l.ice.tri(v3(f.x, f.y + 1.5, f.z), v3(f.x, f.y + 0.85, f.z), v3(f.x + 0.9, f.y + 1.2, f.z + 0.1), new THREE.Color(0xff2a2a));
+  }
+  for (let i = 0; i < 34; i++) {
+    const ix = mid + (i / 33 - 0.5) * 44;
+    const far = i % 2 === 0;
+    const len = 2 + rnd(i * 7 + c.id) * 6;
+    const p = place(ix, far ? c.end - 0.3 : c.start + 0.3, 0);
+    l.ice.add(new THREE.ConeGeometry(0.5 + rnd(i) * 0.5, len, 5, 1, true), 0x8fdcff, at(p.x, p.y - len / 2 - 0.2, p.z + (far ? 1 : -1) * -0.1, Math.PI, 0, 0));
+  }
+}
+
+function addGate(x: number, s: number, l: Layers) {
+  const y = rimHeight(x, -s);
+  const glow = glowAt(s);
+  const tilt = Math.atan2(rimHeight(x + 2, -s) - rimHeight(x - 2, -s), 4);
+  const m = at(x, y + 1.1, -s, 0, 0, tilt);
+  l.glow.add(new THREE.TorusGeometry(GATE_HALF + 0.1, 0.13, 8, 30, Math.PI), glow, m, 2.6);
+  l.solid.add(new THREE.TorusGeometry(GATE_HALF + 0.42, 0.2, 6, 24, Math.PI), 0x20283c, m.clone());
+  for (const side of [-1, 1]) {
+    const px = x + side * (GATE_HALF + 0.1);
+    const foot = rimHeight(px, -s) - 0.3;
+    const head = y + 1.1 + Math.sin(tilt) * side * GATE_HALF;
+    l.glow.beam(v3(px, foot, -s), v3(px, head, -s), 0.26, glow, 2.6);
+    l.solid.beam(v3(px + side * 0.32, foot, -s), v3(px + side * 0.32, head + 0.1, -s), 0.4, 0x20283c);
+  }
+  // Arrows painted on the snow, leading in.
+  const c = new THREE.Color(glow).multiplyScalar(1.5);
+  for (const d of [4, 7, 10]) {
+    for (const side of [-1, 1]) {
+      const g = (px: number, ps: number) => v3(px, rimHeight(px, -ps) + 0.06, -ps);
+      const tip = g(x, s - d + 1.3);
+      const back = g(x, s - d + 0.7);
+      const out = g(x + side * 1.5, s - d);
+      const outBack = g(x + side * 1.5, s - d - 0.6);
+      l.glow.tri(tip, back, out, c).tri(back, outBack, out, c);
+    }
+  }
+}
+
+/** Profile of the ice cave: angle 0 is the right wall, PI the left. Offset from the run centre. */
+function arch(angle: number, grow: number): [number, number] {
+  const a = TUNNEL_HALF + 2.5 + grow;
+  const b = TUNNEL_ROOF + 4 + grow;
+  return [Math.cos(angle) * a, Math.pow(Math.max(0, Math.sin(angle)), 0.75) * b];
+}
+
+/** The mountain you ski through: two rocky faces with a hole, joined by a glowing ice cave. */
+export function buildTunnel(t: Tunnel, part: 'entrance' | 'cave' | 'exit', mats: Materials, phone: boolean): THREE.Group {
+  const from = zoneOf(t.act);
+  const to = zoneOf(t.act + 1);
+  const l = layers();
+  const floor = (s: number) => rimHeight(trackCenter(s), -s);
+
+  // Faces. Each wraps from the rim of the hole up and back over the tunnel, so it reads as a mountain.
+  const around = 40;
+  const out = 11;
+  for (const [name, s0, dir, zone] of [['entrance', t.start, 1, from], ['exit', t.end, -1, to]] as const) {
+    if (name !== part) continue;
+    const cx = trackCenter(s0);
+    const cy = floor(s0);
+    const point = (i: number, k: number) => {
+      const a = -0.08 + (i / around) * (Math.PI + 0.16);
+      const u = k / out;
+      const [hx, hy] = arch(a, 0);
+      const spread = Math.pow(u, 1.15);
+      const rough = k === 0 ? 0.6 : 5 + u * 13;
+      const nx = wobble(a * 5, u * 6, s0 * 0.01);
+      const ny = wobble(a * 4 + 9, u * 7, s0 * 0.01);
+      const lift = 0.3 + 0.7 * Math.max(0, Math.sin(a));
+      return v3(
+        cx + hx + Math.cos(a) * spread * 80 + nx * rough,
+        cy + (a < 0 || a > Math.PI ? -4 : hy) + spread * 118 * lift + Math.abs(ny) * rough,
+        -(s0 + dir * (spread * 92 - (k === 1 ? 4 : 0) + nx * rough * 0.35)),
+      );
+    };
+    const snow = new THREE.Color(zone.snow);
+    const rock = new THREE.Color(zone.rock).multiplyScalar(1.1);
+    const dark = new THREE.Color(zone.rock).multiplyScalar(0.6);
+    const n = new THREE.Vector3();
+    const c = new THREE.Color();
+    const face = (p: THREE.Vector3, q: THREE.Vector3, r: THREE.Vector3) => {
+      n.subVectors(q, p).cross(r.clone().sub(p)).normalize();
+      const up = Math.abs(n.y);
+      c.copy(up > 0.66 ? snow : dark);
+      if (up <= 0.66) c.lerp(rock, 0.5 + 0.5 * Math.sin(p.y * 0.5 + p.x * 0.1));
+      l.solid.tri(p, q, r, c.clone());
+    };
+    for (let i = 0; i < around; i++) {
+      for (let k = 0; k < out; k++) {
+        const a = point(i, k);
+        const b = point(i + 1, k);
+        const a1 = point(i, k + 1);
+        const b1 = point(i + 1, k + 1);
+        if (dir > 0) {
+          face(a, a1, b);
+          face(b, a1, b1);
+        } else {
+          face(a, b, a1);
+          face(b, b1, a1);
+        }
+      }
+      // A glowing rim makes the mouth readable from the far side of the valley.
+      const [x0, y0] = arch((i / around) * Math.PI, -0.4);
+      const [x1, y1] = arch(((i + 1) / around) * Math.PI, -0.4);
+      l.glow.beam(v3(cx + x0, cy + y0, -(s0 - dir * 0.8)), v3(cx + x1, cy + y1, -(s0 - dir * 0.8)), 0.3, dir > 0 ? to.glow : zone.glow, 2.4);
+    }
+  }
+
+  if (part !== 'cave') {
+    const face = assemble(l, mats);
+    // Far too big for the shadow box.
+    face.children.forEach((o) => (o.castShadow = false));
+    return face;
+  }
+
+  // The cave itself.
+  const cave = new Build();
+  const rings = phone ? 32 : 52;
+  const sides = phone ? 18 : 28;
+  const pale = new THREE.Color(0xcdf1ff);
+  const deep = new THREE.Color(0x2a72b8);
+  const tintGlow = new THREE.Color(to.glow);
+  const ringPoint = (i: number, j: number) => {
+    const s = t.start + ((t.end - t.start) * i) / rings;
+    const a = (j / sides) * Math.PI;
+    const rib = i % 4 === 0 ? -1.3 : 0;
+    const bump = i === 0 || i === rings ? 0 : wobble(i * 0.9, j * 0.8, t.act) * 1.1;
+    const [x, y] = arch(a, rib + bump);
+    const low = j === 0 || j === sides ? -5 : 0;
+    return v3(trackCenter(s) + x, floor(s) + y + low, -s);
+  };
+  const colour = (i: number, j: number) => {
+    const c = deep.clone().lerp(pale, THREE.MathUtils.clamp(0.35 + wobble(i * 1.7, j * 1.3, 3) * 0.5 + (i % 4 === 0 ? 0.35 : 0), 0, 1));
+    return c.lerp(tintGlow, 0.22 + 0.16 * Math.sin(i * 0.6 + j * 0.4));
+  };
+  for (let i = 0; i < rings; i++) {
+    for (let j = 0; j < sides; j++) {
+      const a = ringPoint(i, j);
+      const b = ringPoint(i, j + 1);
+      const a1 = ringPoint(i + 1, j);
+      const b1 = ringPoint(i + 1, j + 1);
+      cave.tri(a, b, a1, colour(i, j), colour(i, j + 1), colour(i + 1, j));
+      cave.tri(b, b1, a1, colour(i, j + 1), colour(i + 1, j + 1), colour(i + 1, j));
+    }
+  }
+  const icicles = phone ? 45 : 110;
+  for (let i = 0; i < icicles; i++) {
+    const s = t.start + 4 + rnd(i + t.act * 50) * (t.end - t.start - 8);
+    const [x, y] = arch(0.5 + rnd(i * 3.3) * (Math.PI - 1), -0.2);
+    const len = 1 + rnd(i * 5.1) * 3.4;
+    cave.add(new THREE.ConeGeometry(0.22 + len * 0.07, len, 5, 1, true), i % 3 ? 0xa9e4ff : 0xe6faff, at(trackCenter(s) + x, floor(s) + y - len / 2 + 0.5, -s, Math.PI, 0, 0));
+  }
+  // Crystals grow out of both walls, pointing at the run but staying out of it.
+  const clusters = phone ? 26 : 56;
+  for (let i = 0; i < clusters; i++) {
+    const side = i % 2 ? 1 : -1;
+    const s = t.start + 8 + ((t.end - t.start - 16) * (i + rnd(i) * 0.6)) / clusters;
+    const x = trackCenter(s) + side * (TUNNEL_HALF + 0.6);
+    const y = rimHeight(x, -s);
+    for (let k = 0; k < 3; k++) {
+      const len = 1.4 + rnd(i * 7 + k) * 3.2;
+      const lean = side * (0.25 + k * 0.3);
+      const m = at(x + side * k * 0.2, y + 0.2, -s + (k - 1) * 0.8, (k - 1) * 0.35, 0, lean);
+      const gain = 1.1 + rnd(i + k * 11) * 1.5;
+      l.glow.add(new THREE.CylinderGeometry(0.28, 0.2, len, 5, 1, true).translate(0, len / 2, 0), to.glow, m, gain);
+      l.glow.add(new THREE.ConeGeometry(0.28, 0.6, 5, 1, true).translate(0, len + 0.3, 0), to.glow, m, gain * 1.5);
+    }
+  }
+  mats.cave.emissive.set(to.glow).multiplyScalar(0.16).add(new THREE.Color(0x0c2c44));
+
+  const g = assemble(l, mats);
+  const mesh = new THREE.Mesh(cave.geometry(), mats.cave);
+  mesh.receiveShadow = true;
+  g.add(mesh);
+  return g;
+}
+
+/** Inflatable start arch. */
+/** Inflatable arch with a chequered banner, for the start and the finish. */
+export function buildArch(mats: Materials, s: number): THREE.Group {
+  const l = layers();
+  const x = trackCenter(s);
+  const y = rimHeight(x, -s);
+  const parts = 22;
+  const p = (i: number) => {
+    const a = (i / parts) * Math.PI;
+    return v3(x + Math.cos(a) * (TRACK_HALF + 1), y - 0.4 + Math.pow(Math.max(0, Math.sin(a)), 0.6) * 9, -s);
+  };
+  for (let i = 0; i < parts; i++) {
+    const a = p(i);
+    const b = p(i + 1);
+    const d = b.clone().sub(a);
+    const m = new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(v3(0, 1, 0), d.clone().normalize()), v3(1, 1, 1));
+    l.solid.add(new THREE.CapsuleGeometry(0.85, d.length() * 0.75, 4, 12), i % 2 ? 0xf4f6fa : 0xe3273a, m);
+  }
+  for (let i = -9; i <= 9; i++) {
+    for (const row of [0, 1]) l.solid.add(new THREE.BoxGeometry(0.8, 0.8, 0.1), (i + row) % 2 ? 0x14161e : 0xf4f6fa, at(x + i * 0.8, y + 6.3 + row * 0.8, -s));
+  }
+  return assemble(l, mats);
+}
+
+export interface Lift {
+  group: THREE.Group;
+  path: THREE.Vector3[];
+}
+
+const LIFT_STEP = 55;
+const LIFT_SIDES = [-1, -1, -1, 1, 1, 1];
+export const LIFT_LENGTH = LIFT_STEP * (LIFT_SIDES.length - 1);
+
+/** A chairlift that runs up one bank and crosses over the run halfway. */
+export function buildLift(start: number, mats: Materials): Lift {
+  const l = layers();
+  const flip = rnd(start) < 0.5 ? 1 : -1;
+  const path = LIFT_SIDES.map((side, i) => {
+    const s = start + i * LIFT_STEP;
+    const x = trackCenter(s) + side * flip * 27;
+    const ground = rimHeight(x, -s);
+    const y = Math.max(rimHeight(trackCenter(s), -s) + 21, ground + 9);
+    l.solid.beam(v3(x, ground - 2, -s), v3(x, y + 0.6, -s), 0.75, 0x55606e);
+    l.solid.add(new THREE.BoxGeometry(4.4, 0.4, 0.5), 0xffb81f, at(x, y + 0.5, -s));
+    l.glow.add(new THREE.IcosahedronGeometry(0.25, 1), 0xff3b2a, at(x, y + 1.1, -s), 3);
+    return v3(x, y, -s);
+  });
+  for (let i = 0; i < path.length - 1; i++) {
+    for (const o of [-1.7, 1.7]) l.solid.beam(v3(path[i]!.x + o, path[i]!.y, path[i]!.z), v3(path[i + 1]!.x + o, path[i + 1]!.y, path[i + 1]!.z), 0.09, 0x1c1f2a);
+  }
+  return { group: assemble(l, mats), path };
+}

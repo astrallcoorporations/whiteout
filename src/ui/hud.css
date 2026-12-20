@@ -1,0 +1,1082 @@
+/*
+ * In-run HUD. One typeface, no boxes. Place, speed and score are always there; everything else
+ * shows up only while it matters. HudView drives the data attributes, transforms and opacity.
+ */
+.hud {
+  --top: env(safe-area-inset-top, 0px);
+  --right: env(safe-area-inset-right, 0px);
+  --bottom: env(safe-area-inset-bottom, 0px);
+  --left: env(safe-area-inset-left, 0px);
+  --edge: clamp(18px, 3.2vw, 44px);
+  --ink: #0a1330;
+  --ice: #6fdcff;
+  --track: rgba(10, 19, 48, 0.42);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  color: #ffffff;
+  font-family: 'Saira Condensed', 'Arial Narrow', sans-serif;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px rgba(10, 19, 48, 0.55), 0 0 18px rgba(10, 19, 48, 0.4);
+}
+
+.hud button {
+  font: inherit;
+  color: inherit;
+  text-shadow: inherit;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.hud small,
+.hud b {
+  font-weight: inherit;
+}
+
+.play-layer {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}
+
+.hud[data-state='playing'] .play-layer {
+  visibility: visible;
+}
+
+/* --- Always on: place, score, speed ---------------------------------------- */
+
+.race {
+  position: absolute;
+  top: calc(var(--edge) * 0.7 + var(--top));
+  left: calc(var(--edge) + var(--left));
+}
+
+.place {
+  font-size: 84px;
+  font-weight: 800;
+  line-height: 0.8;
+  white-space: nowrap;
+  transform-origin: left center;
+}
+
+.place small {
+  margin-left: 3px;
+  font-size: 30px;
+  font-weight: 600;
+  opacity: 0.75;
+}
+
+.distance {
+  margin-top: 14px;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.points {
+  position: absolute;
+  top: calc(var(--edge) * 0.7 + var(--top));
+  right: calc(var(--edge) + var(--right));
+  text-align: right;
+}
+
+.score {
+  font-size: 46px;
+  line-height: 0.85;
+  transform-origin: right center;
+}
+
+/* The grid and the finish belong to the camera. */
+.hud[data-phase='intro'] .play-layer {
+  visibility: hidden;
+}
+
+.hud[data-phase='finish'] .speedo,
+.hud[data-phase='finish'] .minimap,
+.hud[data-phase='finish'] .hint,
+.hud[data-phase='finish'] .power,
+.hud[data-phase='finish'] .utility,
+.hud[data-phase='finish'] .touch {
+  visibility: hidden;
+}
+
+.intro {
+  position: absolute;
+  left: calc(var(--edge) * 1.4 + var(--left));
+  right: calc(var(--edge) + var(--right));
+  bottom: calc(11vh + var(--bottom));
+  visibility: hidden;
+}
+
+.hud[data-phase='intro'] .intro {
+  visibility: visible;
+  animation: card 4.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.intro h2 {
+  font-size: clamp(46px, 8vw, 112px);
+  font-weight: 800;
+  line-height: 0.85;
+}
+
+.intro p {
+  margin-top: 16px;
+  font-size: clamp(20px, 2.3vw, 30px);
+  font-weight: 500;
+  line-height: 1;
+}
+
+.intro span {
+  margin-left: 22px;
+  color: var(--color-secondary);
+}
+
+@keyframes card {
+  0% {
+    transform: translateX(-28px);
+    opacity: 0;
+  }
+  18%,
+  84% {
+    transform: none;
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.cut {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--color-background);
+  animation: cut 620ms ease-out forwards;
+}
+
+@keyframes cut {
+  0%,
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.combo {
+  display: none;
+  min-height: 34px;
+  margin-top: 10px;
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--color-secondary);
+  transform-origin: right center;
+}
+
+.speedo {
+  position: absolute;
+  right: calc(var(--edge) + var(--right));
+  bottom: calc(var(--edge) * 0.7 + var(--bottom));
+  width: 190px;
+  height: 148px;
+}
+
+.speedo svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+}
+
+.dial,
+.dial-fill {
+  stroke: var(--track);
+  stroke-width: 5;
+}
+
+.dial-fill {
+  stroke: #ffffff;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+}
+
+.digits {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 16px;
+  text-align: center;
+  font-size: 76px;
+  font-weight: 800;
+  line-height: 0.82;
+}
+
+.digits small {
+  display: block;
+  margin-top: 9px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+[data-pace='tuck'] .dial-fill {
+  stroke: var(--ice);
+}
+
+[data-pace='boost'] .dial-fill {
+  stroke: var(--color-secondary);
+}
+
+[data-pace='brake'] .dial-fill {
+  stroke: var(--color-primary);
+}
+
+/* --- The race on one line: everyone on it, the avalanche eating it from behind ----- */
+
+.minimap {
+  position: absolute;
+  top: calc(var(--edge) + 92px + var(--top));
+  left: calc(var(--edge) - 6px + var(--left));
+  width: 96px;
+  padding: 0 0 30px;
+}
+
+.minimap svg {
+  display: block;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.minimap .edge {
+  stroke: rgba(10, 19, 48, 0.75);
+  stroke-width: 9;
+}
+
+.minimap .run {
+  stroke: #ffffff;
+  stroke-width: 4;
+}
+
+.minimap .snow {
+  stroke: var(--color-primary);
+  stroke-width: 5;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+}
+
+.minimap .flag {
+  stroke: var(--color-secondary);
+  stroke-width: 5;
+}
+
+.minimap b {
+  position: absolute;
+  left: -6px;
+  top: -6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+
+.minimap b:last-of-type {
+  left: -9px;
+  top: -9px;
+  width: 18px;
+  height: 18px;
+  border: 3px solid #ffffff;
+}
+
+.minimap span {
+  position: absolute;
+  left: 10px;
+  bottom: 6px;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* --- Film bars for a big trick ------------------------------------------------------ */
+
+.film::before,
+.film::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 11%;
+  background: #05070f;
+  transform: scaleY(0);
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.film::before {
+  top: 0;
+  transform-origin: top;
+}
+
+.film::after {
+  bottom: 0;
+  transform-origin: bottom;
+}
+
+.hud[data-cine='yes'] .film::before,
+.hud[data-cine='yes'] .film::after {
+  transform: scaleY(1);
+}
+
+/* Nothing but the trick on screen. */
+.hud[data-cine='yes'] :is(.race, .points, .minimap, .speedo, .utility, .power, .rage, .rating) {
+  opacity: 0;
+}
+
+/* One message at a time. */
+.hud[data-say='cue'] .rating,
+.hud[data-say='cue'] .hint,
+.hud[data-say='rating'] .hint {
+  visibility: hidden;
+}
+
+/* In a race the map shows the snow, and the mountain behind you does the rest. */
+.hud[data-course='race'] .danger {
+  visibility: hidden !important;
+}
+
+/* --- Lessons, first race only ------------------------------------------------------- */
+
+.hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 23%;
+  text-align: center;
+  font-size: clamp(30px, 3.6vw, 44px);
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.hint p {
+  display: none;
+}
+
+.hint kbd {
+  margin: 0 10px 0 0;
+  background: rgba(10, 19, 48, 0.5);
+}
+
+.hud[data-hint='steer'] [data-for='steer'],
+.hud[data-hint='jump'] [data-for='jump'],
+.hud[data-hint='rocket'] [data-for='rocket'],
+.hud[data-hint='trick'] [data-for='trick'],
+.hud[data-hint='look'] [data-for='look'],
+.hud[data-hint='drift'] [data-for='drift'],
+.hud[data-hint='ghost'] [data-for='ghost'],
+.hud[data-hint='hit'] [data-for='hit'] {
+  display: block;
+  animation: lesson 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.hint [data-for='drift'] kbd {
+  margin-left: 10px;
+}
+
+@keyframes lesson {
+  from {
+    transform: translateY(14px);
+    opacity: 0;
+  }
+}
+
+/* --- Power: one thin line, flanked by the two abilities ------------------------ */
+
+.rage {
+  pointer-events: auto;
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--edge) * 0.7 + 40px + var(--bottom));
+  width: 260px;
+  height: 44px;
+  margin-left: -130px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+@keyframes pulse {
+  to {
+    transform: scale(1.07);
+  }
+}
+
+.power {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--edge) * 0.7 + var(--bottom));
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  transform: translateX(-50%);
+}
+
+.power svg {
+  display: block;
+  width: 28px;
+  height: 28px;
+  fill: #ffffff;
+  stroke: #ffffff;
+  stroke-width: 1;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 1px 3px rgba(10, 19, 48, 0.6));
+}
+
+/* The rocket shows itself only when it can be used: in the air, loaded. */
+.rocket {
+  display: none;
+}
+
+.hud[data-rocket='ready'][data-air='yes'] .rocket {
+  display: block;
+}
+
+.rocket svg {
+  fill: var(--color-secondary);
+  stroke: var(--color-secondary);
+}
+
+/* Slow time shows its meter only while it is being spent or refilled. */
+.focus {
+  width: 96px;
+  height: 5px;
+  background: var(--track);
+}
+
+.focus i {
+  display: block;
+  height: 100%;
+  background: var(--ice);
+  transform-origin: left center;
+}
+
+.hud[data-focus='full'] .focus {
+  display: none;
+}
+
+/* The shield is there unless you see this. It fades back in as it grows. */
+.power .has-shield {
+  display: none;
+  opacity: 0.45;
+}
+
+.hud[data-shield='down'] .has-shield {
+  display: block;
+}
+
+/* --- Only when needed: jump cue, avalanche ---------------------------------- */
+
+.callout {
+  position: absolute;
+  top: 27%;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font-size: 54px;
+  font-weight: 800;
+  line-height: 1;
+  visibility: hidden;
+}
+
+.callout b {
+  white-space: nowrap;
+}
+
+.callout-icon {
+  display: none;
+}
+
+.hud[data-state='playing'][data-cue='slow'] .callout {
+  visibility: visible;
+  color: #ff6a4d;
+  animation: pulse 200ms ease-in-out infinite alternate;
+}
+
+.hud[data-state='playing'][data-cue='jump'] .callout {
+  visibility: visible;
+  color: var(--color-secondary);
+  animation: pulse 200ms ease-in-out infinite alternate;
+}
+
+.hud[data-hint='jump'] .callout {
+  visibility: hidden !important;
+}
+
+.danger {
+  position: absolute;
+  top: calc(var(--edge) * 0.7 + var(--top));
+  left: 50%;
+  width: 280px;
+  margin-left: -140px;
+  visibility: hidden;
+}
+
+[data-state='playing'][data-danger='far'] .danger,
+[data-state='playing'][data-danger='near'] .danger,
+[data-state='playing'][data-danger='critical'] .danger,
+[data-state='playing'][data-danger='surf'] .danger {
+  visibility: visible;
+}
+
+.danger-text {
+  display: flex;
+  justify-content: space-between;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.danger-track {
+  height: 5px;
+  margin-top: 8px;
+  background: var(--track);
+}
+
+.danger-track i {
+  display: block;
+  height: 100%;
+  background: #ffffff;
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+
+[data-danger='near'] .danger-track i {
+  background: var(--color-secondary);
+}
+
+[data-danger='critical'] .danger-track i {
+  background: var(--color-primary);
+}
+
+[data-danger='critical'] .danger {
+  animation: pulse 160ms ease-in-out infinite alternate;
+}
+
+[data-danger='surf'] .danger-track i {
+  background: var(--ice);
+}
+
+/* --- In the air: landing gauge and live trick ---------------------------------- */
+
+.gauge {
+  position: absolute;
+  top: 50%;
+  left: calc(50% + 170px);
+  width: 6px;
+  height: 180px;
+  margin-top: -90px;
+  background: var(--track);
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+/* Landings level themselves, so the gauge only speaks up when this one is going wrong. */
+[data-air='yes'][data-landing='sloppy'] .gauge,
+[data-air='yes'][data-landing='crash'] .gauge {
+  opacity: 1;
+}
+
+.gauge-zone {
+  position: absolute;
+  inset: 61px 0;
+  background: #3fe08c;
+}
+
+.gauge-marker {
+  position: absolute;
+  left: -9px;
+  right: -9px;
+  top: 50%;
+  height: 4px;
+  margin-top: -2px;
+  background: #ffffff;
+}
+
+[data-landing='sloppy'] .gauge-marker {
+  background: var(--color-secondary);
+}
+
+[data-landing='crash'] .gauge-marker {
+  background: var(--color-primary);
+}
+
+.trick {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(112px + var(--bottom));
+  text-align: center;
+  font-size: 38px;
+  line-height: 1;
+  opacity: 0;
+  transition: opacity 100ms;
+}
+
+.trick b {
+  margin-left: 12px;
+  color: var(--color-secondary);
+}
+
+[data-tricking='yes'] .trick {
+  opacity: 1;
+}
+
+/* --- Rewards ------------------------------------------------------------------- */
+
+.rating {
+  position: absolute;
+  top: 15%;
+  left: 20%;
+  right: 20%;
+  text-align: center;
+  animation: reward 1.15s ease-out forwards;
+}
+
+.rating-title {
+  font-size: 34px;
+  line-height: 1;
+}
+
+.rating-detail {
+  margin-top: 5px;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--color-secondary);
+}
+
+.rating[data-level='-1'] .rating-detail {
+  color: #ffffff;
+}
+
+.rating[data-level='1'] .rating-title {
+  font-size: 48px;
+}
+
+.rating[data-level='2'] .rating-title {
+  font-size: 62px;
+  font-weight: 800;
+}
+
+.rating[data-level='3'] .rating-title {
+  font-size: 80px;
+  font-weight: 800;
+}
+
+/* Set pieces get the whole width and nothing behind them */
+.rating[data-level='4'] {
+  top: 22%;
+  left: 0;
+  right: 0;
+  animation: setpiece 2.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rating[data-level='4'] .rating-title {
+  font-size: clamp(48px, 6.6vw, 92px);
+  font-weight: 800;
+  line-height: 0.85;
+}
+
+.rating[data-level='4'] .rating-detail {
+  margin-top: 14px;
+  font-size: clamp(20px, 2.4vw, 30px);
+  color: #ffffff;
+}
+
+@keyframes reward {
+  0% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+  14%,
+  68% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-16px);
+    opacity: 0;
+  }
+}
+
+@keyframes setpiece {
+  0% {
+    transform: scale(1.25);
+    opacity: 0;
+  }
+  16%,
+  80% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.97);
+    opacity: 0;
+  }
+}
+
+/* --- Camera and mute: keys on a laptop, buttons on a phone ------------------------ */
+
+.utility {
+  position: absolute;
+  top: calc(var(--edge) * 0.7 + 78px + var(--top));
+  right: calc(var(--edge) - 12px + var(--right));
+  display: flex;
+  flex-direction: row-reverse;
+}
+
+.small-btn {
+  pointer-events: auto;
+  min-width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 10px;
+  font-size: 20px !important;
+  border: 0;
+  background: none;
+  opacity: 0.8;
+}
+
+.small-btn.held {
+  transform: scale(0.9);
+}
+
+/* --- Touch: steer anywhere on the left, three buttons under the right thumb --------- */
+
+.pad {
+  pointer-events: auto;
+  position: absolute;
+  right: calc(18px + var(--right));
+  bottom: calc(22px + var(--bottom));
+  width: 74px;
+  height: 74px;
+  border: 2px solid rgba(255, 255, 255, 0.75);
+  border-radius: 50%;
+  background: rgba(10, 19, 48, 0.32);
+  font-size: 19px !important;
+}
+
+.pad.main {
+  width: 112px;
+  height: 112px;
+  font-size: 27px !important;
+}
+
+.pad.drift {
+  right: calc(142px + var(--right));
+  bottom: calc(24px + var(--bottom));
+}
+
+.pad.hit {
+  right: calc(24px + var(--right));
+  bottom: calc(150px + var(--bottom));
+}
+
+/* Only there while the eagle has somebody. */
+.look-back {
+  position: absolute;
+  left: calc(132px + var(--left, 0px));
+  top: 34%;
+  min-height: 48px;
+  padding: 0 18px;
+  border: 2px solid rgba(255, 255, 255, 0.75);
+  border-radius: 4px;
+  background: rgba(10, 19, 48, 0.5);
+  font-size: 20px !important;
+  visibility: hidden;
+}
+
+.hud[data-eagle='yes'] .look-back {
+  pointer-events: auto;
+  visibility: visible;
+}
+
+.look-back.held {
+  transform: scale(0.95);
+}
+
+.pad.held {
+  transform: scale(0.92);
+  background: #ffffff;
+  color: var(--ink);
+  text-shadow: none;
+}
+
+.stick {
+  position: absolute;
+  top: -44px;
+  left: -78px;
+  width: 156px;
+  height: 88px;
+  border: 2px solid rgba(255, 255, 255, 0.5);
+  border-radius: 44px;
+  visibility: hidden;
+}
+
+.stick i {
+  position: absolute;
+  top: 18px;
+  left: 54px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.hud[data-state='playing'][data-stick='on'] .stick {
+  visibility: visible;
+}
+
+/* On a phone the thumbs own the bottom corners, so speed and map move out of the way. */
+[data-mode='phone'] .speedo {
+  right: auto;
+  left: calc(var(--edge) + var(--left));
+  bottom: calc(18px + var(--bottom));
+  width: 96px;
+  height: 62px;
+}
+
+[data-mode='phone'] .speedo svg {
+  display: none;
+}
+
+[data-mode='phone'] .power {
+  bottom: calc(96px + var(--bottom));
+  left: calc(var(--edge) + var(--left));
+  transform: none;
+}
+
+[data-mode='phone'] .focus {
+  width: 64px;
+}
+
+[data-mode='phone'] .digits {
+  bottom: 0;
+  text-align: left;
+  font-size: 46px;
+}
+
+[data-mode='phone'] .digits small {
+  margin-top: 4px;
+  font-size: 14px;
+}
+
+[data-mode='phone'] .rage {
+  bottom: calc(124px + var(--bottom));
+  width: 190px;
+  margin-left: -95px;
+}
+
+[data-mode='phone'] .trick {
+  bottom: calc(186px + var(--bottom));
+}
+
+/* --- Portrait ---------------------------------------------------------------------- */
+
+@media (max-aspect-ratio: 1 / 1) {
+  .place {
+    font-size: 62px;
+  }
+
+  .place small {
+    font-size: 24px;
+  }
+
+  .distance {
+    margin-top: 10px;
+    font-size: 18px;
+  }
+
+  .score {
+    font-size: 34px;
+  }
+
+  .combo {
+    min-height: 28px;
+    margin-top: 7px;
+    font-size: 28px;
+  }
+
+  .danger {
+    top: calc(116px + var(--top));
+    width: 220px;
+    margin-left: -110px;
+  }
+
+  .gauge {
+    left: auto;
+    right: 76px;
+  }
+
+  .rating {
+    top: 22%;
+    left: 12px;
+    right: 12px;
+  }
+
+  .rating-title {
+    font-size: 28px;
+  }
+
+  .rating[data-level='1'] .rating-title {
+    font-size: 36px;
+  }
+
+  .rating[data-level='2'] .rating-title,
+  .rating[data-level='3'] .rating-title {
+    font-size: 46px;
+  }
+
+  .trick {
+    font-size: 28px;
+  }
+
+  .callout {
+    top: 32%;
+    font-size: 44px;
+  }
+
+  /* Laptop mode in a narrow window */
+  [data-mode='laptop'] .rage,
+  [data-mode='laptop'] .power {
+    margin-bottom: 160px;
+  }
+
+  .utility {
+    top: calc(96px + var(--top));
+  }
+
+  .minimap {
+    transform: scale(0.8);
+    transform-origin: left top;
+  }
+
+  .hint {
+    bottom: 33%;
+    padding: 0 16px;
+  }
+}
+
+/* --- Phone on its side, or a very low window -------------------------------------------- */
+
+@media (min-aspect-ratio: 1 / 1) and (max-height: 520px) {
+  .place {
+    font-size: 54px;
+  }
+
+  .place small {
+    font-size: 22px;
+  }
+
+  .distance {
+    margin-top: 8px;
+    font-size: 17px;
+  }
+
+  .score {
+    font-size: 32px;
+  }
+
+  .combo {
+    min-height: 26px;
+    margin-top: 6px;
+    font-size: 26px;
+  }
+
+  .gauge {
+    height: 130px;
+    margin-top: -65px;
+    transform: scaleY(0.72);
+  }
+
+  .rating-title,
+  .rating[data-level='1'] .rating-title {
+    font-size: 30px;
+  }
+
+  .rating[data-level='2'] .rating-title,
+  .rating[data-level='3'] .rating-title {
+    font-size: 44px;
+  }
+
+  .trick {
+    bottom: calc(84px + var(--bottom));
+    font-size: 26px;
+  }
+
+  [data-mode='phone'] .rage {
+    bottom: calc(72px + var(--bottom));
+  }
+
+    [data-mode='phone'] .trick {
+    bottom: calc(126px + var(--bottom));
+  }
+
+  [data-mode='laptop'] .speedo {
+    width: 140px;
+    height: 109px;
+  }
+
+  [data-mode='laptop'] .digits {
+    bottom: 10px;
+    font-size: 54px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud *,
+  .rating {
+    animation-duration: 1.2s !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* --- Tablets ------------------------------------------------------------------------ */
+
+@media (min-width: 700px) and (min-height: 700px) {
+  [data-mode='phone'] .pad {
+    width: 96px;
+    height: 96px;
+    right: calc(34px + var(--right));
+    bottom: calc(40px + var(--bottom));
+    font-size: 23px !important;
+  }
+
+  [data-mode='phone'] .pad.drift {
+    right: calc(200px + var(--right));
+  }
+
+  [data-mode='phone'] .pad.hit {
+    right: calc(58px + var(--right));
+    bottom: calc(206px + var(--bottom));
+  }
+
+  [data-mode='phone'] .pad.main {
+    width: 146px;
+    height: 146px;
+    font-size: 34px !important;
+  }
+
+  
+}

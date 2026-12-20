@@ -1,0 +1,16 @@
+{
+  "requiresToken": false,
+  "scoreOrder": "highest",
+  "minScore": 0,
+  "maxScore": 999999999,
+  "minDurationSec": 10,
+  "maxDurationSec": 3600,
+  "modes": {
+    "default": { "displayName": "Outrun the avalanche" },
+    "today": { "displayName": "Today's race" }
+  },
+  "periods": {
+    "alltime": { "displayName": "All time", "type": "alltime" },
+    "daily": { "displayName": "Today", "type": "daily" }
+  }
+}

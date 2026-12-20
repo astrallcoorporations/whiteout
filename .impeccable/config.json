@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "marquee",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-12-19T08:56:09.972Z",
+        "reason": "Claude decided: the moving element is the loading bar on the boot screen, not scrolling content; it is removed once the game has loaded"
+      }
+    ]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "stringId": "fir_bough",
+  "tags": [],
+  "pack": "default",
+  "type": "texture",
+  "quality": "normal",
+  "resize": "full",
+  "filtering": "linear",
+  "generateMipmaps": true,
+  "cache": {
+    "sourceSize": 1296389,
+    "sourceLastModified": 1797750696873.501,
+    "settingsHash": "2|q=2|r=0|f=0|m=true"
+  }
+}

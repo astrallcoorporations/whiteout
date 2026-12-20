@@ -1,0 +1,45 @@
+{
+  "name": "run-template-3d-react",
+  "version": "1.0.0",
+  "description": "Three.js + React UI + Vite + TypeScript template with RundotGameAPI integration",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "_build": "tsc && vite build",
+    "build": "npm run _build",
+    "build:bundled": "cross-env RUNDOT_GAME_DISABLE_EMBEDDED_LIBS=true npm run _build",
+    "preview": "vite preview",
+    "deploy": "npm run build && rundot deploy",
+    "format": "prettier \"{src,public}/**/*.{ts,tsx,js,jsx,json,css,html}\" --write",
+    "format:check": "prettier \"{src,public}/**/*.{ts,tsx,js,jsx,json,css,html}\" --check"
+  },
+  "keywords": [
+    "react",
+    "vite",
+    "typescript",
+    "three.js",
+    "RUN.game"
+  ],
+  "author": "",
+  "license": "SEE LICENSE IN LICENSE.txt",
+  "devDependencies": {
+    "@types/react": "^18.3.17",
+    "@types/react-dom": "^18.3.5",
+    "@types/three": "~0.170.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "cross-env": "^7.0.3",
+    "firebase": "^12.12.1",
+    "prettier": "^3.4.2",
+    "typescript": "^7.0.2",
+    "vite": "^6.3.5"
+  },
+  "dependencies": {
+    "@fontsource/saira-condensed": "^5.3.1",
+    "@series-inc/rundot-game-sdk": "5.34.0",
+    "@series-inc/stowkit-packer-gui": "^0.1.1",
+    "@series-inc/stowkit-three-loader": "^0.1.43",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "three": "0.170.0"
+  }
+}

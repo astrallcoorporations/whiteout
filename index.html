@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>Whiteout</title>
+    <link rel="preload" href="./fonts/title.woff2" as="font" type="font/woff2" crossorigin />
+    <style>
+      /* Shown before any script has arrived, so it has to live here. */
+      @font-face { font-family: 'Whiteout Title'; src: url('./fonts/title.woff2') format('woff2'); font-weight: 800; font-display: block; }
+      html, body { margin: 0; background: #0a1330; }
+      #boot { position: fixed; inset: 0; z-index: 10; overflow: hidden; background: linear-gradient(#0f479f, #1f62b8 38%, #4f9be6 60%, #c3dcf2 82%); }
+      #boot h1 { position: absolute; left: 5.5vw; top: 7vh; margin: 0 0 0 -0.04em; color: #fff; font: 800 clamp(64px, min(15vw, 25vh), 210px) / 0.8 'Whiteout Title', sans-serif; }
+      #boot svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+      #boot .far { fill: #7fa8d8; }
+      #boot .near { fill: #a9c8ea; }
+      #boot .slope { fill: #fff; }
+      #boot .track { fill: none; stroke: #8fb4e2; stroke-width: 5; stroke-linecap: round; }
+      #boot .pole { fill: #e3273a; }
+      #boot .white { position: absolute; inset: 0; background: #fff; opacity: 0; }
+      /* The snow takes the whole screen, and the game is there when it clears. */
+      #boot.done .white { animation: whiteout 340ms ease-in forwards; }
+      #boot.gone { opacity: 0; pointer-events: none; transition: opacity 520ms ease-out; }
+      @keyframes whiteout { to { opacity: 1; } }
+    </style>
+  </head>
+  <body>
+    <div id="boot" role="progressbar" aria-label="Loading Whiteout" aria-valuemin="0" aria-valuemax="100">
+      <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+        <path class="far" d="M0 560L130 430l90 70 170-210 120 130 90-60 190 220 160-250 130 150 110-90 180 200 120-110 110 90v520H0z" />
+        <path class="near" d="M0 650l210-120 160 90 230-170 190 160 210-90 250 180 350-100v400H0z" />
+        <path class="slope" d="M0 560C180 600 300 700 520 700s300 60 520 90 340 10 560 50v60H0z" />
+        <path class="track" d="M-60 552C180 600 300 694 520 694s300 60 520 90 340 10 620 52" />
+        <g class="pole"><path d="M1492 828v-92h6v92z" fill="#0a1330" /><path d="M1498 738l54 18-54 18z" /></g>
+        <g id="boot-skier">
+          <!-- Tucked racer, drawn around the point where the skis meet the snow. -->
+          <path d="M-46 4L44 4q12-1 16-9" fill="none" stroke="#18a6e8" stroke-width="5" stroke-linecap="round" />
+          <path d="M-6 0L10 0 18-20 2-34-20-40-26-30-6-18z" fill="#1c2f66" />
+          <path d="M-28-28L-24-54 12-70 28-62 22-50-2-38-12-26z" fill="#e3273a" />
+          <path d="M16-60L36-44-30-34" fill="none" stroke="#e3273a" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M34-44L-58-26" stroke="#0a1330" stroke-width="2.6" stroke-linecap="round" />
+          <circle cx="32" cy="-72" r="13" fill="#18a6e8" />
+          <path d="M36-76h10v8H37z" fill="#ff9a2e" />
+        </g>
+      </svg>
+      <h1>Whiteout</h1>
+      <div class="white"></div>
+    </div>
+    <script>
+      // The run down the hill is the loading bar. `__boot(share)` sets how far it may go; 1 ends it.
+      (function () {
+        var boot = document.getElementById('boot');
+        var track = boot.querySelector('.track');
+        var skier = document.getElementById('boot-skier');
+        var length = track.getTotalLength();
+        var goal = 0.3, at = 0, last = 0, over = false;
+        track.style.strokeDasharray = length;
+        function place() {
+          var d = length * (0.04 + at * 0.88);
+          var p = track.getPointAtLength(d), q = track.getPointAtLength(d + 12);
+          var turn = (Math.atan2(q.y - p.y, q.x - p.x) * 180) / Math.PI;
+          skier.setAttribute('transform', 'translate(' + p.x + ' ' + (p.y - 4) + ') rotate(' + turn + ')');
+          track.style.strokeDashoffset = length - d;
+          boot.setAttribute('aria-valuenow', Math.round(at * 100));
+        }
+        function frame(now) {
+          if (over) return;
+          var dt = Math.min(0.05, (now - (last || now)) / 1000);
+          last = now;
+          // Always moving: quick towards the goal, then a slow glide while the next part arrives.
+          at = Math.min(1, at + Math.max((goal - at) * 3.2, at < 0.96 ? 0.015 : 0) * dt);
+          place();
+          requestAnimationFrame(frame);
+        }
+        place();
+        requestAnimationFrame(frame);
+        window.__boot = function (share) {
+          goal = Math.max(goal, share);
+          if (share < 1) return;
+          // Timers, not frames: a tab in the background still has to get through.
+          setTimeout(function () { boot.classList.add('done'); }, 420);
+          setTimeout(function () { boot.classList.add('gone'); over = true; }, 800);
+          setTimeout(function () { boot.remove(); }, 1350);
+        };
+      })();
+    </script>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

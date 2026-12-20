@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "stringId": "sm_dice",
+  "tags": [],
+  "pack": "default",
+  "type": "staticMesh",
+  "dracoQuality": "balanced",
+  "materialOverrides": {
+    "0": "M_Dice.stowmat"
+  },
+  "cache": {
+    "sourceSize": 35168,
+    "sourceLastModified": 1797664668292.958,
+    "settingsHash": "1|dq=1"
+  }
+}

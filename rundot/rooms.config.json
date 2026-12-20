@@ -1,0 +1,15 @@
+{
+  "rooms": [
+    {
+      "type": "race",
+      "file": "src/rooms/Race.ts",
+      "config": { "maxPlayers": 4, "allowReconnect": true, "reconnectTimeout": 15, "idleTimeout": 30 }
+    },
+    {
+      "type": "lounge",
+      "file": "src/rooms/Lounge.ts",
+      "singleton": true,
+      "config": { "maxPlayers": 500, "allowReconnect": true, "reconnectTimeout": 1800 }
+    }
+  ]
+}
