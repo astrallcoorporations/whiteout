@@ -12,7 +12,7 @@ import { GameOverScreen, PauseScreen, RaceOverScreen } from './ui/Screens';
 import type { Sound } from './ui/Settings';
 import { CALLOUT_ICONS, CameraIcon, PauseIcon } from './ui/icons';
 import type { DailyJobs } from './jobs';
-import type { FriendList, Ping } from './Friends';
+import { sentToRun, type FriendList, type Ping } from './Friends';
 import type { Lobby } from './Online';
 import { Toast } from './ui/Toast';
 import { LobbyScreen } from './ui/LobbyScreen';
@@ -165,7 +165,7 @@ function App() {
     const soon = new Promise((r) => setTimeout(r, 4500));
     void Promise.race([game.loaded, soon]).then(() => {
       bootTo(1);
-      void game.friends.connect();
+      game.friends.start();
       // Opened from a friend's invite: straight to their gate.
       RundotGameAPI.app
         .resolveLaunchIntent({ maxWaitMs: 1500 })
@@ -487,6 +487,7 @@ function App() {
           <HomeScreen
             jobs={jobs}
             onOnline={() => {
+              if (sentToRun()) return;
               setOnline(true);
               gameRef.current?.joinOnline('friends');
             }}

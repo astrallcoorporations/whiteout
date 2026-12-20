@@ -31,6 +31,28 @@ const WORDS: Record<Ping['kind'], string> = {
 
 export const pingText = (p: Ping): string => `${p.name} ${WORDS[p.kind]}`;
 
+/** The game's page on RUN, where the live rooms are. */
+const HOME = 'https://w.run/noblestork604/whiteout';
+
+/** Running somewhere without RUN around it: our own site, or the Android app. */
+const offRun = (): boolean => !import.meta.env.DEV && RundotGameAPI.isMock();
+
+/** Somebody who has not logged in. Connecting puts RUN's login window in front of them. */
+function isGuest(): boolean {
+  try {
+    return RundotGameAPI.accessGate.isAnonymous();
+  } catch {
+    return false;
+  }
+}
+
+/** Racing other people needs RUN. Anywhere else, open the game there. True if that is what happened. */
+export function sentToRun(): boolean {
+  if (!offRun()) return false;
+  location.assign(HOME);
+  return true;
+}
+
 type Room = Awaited<ReturnType<typeof RundotGameAPI.realtime.joinOrCreateRoom<LoungeProtocol>>>;
 
 /** Your friends, and everyone else who has the game open. Connected for as long as you do. */
@@ -39,6 +61,7 @@ export class Friends {
   private list: FriendList = { code: '', friends: [], asks: [], note: '' };
   private gone = false;
   private tries = 0;
+  private connecting = false;
   private waiting: ((ok: boolean) => void)[] = [];
   /** Whoever is following a race hears everything that is not about friends. */
   onRace: ((m: LoungeProtocol) => void) | null = null;
@@ -46,7 +69,14 @@ export class Friends {
 
   constructor(private on: Handlers) {}
 
-  async connect(): Promise<void> {
+  /** Say hello as the game opens, unless that would greet a newcomer with a login window. */
+  start() {
+    if (!offRun() && !isGuest()) void this.connect();
+  }
+
+  private async connect(): Promise<void> {
+    if (this.connecting) return;
+    this.connecting = true;
     try {
       const room = await RundotGameAPI.realtime.joinOrCreateRoom<LoungeProtocol>('lounge');
       if (this.gone) return room.leave();
@@ -68,6 +98,8 @@ export class Friends {
       this.show({ note: 'Friends are unavailable right now' });
       this.settle(false);
       this.again();
+    } finally {
+      this.connecting = false;
     }
   }
 
@@ -79,10 +111,8 @@ export class Friends {
   ready(): Promise<boolean> {
     if (this.room) return Promise.resolve(true);
     const answer = new Promise<boolean>((r) => this.waiting.push(r));
-    if (this.tries > 4) {
-      this.tries = 0;
-      void this.connect();
-    }
+    if (this.tries > 4) this.tries = 0;
+    void this.connect();
     return answer;
   }
 
@@ -100,7 +130,8 @@ export class Friends {
   }
 
   private again() {
-    if (this.gone || ++this.tries > 4) return;
+    // A guest who closed the login window does not want it back.
+    if (this.gone || isGuest() || ++this.tries > 4) return;
     setTimeout(() => {
       if (!this.gone && !this.room) void this.connect();
     }, 4000 * this.tries);

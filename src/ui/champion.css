@@ -1623,3 +1623,52 @@
 .hud[data-event='glide'] :is(.race, .gauge, .abilities, .callout) {
   visibility: hidden;
 }
+
+/* Short windows, such as a laptop with the RUN bar on top: everything you can press goes in one row. */
+@media (min-aspect-ratio: 1 / 1) and (max-height: 760px) {
+  .home .kit {
+    flex-wrap: nowrap;
+    align-items: center;
+    margin-top: 8px;
+  }
+  .home .kit .cta {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 110px;
+  }
+  .home .kit .text-btn {
+    flex: none;
+    white-space: nowrap;
+  }
+}
+
+/* Less room still: the jobs can wait for the results page. */
+@media (min-aspect-ratio: 1 / 1) and (max-height: 630px), (max-aspect-ratio: 1 / 1) and (max-height: 760px) {
+  .home .jobs,
+  .home footer {
+    display: none;
+  }
+}
+
+/* The smallest phones, either way up: the card keeps the name, the stars and the time. */
+@media (min-aspect-ratio: 1 / 1) and (max-height: 430px), (max-aspect-ratio: 1 / 1) and (max-height: 750px) {
+  .home .versus,
+  .home .track-map {
+    display: none;
+  }
+}
+
+/* The wardrobe scrolls when it has to, with Done always in reach. */
+@media (max-height: 640px) {
+  .home .wardrobe {
+    max-height: calc(100% - 64px);
+    overflow-y: auto;
+    scrollbar-width: none;
+    touch-action: pan-y;
+    pointer-events: auto;
+  }
+  .home .wardrobe .cta {
+    position: sticky;
+    bottom: 0;
+  }
+}
