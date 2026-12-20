@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { readKeys, type Keys } from './keys';
 import RundotGameAPI from '@series-inc/rundot-game-sdk/api';
 import { Avalanche } from './Avalanche';
 import { AvalancheView } from './AvalancheView';
@@ -1036,11 +1037,14 @@ export class GameScene {
     if (!p || p.id !== e.pointerId) return;
     // A quick tap that never became a drag is a jump.
     // On a phone the left side is for steering, where a short touch is usually a small correction.
-    const steerSide = this.mode === 'phone' && e.clientX < window.innerWidth * 0.5;
+    const steerSide = this.mode === 'phone' && e.clientX < window.innerWidth * 0.5 !== this.leftHanded;
     if (!p.moved && !steerSide && performance.now() - p.at < 260) this.jumpQueued = true;
     this.pointer = null;
     this.drag.set(0, 0);
   };
+
+  /** The buttons are under the left thumb, so the right one steers. */
+  leftHanded = false;
 
   /** Looking through your own eyes with a mouse in hand. */
   private get eyesOn(): boolean {
@@ -1065,47 +1069,59 @@ export class GameScene {
 
   private onContextMenu = (e: Event) => e.preventDefault();
 
+  /** What each key means, once the player has moved some of them. */
+  private meaning = new Map<string, string>();
+
+  setKeys(keys: Keys): void {
+    this.releaseInput();
+    this.meaning = readKeys(keys);
+  }
+
   private onKeyDown = (e: KeyboardEvent) => {
     // Sliders keep their own keys, apart from the way out.
     if (e.target instanceof HTMLInputElement && e.code !== 'Escape') return;
-    if (/^(Arrow|Space)/.test(e.code)) e.preventDefault();
+    // Menus keep their usual keys. Only skiing listens to the player's own.
+    const code = this.state === 'playing' ? (this.meaning.get(e.code) ?? e.code) : e.code;
+    if (/^(Arrow|Space)/.test(e.code) || (this.state === 'playing' && !e.ctrlKey && !e.metaKey && this.meaning.get(e.code))) e.preventDefault();
     if (e.repeat) return;
-    if (e.code === 'Escape' || e.code === 'KeyP') return this.togglePause();
-    if (this.state === 'ready' && /^(ArrowUp|KeyW)$/.test(e.code)) this.events.emit('menu', 'up');
-    if (this.state === 'ready' && /^(ArrowDown|KeyS)$/.test(e.code)) this.events.emit('menu', 'down');
-    if (this.state === 'ready' && /^(ArrowLeft|ArrowRight|KeyA|KeyD)$/.test(e.code)) this.events.emit('menu', 'ride');
-    if (this.watching !== null && this.state === 'playing' && /^(Space|Enter|KeyA|KeyD|ArrowLeft|ArrowRight)$/.test(e.code)) {
-      return this.watchNext(/KeyA|ArrowLeft/.test(e.code) ? -1 : 1);
+    if (code === 'Escape' || code === 'KeyP') return this.togglePause();
+    if (this.state === 'ready' && /^(ArrowUp|KeyW)$/.test(code)) this.events.emit('menu', 'up');
+    if (this.state === 'ready' && /^(ArrowDown|KeyS)$/.test(code)) this.events.emit('menu', 'down');
+    if (this.state === 'ready' && /^(ArrowLeft|ArrowRight|KeyA|KeyD)$/.test(code)) this.events.emit('menu', 'ride');
+    if (this.watching !== null && this.state === 'playing' && /^(Space|Enter|KeyA|KeyD|ArrowLeft|ArrowRight)$/.test(code)) {
+      return this.watchNext(/KeyA|ArrowLeft/.test(code) ? -1 : 1);
     }
-    if (e.code === 'Space' || e.code === 'Enter') {
+    if (code === 'Space' || code === 'Enter') {
       if (this.state === 'paused') return this.resume();
       if (this.state !== 'playing') return this.play();
       if (this.intro > 0) return this.endIntro();
       if (this.skier.dead) return this.skipCrash();
       this.jumpQueued = true;
     }
-    if (e.code === 'KeyC' || e.code === 'KeyV') this.toggleView();
+    if (code === 'KeyC' || code === 'KeyV') this.toggleView();
     // On the snow: tap to kick, hold to grab. In the air they are tricks.
     if (this.skier.grounded || this.skier.clearance < 1.5) {
-      if (e.code === 'KeyQ') this.strikeDown(-1);
-      if (e.code === 'KeyE') this.strikeDown(1);
+      if (code === 'KeyQ') this.strikeDown(-1);
+      if (code === 'KeyE') this.strikeDown(1);
     } else {
       // Every key has a trick of its own. Only a fresh press counts, never one held since the ground.
-      const way = TRICK_KEYS[e.code];
+      const way = TRICK_KEYS[code];
       if (way) this.asked = { way, left: 0.45 };
     }
-    if (this.online && /^Digit[1-4]$/.test(e.code)) this.emote(Number(e.code.slice(5)) - 1);
-    if (e.code === 'KeyR') this.unleash();
-    if (e.code === 'KeyM') this.mute();
-    if (e.code === 'KeyH') this.events.emit('clean', undefined);
-    if (e.code === 'KeyW' || e.code === 'ArrowUp') this.tempo = Math.min(1, this.tempo + 0.2);
-    this.keys.add(e.code);
+    if (this.online && /^Digit[1-4]$/.test(code)) this.emote(Number(code.slice(5)) - 1);
+    if (code === 'KeyR') this.unleash();
+    if (code === 'KeyM') this.mute();
+    if (code === 'KeyH') this.events.emit('clean', undefined);
+    if (code === 'KeyW' || code === 'ArrowUp') this.tempo = Math.min(1, this.tempo + 0.2);
+    this.keys.add(code);
   };
 
   private onKeyUp = (e: KeyboardEvent) => {
+    const code = this.meaning.get(e.code) ?? e.code;
     this.keys.delete(e.code);
-    if (e.code === 'KeyQ') this.strikeUp(-1);
-    if (e.code === 'KeyE') this.strikeUp(1);
+    this.keys.delete(code);
+    if (code === 'KeyQ') this.strikeUp(-1);
+    if (code === 'KeyE') this.strikeUp(1);
   };
 
   private onPad = (action: PadAction, down: boolean) => {

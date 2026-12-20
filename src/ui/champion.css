@@ -1672,3 +1672,109 @@
     bottom: 0;
   }
 }
+
+/* --- Your own controls ------------------------------------------------------------ */
+
+.settings .how {
+  margin: 4px 0 8px;
+}
+
+.settings .keyboard > div {
+  min-height: 50px;
+}
+
+.settings .keyboard dd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings .key {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 2px solid rgba(255, 255, 255, 0.7);
+  border-radius: 4px;
+  background: rgba(10, 19, 48, 0.4);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.settings .key:active {
+  transform: scale(0.95);
+}
+
+.settings .key[aria-pressed='true'] {
+  border-color: var(--gold);
+  background: var(--gold);
+  color: var(--ink);
+}
+
+.touch .pad {
+  zoom: var(--pad-size, 1);
+}
+
+/* On a sideways phone the top corner belongs to the kick button, so pause and camera sit beside the clock. */
+@media (min-aspect-ratio: 1 / 1) and (max-height: 520px) {
+  [data-mode='phone'] .utility {
+    top: calc(var(--edge) - 12px + var(--top, 0px));
+    right: calc(var(--edge) + 118px + var(--right));
+    flex-direction: row;
+  }
+}
+
+/* Left-handed: the buttons and the dials change sides. */
+[data-hand='left'][data-mode='phone'] .touch .pad {
+  right: auto;
+  left: calc(18px + var(--left));
+}
+
+[data-hand='left'][data-mode='phone'] .touch .pad.drift {
+  left: calc(142px + var(--left));
+}
+
+[data-hand='left'][data-mode='phone'] .touch .pad.hit {
+  left: calc(24px + var(--left));
+}
+
+[data-hand='left'][data-mode='phone'] .look-back {
+  left: auto;
+  right: calc(132px + var(--right, 0px));
+}
+
+[data-hand='left'][data-mode='phone'] :is(.speedo, .abilities) {
+  left: auto;
+  right: calc(var(--edge) + var(--right));
+}
+
+[data-hand='left'][data-mode='phone'] .minimap {
+  left: auto;
+  right: calc(var(--edge) - 10px + var(--right));
+}
+
+@media (min-width: 700px) and (min-height: 700px) {
+  [data-hand='left'][data-mode='phone'] .touch .pad {
+    left: calc(34px + var(--left));
+  }
+  [data-hand='left'][data-mode='phone'] .touch .pad.drift {
+    left: calc(200px + var(--left));
+  }
+  [data-hand='left'][data-mode='phone'] .touch .pad.hit {
+    left: calc(58px + var(--left));
+  }
+}
+
+/* The list of keys is longer than most windows. */
+.home .settings {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: calc(100% - 64px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+  touch-action: pan-y;
+  pointer-events: auto;
+}

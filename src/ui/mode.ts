@@ -2,6 +2,7 @@ import RundotGameAPI from '@series-inc/rundot-game-sdk/api';
 import type { Mode } from '../GameEvents';
 import type { Ride } from '../models';
 import type { Sound } from './Settings';
+import { DEFAULT_CONTROLS, cleanControls, type Controls } from '../keys';
 
 const KEY = 'whiteout-mode';
 const RIDE_KEY = 'whiteout-ride';
@@ -109,6 +110,20 @@ export async function savedClean(): Promise<boolean> {
 
 export function saveClean(on: boolean): void {
   RundotGameAPI.deviceCache.setItem(CLEAN_KEY, on ? '1' : '0').catch(() => undefined);
+}
+
+const CONTROLS_KEY = 'controls';
+
+export async function savedControls(): Promise<Controls> {
+  try {
+    return cleanControls(JSON.parse((await RundotGameAPI.deviceCache.getItem(CONTROLS_KEY)) ?? 'null'));
+  } catch {
+    return DEFAULT_CONTROLS;
+  }
+}
+
+export function saveControls(c: Controls): void {
+  RundotGameAPI.deviceCache.setItem(CONTROLS_KEY, JSON.stringify(c)).catch(() => undefined);
 }
 
 export function saveSound(sound: Sound): void {

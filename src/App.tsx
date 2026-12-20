@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { GameScene } from './GameScene';
 import type { Callout, GameState, MenuMove, Mode, Rating, RunResult, Tick } from './GameEvents';
 import { RIVALS } from './Rival';
@@ -17,7 +17,8 @@ import type { Lobby } from './Online';
 import { Toast } from './ui/Toast';
 import { LobbyScreen } from './ui/LobbyScreen';
 import RundotGameAPI from '@series-inc/rundot-game-sdk/api';
-import { DEFAULT_SOUND, defaultMode, savedClean, savedGraphics, savedWardrobe, saveWardrobe, type Wardrobe, savedMode, savedOutfit, savedRide, savedSound, saveClean, saveGraphics, saveMode, saveOutfit, saveRide, saveSound } from './ui/mode';
+import { DEFAULT_CONTROLS, keyFor, keyName, type Controls, type Keys, type Move } from './keys';
+import { savedControls, saveControls, DEFAULT_SOUND, defaultMode, savedClean, savedGraphics, savedWardrobe, saveWardrobe, type Wardrobe, savedMode, savedOutfit, savedRide, savedSound, saveClean, saveGraphics, saveMode, saveOutfit, saveRide, saveSound } from './ui/mode';
 import { OUTFITS, type Ride } from './models';
 import '@fontsource/saira-condensed/latin-500.css';
 import '@fontsource/saira-condensed/latin-600.css';
@@ -33,25 +34,43 @@ type Button = Parameters<GameScene['press']>[0];
 
 const css = (color: number) => `#${color.toString(16).padStart(6, '0')}`;
 
-/** [keyboard, touch] */
-const HINTS: Record<NonNullable<Tick['hint']>, [ReactNode, ReactNode]> = {
-  steer: [<><kbd>A</kbd><kbd>D</kbd>to steer</>, 'Slide your left thumb to steer'],
-  jump: [<><kbd>Space</kbd>to jump</>, 'Tap Jump'],
-  rocket: [<><kbd>Space</kbd>again for a rocket</>, 'Jump again for a rocket'],
-  trick: [<>Hold<kbd>W</kbd>or<kbd>S</kbd>to flip, let go and land in the green</>, 'Hold Jump in the air for a trick'],
-  look: [<>Hold<kbd>B</kbd>to look back</>, 'Hold Look back'],
-  drift: [<>Hold<kbd>Shift</kbd>in a turn, then let go</>, 'Hold Drift in a turn, then let go'],
-  fly: [<><kbd>W</kbd>dive<kbd>S</kbd>climb<kbd>A</kbd><kbd>D</kbd>turn. Fly the rings</>, 'Slide your thumb: up dives, down climbs. Fly the rings'],
-  ghost: ['That is your best run. Beat it', 'That is your best run. Beat it'],
-  hit: [<>Tap<kbd>Q</kbd><kbd>E</kbd>to kick, hold to pull them off</>, 'Tap Kick, or hold it to pull them off'],
+type Hint = NonNullable<Tick['hint']>;
+const HINTS: Hint[] = ['steer', 'jump', 'rocket', 'trick', 'look', 'drift', 'fly', 'ghost', 'hit'];
+
+const TOUCH_HINTS: Record<Hint, string> = {
+  steer: 'Slide your thumb to steer',
+  jump: 'Tap Jump',
+  rocket: 'Jump again for a rocket',
+  trick: 'Hold Jump in the air for a trick',
+  look: 'Hold Look back',
+  drift: 'Hold Drift in a turn, then let go',
+  fly: 'Slide your thumb: up dives, down climbs. Fly the rings',
+  ghost: 'That is your best run. Beat it',
+  hit: 'Tap Kick, or hold it to pull them off',
 };
+
+/** The same advice, naming whichever keys the player has chosen. */
+function keyHint(hint: Hint, keys: Keys): ReactNode {
+  const k = (move: Move) => <kbd>{keyName(keyFor(keys, move))}</kbd>;
+  switch (hint) {
+    case 'steer': return <>{k('KeyA')}{k('KeyD')}to steer</>;
+    case 'jump': return <>{k('Space')}to jump</>;
+    case 'rocket': return <>{k('Space')}again for a rocket</>;
+    case 'trick': return <>Hold{k('KeyW')}or{k('KeyS')}to flip, let go and land in the green</>;
+    case 'look': return <>Hold{k('KeyB')}to look back</>;
+    case 'drift': return <>Hold{k('ShiftLeft')}in a turn, then let go</>;
+    case 'fly': return <>{k('KeyW')}dive{k('KeyS')}climb{k('KeyA')}{k('KeyD')}turn. Fly the rings</>;
+    case 'hit': return <>Tap{k('KeyQ')}{k('KeyE')}to kick, hold to pull them off</>;
+    default: return TOUCH_HINTS[hint];
+  }
+}
 
 /** What you can do, the key for it, and its picture. A ring round each one shows it recharging. */
 const ABILITIES = [
   ['shield', 'Shield', 'Auto', 'M24 12l9 3.500v7c0 6-4 10-9 12.500-5-2.500-9-6.500-9-12.500v-7z'],
   ['rocket', 'Rocket', 'Space', 'M24 11c4 3 5.500 7 5.500 11.500L27.500 27h-7l-2-4.500C18.500 18 20 14 24 11zM18 24l-4 6 4.500-1.500M30 24l4 6-4.500-1.500M22 29l2 6 2-6z'],
-  ['hover', 'Hover', 'Shift', 'M10 25c5-7 10-8 14-4 4-4 9-3 14 4-5-2-9-2-11 1l-3 4-3-4c-2-3-6-3-11-1z'],
-  ['focus', 'Focus', 'F', 'M11 24c4-6 8-9 13-9s9 3 13 9c-4 6-8 9-13 9s-9-3-13-9zM24 19.500a4.500 4.500 0 1 0 0 9 4.500 4.500 0 0 0 0-9z'],
+  ['hover', 'Hover', 'ShiftLeft', 'M10 25c5-7 10-8 14-4 4-4 9-3 14 4-5-2-9-2-11 1l-3 4-3-4c-2-3-6-3-11-1z'],
+  ['focus', 'Focus', 'KeyF', 'M11 24c4-6 8-9 13-9s9 3 13 9c-4 6-8 9-13 9s-9-3-13-9zM24 19.500a4.500 4.500 0 1 0 0 9 4.500 4.500 0 0 0 0-9z'],
 ] as const;
 
 const CALLOUTS = Object.keys(CALLOUT_ICONS) as Callout['type'][];
@@ -81,6 +100,7 @@ function App() {
   const [friends, setFriends] = useState<FriendList>({ code: '', friends: [], asks: [], note: '' });
   const [ping, setPing] = useState<(Ping & { id: number }) | null>(null);
   const [graphics, setGraphics] = useState(0);
+  const [controls, setControls] = useState<Controls>(DEFAULT_CONTROLS);
   const [wardrobe, setWardrobe] = useState<Wardrobe>({ jacket: 0, hat: 0 });
   const worn = useRef({ outfit: 0, jacket: 0, hat: 0 });
   const [jobs, setJobs] = useState<DailyJobs | null>(null);
@@ -112,6 +132,11 @@ function App() {
       game.setSound(saved.music, saved.effects);
     });
     void savedClean().then(setClean);
+    void savedControls().then((c) => {
+      setControls(c);
+      game.setKeys(c.keys);
+      game.leftHanded = c.left;
+    });
     void savedGraphics().then((level) => {
       setGraphics(level);
       if (level) void game.loaded.then(() => game.setGraphics(level));
@@ -276,6 +301,15 @@ function App() {
     gameRef.current?.setGraphics(level);
   }, []);
 
+  const changeControls = useCallback((c: Controls) => {
+    setControls(c);
+    saveControls(c);
+    const game = gameRef.current;
+    if (!game) return;
+    game.setKeys(c.keys);
+    game.leftHanded = c.left;
+  }, []);
+
   const changeClean = useCallback((on: boolean) => {
     setClean(on);
     saveClean(on);
@@ -298,10 +332,10 @@ function App() {
     setOnline(true);
     if (room) gameRef.current?.joinOnline(room);
   };
-  const settings = { mode, sound, onMode: changeMode, onSound: changeSound, clean, onClean: changeClean, graphics, onGraphics: changeGraphics };
+  const settings = { mode, sound, onMode: changeMode, onSound: changeSound, clean, onClean: changeClean, graphics, onGraphics: changeGraphics, controls, onControls: changeControls };
 
   return (
-    <div className="app-container" data-mode={mode}>
+    <div className="app-container" data-mode={mode} data-hand={controls.left ? 'left' : 'right'} style={{ '--pad-size': controls.size } as CSSProperties}>
       <div ref={mountScene} className="scene-container" onPointerDown={skipCrash} />
 
       {cut > 0 && <div key={cut} className="cut" />}
@@ -361,9 +395,9 @@ function App() {
           ))}
 
           <div className="hint">
-            {(Object.keys(HINTS) as (keyof typeof HINTS)[]).map((h) => (
+            {HINTS.map((h) => (
               <p key={h} data-for={h}>
-                {HINTS[h][mode === 'phone' ? 1 : 0]}
+                {mode === 'phone' ? TOUCH_HINTS[h] : keyHint(h, controls.keys)}
               </p>
             ))}
           </div>
@@ -391,7 +425,7 @@ function App() {
           </div>
 
           <HoldButton className="rage" label="Adrenaline" onHold={(down) => press('rage', down)}>
-            {mode === 'phone' ? 'Boost' : <kbd>R</kbd>}
+            {mode === 'phone' ? 'Boost' : <kbd>{keyName(keyFor(controls.keys, 'KeyR'))}</kbd>}
           </HoldButton>
 
           <div className="multi" aria-hidden="true">
@@ -411,7 +445,7 @@ function App() {
                   <circle className="ring" cx="24" cy="24" r="20" pathLength={100} data-hud={`${id}Ring`} transform="rotate(-90 24 24)" />
                   <path d={icon} />
                 </svg>
-                {mode === 'laptop' && <span>{key}</span>}
+                {mode === 'laptop' && <span>{key === 'Auto' ? key : keyName(keyFor(controls.keys, key))}</span>}
               </div>
             ))}
           </div>

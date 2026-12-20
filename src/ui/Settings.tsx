@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import type { Mode } from '../GameEvents';
+import { DEFAULT_CONTROLS, SIZES, bind, canBind, keyFor, keyName, type Controls, type Keys, type Move } from '../keys';
 
 export interface Sound {
   music: number;
@@ -17,6 +18,8 @@ export interface SettingsProps {
   /** Nothing on screen while you ski. */
   clean: boolean;
   onClean: (on: boolean) => void;
+  controls: Controls;
+  onControls: (controls: Controls) => void;
 }
 
 const LOOKS = ['Auto', 'Fast', 'Good', 'Sharp', 'Max'];
@@ -26,22 +29,9 @@ type Device = 'laptop' | 'phone' | 'controller';
 const Key = ({ children }: { children: ReactNode }) => <kbd>{children}</kbd>;
 
 /** These moves are the whole game. The rest is one small line underneath. */
-const CONTROLS: Record<Device, [string, ReactNode][]> = {
-  laptop: [
-    ['Steer', <><Key>A</Key><Key>D</Key></>],
-    ['Push', <><Key>W</Key>tap fast, hold to tuck</>],
-    ['Jump', <Key>Space</Key>],
-    ['Drift', <><Key>Shift</Key>hold in a turn</>],
-    ['Gliding', <><Key>W</Key>dive<Key>S</Key>climb</>],
-    ['Kick', <><Key>Q</Key><Key>E</Key>tap</>],
-    ['Pull off', <><Key>Q</Key><Key>E</Key>hold</>],
-    ['Flips', <><Key>W</Key><Key>S</Key>hold, let go to land</>],
-    ['Spins', <><Key>Q</Key><Key>E</Key>in the air</>],
-    ['Style', <><Key>G</Key><Key>X</Key>in the air</>],
-    ['Adrenaline', <><Key>R</Key>when the bar is full</>],
-  ],
+const CONTROLS: Record<Exclude<Device, 'laptop'>, [string, ReactNode][]> = {
   phone: [
-    ['Steer', 'Slide your left thumb'],
+    ['Steer', 'Slide your other thumb'],
     ['Jump', 'Jump button'],
     ['Drift', 'Hold Drift in a turn'],
     ['Gliding', 'Thumb up dives, down climbs'],
@@ -61,11 +51,98 @@ const CONTROLS: Record<Device, [string, ReactNode][]> = {
   ],
 };
 
-const MORE: Record<Device, string> = {
-  laptop: 'Hold W on the snow to tuck. Press Space again in the air for a rocket. B looks back, F focuses, C changes camera, H hides everything on screen, Esc pauses.',
+const MORE: Record<Exclude<Device, 'laptop'>, string> = {
   phone: 'Steer while you hold Jump to choose the trick. Press Jump again in the air for a rocket.',
   controller: 'Steer while you hold A to choose the trick. Press A again in the air for a rocket. Right stick looks back, X slows time, Y changes camera, Start pauses.',
 };
+
+/** What each key does, with a name for the screen reader when two share a row. */
+const KEYBOARD: [string, [Move, string][], string][] = [
+  ['Steer', [['KeyA', 'Steer left'], ['KeyD', 'Steer right']], ''],
+  ['Push', [['KeyW', 'Push']], 'hold to tuck, flip or dive'],
+  ['Pull', [['KeyS', 'Pull back']], 'hold to backflip or climb'],
+  ['Jump', [['Space', 'Jump']], 'again for a rocket'],
+  ['Drift', [['ShiftLeft', 'Drift']], 'hold in a turn'],
+  ['Kick', [['KeyQ', 'Kick left'], ['KeyE', 'Kick right']], 'hold to pull, spin in the air'],
+  ['Style', [['KeyG', 'Grab'], ['KeyX', 'Special trick']], 'in the air'],
+  ['Adrenaline', [['KeyR', 'Adrenaline']], 'when the bar is full'],
+  ['Focus', [['KeyF', 'Focus']], 'slows time'],
+  ['Look back', [['KeyB', 'Look back']], ''],
+  ['Camera', [['KeyC', 'Switch camera']], ''],
+];
+
+/** Press a key on screen, then the one you want instead. */
+function Keyboard({ keys, onKeys }: { keys: Keys; onKeys: (keys: Keys) => void }) {
+  const [asking, setAsking] = useState<Move | null>(null);
+  const stop = useRef<(() => void) | null>(null);
+  // Stop listening if the panel closes halfway.
+  const panel = useCallback((el: HTMLDivElement | null) => {
+    if (!el) stop.current?.();
+  }, []);
+  const ask = (move: Move) => {
+    stop.current?.();
+    const hear = (e: KeyboardEvent) => {
+      // Before the game gets to see it.
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.code !== 'Escape' && !canBind(e.code)) return;
+      stop.current?.();
+      if (e.code !== 'Escape') onKeys(bind(keys, move, e.code));
+    };
+    window.addEventListener('keydown', hear, true);
+    stop.current = () => {
+      window.removeEventListener('keydown', hear, true);
+      stop.current = null;
+      setAsking(null);
+    };
+    setAsking(move);
+  };
+  return (
+    <div ref={panel}>
+      <p className="how" role="status">{asking ? 'Press the new key, or Esc to keep it' : 'Choose a key to change it'}</p>
+      <dl className="keyboard">
+        {KEYBOARD.map(([what, moves, note]) => (
+          <div key={what}>
+            <dt>{what}</dt>
+            <dd>
+              {moves.map(([move, name]) => (
+                <button
+                  key={move}
+                  type="button"
+                  className="key"
+                  aria-label={`${name}: ${keyName(keyFor(keys, move))}`}
+                  aria-pressed={asking === move}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    if (asking === move) stop.current?.();
+                    else ask(move);
+                  }}
+                >
+                  {asking === move ? '?' : keyName(keyFor(keys, move))}
+                </button>
+              ))}
+              {note}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {Object.keys(keys).length > 0 && (
+        <button
+          type="button"
+          className="text-btn"
+          onClick={(e) => {
+            e.currentTarget.blur();
+            stop.current?.();
+            onKeys(DEFAULT_CONTROLS.keys);
+          }}
+        >
+          Reset keys
+        </button>
+      )}
+      <p>M mutes, H hides everything on screen, Esc pauses.</p>
+    </div>
+  );
+}
 
 /** On a phone there is nothing to choose: it is touch. */
 const TOUCH_ONLY = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
@@ -96,7 +173,7 @@ function Volume({ name, value, onChange }: { name: string; value: number; onChan
 }
 
 /** Shared by the home page and the pause menu. */
-export function Settings({ mode, sound, onMode, onSound, clean, onClean, graphics, onGraphics }: SettingsProps) {
+export function Settings({ mode, sound, onMode, onSound, clean, onClean, graphics, onGraphics, controls, onControls }: SettingsProps) {
   const [shown, setShown] = useState<Device>(TOUCH_ONLY ? 'phone' : mode);
   const show = (d: Device) => {
     setShown(d);
@@ -145,7 +222,34 @@ export function Settings({ mode, sound, onMode, onSound, clean, onClean, graphic
           </button>
         ))}
       </div>}
-      <dl>
+      {shown === 'phone' && (
+        <>
+          <label className="volume">
+            <span>Buttons</span>
+            <input type="range" min={SIZES[0] * 100} max={SIZES[1] * 100} step="5" value={Math.round(controls.size * 100)} aria-label="Button size" onChange={(e) => onControls({ ...controls, size: Number(e.currentTarget.value) / 100 })} onPointerUp={(e) => e.currentTarget.blur()} />
+            <b>{Math.round(controls.size * 100)}</b>
+          </label>
+          <div className="volume switch">
+            <span>Side</span>
+            <div className="modes" role="group" aria-label="Side the buttons are on">
+              {([['Right', false], ['Left', true]] as const).map(([name, left]) => (
+                <button
+                  key={name}
+                  type="button"
+                  aria-pressed={controls.left === left}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onControls({ ...controls, left });
+                  }}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+      {shown === 'laptop' ? <Keyboard keys={controls.keys} onKeys={(keys) => onControls({ ...controls, keys })} /> : <><dl>
         {CONTROLS[shown].map(([what, how]) => (
           <div key={what}>
             <dt>{what}</dt>
@@ -153,7 +257,7 @@ export function Settings({ mode, sound, onMode, onSound, clean, onClean, graphic
           </div>
         ))}
       </dl>
-      <p>{MORE[shown]}</p>
+      <p>{MORE[shown]}</p></>}
     </div>
   );
 }
