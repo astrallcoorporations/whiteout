@@ -1,4 +1,5 @@
 import { fetchBig } from './asset';
+import { loadStowKitPack } from './loadStowKitPack';
 
 /**
  * Effects are synthesised, so they can follow speed, danger and slow motion every frame. The music is
@@ -186,6 +187,8 @@ export class SkiAudio {
   }
 
   private async loadSongs(rig: Rig) {
+    // The synthesised score plays until the art is in.
+    await loadStowKitPack('default').catch(() => undefined);
     for (const song of [this.want, ...SONGS.filter((s) => s !== this.want)]) {
       try {
         const file = await fetchBig(`score_${song}.mp3`);

@@ -2,7 +2,7 @@
   "version": 1,
   "stringId": "ski_file",
   "tags": [],
-  "pack": "default",
+  "pack": "skier",
   "type": "glbContainer",
   "children": [
     {
@@ -12,7 +12,8 @@
       "quality": "fastest",
       "resize": "quarter",
       "filtering": "linear",
-      "generateMipmaps": true
+      "generateMipmaps": true,
+      "pack": "skier"
     },
     {
       "name": "mesh_0",
@@ -21,7 +22,8 @@
       "dracoQuality": "balanced",
       "materialOverrides": {
         "0": "ski.glb/material_0.stowmat"
-      }
+      },
+      "pack": "skier"
     },
     {
       "name": "material_0.stowmat",
@@ -79,7 +81,8 @@
             "textureAsset": null
           }
         ]
-      }
+      },
+      "pack": "skier"
     }
   ]
 }

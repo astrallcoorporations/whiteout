@@ -2,7 +2,7 @@
   "version": 1,
   "stringId": "skier",
   "tags": [],
-  "pack": "default",
+  "pack": "skier",
   "type": "glbContainer",
   "children": [
     {
@@ -12,7 +12,8 @@
       "quality": "fastest",
       "resize": "quarter",
       "filtering": "linear",
-      "generateMipmaps": false
+      "generateMipmaps": false,
+      "pack": "skier"
     },
     {
       "name": "char1",
@@ -20,7 +21,8 @@
       "stringId": "char1",
       "materialOverrides": {
         "0": "skier.glb/Material_0.stowmat"
-      }
+      },
+      "pack": "skier"
     },
     {
       "name": "Material_0.stowmat",
@@ -78,13 +80,15 @@
             "textureAsset": null
           }
         ]
-      }
+      },
+      "pack": "skier"
     },
     {
       "name": "Armature|clip0|baselayer",
       "childType": "animationClip",
       "stringId": "armature|clip0|baselayer",
-      "targetMeshId": null
+      "targetMeshId": null,
+      "pack": "skier"
     }
   ]
 }

@@ -15,7 +15,7 @@ let template: Promise<THREE.Group> | null = null;
 
 /** Decode the ski once, lay it along the snow and size it to the rider. */
 function loadTemplate(): Promise<THREE.Group> {
-  template ??= loadStowKitPack('default')
+  template ??= loadStowKitPack('skier')
     .then((pack) => pack.loadMesh('ski'))
     .then((source) => {
       const holder = new THREE.Group();

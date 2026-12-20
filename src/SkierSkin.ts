@@ -13,7 +13,7 @@ let template: Promise<THREE.Group> | null = null;
 
 /** Decode the skier once. Everyone on the hill wears a clone of it. */
 export function loadSkin(): Promise<THREE.Group> {
-  template ??= loadStowKitPack('default')
+  template ??= loadStowKitPack('skier')
     .then((pack) => pack.loadSkinnedMesh('char1'))
     .then(restoreScale);
   return template;

@@ -19,7 +19,7 @@ function packInBuild() {
         if (/\.(stow|mp3)$/.test(f)) this.emitFile({ type: 'asset', fileName: `pack/${f.replace('.stow', '.bin')}`, source: fs.readFileSync(path.join('public/cdn-assets', f)) });
       }
     },
-    transformIndexHtml: () => [{ tag: 'link', attrs: { rel: 'preload', href: './pack/default.bin', as: 'fetch', crossorigin: 'anonymous' }, injectTo: 'head' as const }],
+    transformIndexHtml: () => [{ tag: 'link', attrs: { rel: 'preload', href: './pack/skier.bin', as: 'fetch', crossorigin: 'anonymous', fetchpriority: 'high' }, injectTo: 'head' as const }],
   };
 }
 

@@ -369,7 +369,7 @@ export class GameScene {
 
   /** Resolves when there is something worth showing. */
   get loaded(): Promise<unknown> {
-    return Promise.all(this.models.map((m) => m.dressed));
+    return Promise.all(this.models.map((m) => m.seen));
   }
 
   private onVisibility = () => (document.hidden ? this.sleep() : this.wake());

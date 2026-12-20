@@ -279,6 +279,8 @@ export class Skier {
   ragdoll = false;
   /** Settles once the real model is on, or has failed and the built-in body stays. */
   readonly dressed: Promise<void>;
+  /** The body and skis are on, which is all the menu shows. */
+  readonly seen: Promise<void>;
 
   private j = Object.fromEntries(JOINTS.map((n) => [n, new THREE.Vector3()])) as Record<Joint, THREE.Vector3>;
   private prev = Object.fromEntries(JOINTS.map((n) => [n, new THREE.Vector3()])) as Record<Joint, THREE.Vector3>;
@@ -377,6 +379,7 @@ export class Skier {
         this.group.add(g);
       })
       .catch((err: unknown) => console.warn('Wings unavailable', err));
+    this.seen = Promise.all([body, boards]).then(() => this.wear(this.outfit));
     this.dressed = Promise.all([body, sledge, boards, wings]).then(() => this.wear(this.outfit));
   }
 

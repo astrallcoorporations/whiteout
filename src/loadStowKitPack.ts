@@ -46,6 +46,8 @@ async function keepTrying(packName: string): Promise<StowKitPack> {
 }
 
 async function load(packName: string): Promise<StowKitPack> {
+  // The skier is who you see first. Nothing else should slow that download down.
+  if (packName !== 'skier') await loadStowKitPack('skier').catch(() => undefined);
   if (import.meta.env.DEV) {
     await AssetMemoryCache.clear();
   }
