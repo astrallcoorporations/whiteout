@@ -7,7 +7,7 @@ import { HoldButton } from './ui/HoldButton';
 import { Medal } from './ui/Medal';
 import { HudView } from './ui/HudView';
 import { EndlessMap, MiniMap } from './ui/MiniMap';
-import { GLIDE, TODAY, TRACKS, nextTrack, trackById, unlocked, type Career } from './tracks';
+import { GLIDE, HUNT, TODAY, TRACKS, nextTrack, trackById, unlocked, type Career } from './tracks';
 import { HomeScreen } from './ui/Home';
 import { GameOverScreen, PauseScreen, RaceOverScreen } from './ui/Screens';
 import type { Sound } from './ui/Settings';
@@ -273,7 +273,7 @@ function App() {
   }, []);
 
   const step = (by: 1 | -1) => {
-    const open = [...TRACKS.filter((_, i) => unlocked(career, i)).map((t) => t.id), TODAY.id, GLIDE.id, 'outrun'];
+    const open = [...TRACKS.filter((_, i) => unlocked(career, i)).map((t) => t.id), TODAY.id, GLIDE.id, HUNT.id, 'outrun'];
     choose(open[(open.indexOf(selected) + by + open.length) % open.length]!);
   };
   const playNext = (id: string) => {

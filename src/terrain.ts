@@ -104,6 +104,8 @@ export interface Course {
   hazard: number; // how many trees and rocks stand on the run
   /** Flown from start to finish on the glider, for rings. */
   flying?: boolean;
+  /** The eagle hunts you from the top to the bottom. */
+  hunt?: boolean;
   length: number; // metres to the finish, Infinity for the endless run
   slideAt: number | null; // where the avalanche breaks loose in a race
   slidePace: number; // its opening speed in a race

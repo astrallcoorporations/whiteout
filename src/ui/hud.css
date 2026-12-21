@@ -351,6 +351,11 @@
   visibility: hidden !important;
 }
 
+/* Except in the eagle chase, where the bar is the eagle. */
+.hud[data-state='playing'][data-hunt='yes'][data-phase='run'] .danger {
+  visibility: visible !important;
+}
+
 /* --- Lessons, first race only ------------------------------------------------------- */
 
 .hint {

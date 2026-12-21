@@ -7,7 +7,8 @@ const SHOULDER = 0.09; // share of the span that is body and does not flap
 const GRIP = 1.25; // talons sit this far below its back, above whoever it carries
 const PASS = 3.6; // seconds from picking someone up to flying past the player
 
-type Phase = 'away' | 'circle' | 'swoop' | 'carry' | 'leave' | 'greet';
+/** Eagle chase adds four of its own: shadow the player, climb to strike, dive, and pull up after a miss. */
+type Phase = 'away' | 'circle' | 'swoop' | 'carry' | 'leave' | 'greet' | 'stalk' | 'mark' | 'dive' | 'miss';
 type Job = 'rival' | 'player' | 'taken';
 
 const tmp = new THREE.Vector3();
@@ -19,6 +20,10 @@ export class Eagle {
   readonly position = new THREE.Vector3();
   /** Called the moment the talons close. */
   onGrab: (at: THREE.Vector3) => void = () => undefined;
+  /** Eagle chase: where the talons will close. Whoever runs the chase keeps it aimed until the dive locks. */
+  readonly target = new THREE.Vector3();
+  /** Eagle chase: asked as the talons close. Hand back whoever is under them, or null for a miss. */
+  onStrike: (at: THREE.Vector3) => Skier | null = () => null;
 
   private phase: Phase = 'away';
   private job: Job = 'rival';
@@ -36,6 +41,10 @@ export class Eagle {
   private effort = 0;
   private flap = { value: 0 };
   private ready = false;
+  private warn = 1;
+  private lockAt = 0;
+  /** Eagle chase: where it sits relative to the player while stalking, eased so it never lags behind at speed. */
+  private offset = new THREE.Vector3();
 
   constructor() {
     this.group.visible = false;
@@ -56,6 +65,65 @@ export class Eagle {
 
   get carrying(): boolean {
     return this.phase === 'carry';
+  }
+
+  /** Eagle chase: climbing to strike or on the way down. */
+  get striking(): boolean {
+    return this.phase === 'mark' || this.phase === 'dive';
+  }
+
+  /** Eagle chase: 0..1 of the dive, -1 when it is not diving. */
+  get diveShare(): number {
+    return this.phase === 'dive' ? Math.min(1, this.t / this.swoopTime) : -1;
+  }
+
+  /** Eagle chase: past this point of the dive it has picked its spot and will not turn. */
+  get locked(): boolean {
+    return this.phase === 'dive' && this.t / this.swoopTime >= this.lockAt;
+  }
+
+  /** Eagle chase: seconds until the talons reach the snow. */
+  get toStrike(): number {
+    if (this.phase === 'mark') return Math.max(0, this.warn - this.t) + this.swoopTime;
+    if (this.phase === 'dive') return Math.max(0, this.swoopTime - this.t);
+    return Infinity;
+  }
+
+  /** Nowhere to be seen. */
+  get idle(): boolean {
+    return this.phase === 'away';
+  }
+
+  /** Eagle chase: free to be sent down again. */
+  get stalking(): boolean {
+    return this.phase === 'stalk';
+  }
+
+  /** Eagle chase: ride the sky out in front of the player, where they can always see it. */
+  stalk(me: { x: number; y: number; z: number }) {
+    if (!this.ready) return;
+    this.drop();
+    if (this.phase === 'away') {
+      // In from behind, over their head.
+      this.side = Math.random() < 0.5 ? -1 : 1;
+      this.position.set(me.x + this.side * 8, me.y + 14, me.z + 30);
+      this.last.copy(this.position);
+    }
+    this.offset.set(this.position.x - me.x, this.position.y - me.y, this.position.z - me.z);
+    this.wait = 0;
+    this.phase = 'stalk';
+    this.t = 0;
+  }
+
+  /** Eagle chase: climb for `warn` seconds, then dive for `dive`. It keeps steering until `lockAt` of the dive. */
+  strike(warn: number, dive: number, lockAt: number) {
+    if (!this.ready || this.phase !== 'stalk') return;
+    this.phase = 'mark';
+    this.t = 0;
+    this.warn = warn;
+    this.swoopTime = dive;
+    this.lockAt = lockAt;
+    this.side = Math.random() < 0.5 ? -1 : 1;
   }
 
   clear() {
@@ -184,6 +252,65 @@ export class Eagle {
         }
         break;
       }
+      case 'stalk': {
+        // Out ahead and up, drifting side to side, keeping pace.
+        work = 0.5;
+        goal.set(this.side * 9 + Math.sin(time * 0.6) * 5, 15 + Math.sin(time * 1.3) * 1.5, -32);
+        this.offset.lerp(goal, 1 - Math.exp(-1.2 * dt));
+        p.set(me.x + this.offset.x, me.y + this.offset.y, me.z + this.offset.z);
+        break;
+      }
+      case 'mark': {
+        // Further out and higher, wings hammering: the warning.
+        work = 1.4;
+        goal.set(this.side * 5, 24, -46);
+        this.offset.lerp(goal, 1 - Math.exp(-2.5 * dt));
+        p.set(me.x + this.offset.x, me.y + this.offset.y, me.z + this.offset.z);
+        if (this.t >= this.warn) {
+          this.phase = 'dive';
+          this.t = 0;
+          this.from.copy(p);
+        }
+        break;
+      }
+      case 'dive': {
+        // Wings folded, straight down the line at wherever it means to be.
+        const k = Math.min(1, this.t / this.swoopTime);
+        goal.copy(this.target);
+        goal.y += GRIP + 0.3;
+        const u = 1 - k;
+        const low = tmp.copy(goal).add({ x: this.side * 2, y: 5, z: 6 } as THREE.Vector3);
+        p.copy(this.from).multiplyScalar(u * u).addScaledVector(low, 2 * u * k).addScaledVector(goal, k * k);
+        work = k > 0.75 ? 1.6 : 0.05;
+        if (k >= 1) {
+          const caught = this.onStrike(this.target);
+          if (caught) {
+            this.prey = caught;
+            this.job = 'taken';
+            this.phase = 'carry';
+            this.t = 0;
+            this.from.copy(p);
+            caught.hold = new THREE.Vector3(p.x, p.y - GRIP, p.z);
+            this.onGrab(p);
+          } else {
+            this.phase = 'miss';
+            this.t = 0;
+            this.vel.set(this.side * 6, 10, -me.speed - 8);
+          }
+        }
+        break;
+      }
+      case 'miss':
+        // Talons full of snow: beat back up into the sky ahead, then settle into the stalk again.
+        work = 1.3;
+        this.vel.y += 3 * dt;
+        p.addScaledVector(this.vel, dt);
+        if (this.t > 1.2) {
+          this.offset.set(p.x - me.x, p.y - me.y, p.z - me.z);
+          this.phase = 'stalk';
+          this.t = 0;
+        }
+        break;
       case 'leave':
         work = 1;
         this.vel.y += 5 * dt;

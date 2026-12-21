@@ -44,6 +44,8 @@ export interface Tick {
   hint: 'steer' | 'jump' | 'rocket' | 'drift' | 'trick' | 'look' | 'hit' | 'ghost' | 'rival' | 'fly' | null;
   /** The eagle has someone behind you. Worth a look back. */
   eagle: boolean;
+  /** Eagle chase: how close the next strike is (0..1) and how many you have dodged. Null on every other course. */
+  hunt: { threat: number; dodged: number } | null;
   /** Film bars are up for a big trick. */
   cine: boolean;
   course: string;
@@ -123,6 +125,8 @@ export interface RaceResult {
   shareable?: boolean;
   /** The friend whose ghost you raced from their link, and their time. */
   vs?: { name: string; time: number };
+  /** Eagle chase: got away or got taken, dives dodged (and how many by a feather), how far you got. */
+  hunt?: { escaped: boolean; dodged: number; close: number; distance: number; length: number };
 }
 
 export type MenuMove = 'up' | 'down' | 'back' | 'ride';

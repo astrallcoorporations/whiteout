@@ -15,6 +15,7 @@ import { buzz } from './haptics';
 import { GoldView } from './GoldView';
 import { Beacon } from './Beacon';
 import { Eagle } from './Eagle';
+import { EagleChase } from './EagleChase';
 import { PeakView } from './PeakView';
 import { LineView } from './LineView';
 import { OUTFITS, packLook, unpackLook, type Outfit, type Ride } from './models';
@@ -58,7 +59,7 @@ import {
   type Obstacle,
 } from './terrain';
 import type { TrickWay } from './tricks';
-import { TODAY, TRACKS, courseById, nextTrack, paceDistance, trackById, mercy, unlocked, visit, type Career } from './tracks';
+import { TODAY, TRACKS, courseById, nextTrack, paceDistance, trackById, mercy, unlocked, visit, type Career, type Track } from './tracks';
 import { ZONES, zoneOf } from './zones';
 
 const STEP = 1 / 120;
@@ -104,6 +105,7 @@ const REASONS: Record<CrashReason, string> = {
   crevasse: 'Fell in a crevasse',
   avalanche: 'Buried by the avalanche',
   fall: 'Fell off the mountain',
+  eagle: 'Taken by the eagle',
 };
 
 /** Shadow maps can kill the WebGL context in Android WebViews, so those devices get painted shadows. */
@@ -191,6 +193,8 @@ export class GameScene {
   private focus = 1;
   private focusing = false;
   private eagle = new Eagle();
+  /** Eagle chase: when it strikes and whether it got you. */
+  private hunt = new EagleChase();
   private podium = buildPodium();
   private line = new LineView();
   /** Furthest point reached, and how long since it moved on. Nobody stays stuck. */
@@ -330,7 +334,7 @@ export class GameScene {
     cam.far = 260;
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.08;
-    this.scene.add(this.camera, this.hemi, this.sun, this.sun.target, this.snowfall.mesh, this.debris.mesh, this.gold.group, this.peakView.group, this.shock.group, this.burner.group, this.eagle.group, this.podium, this.line.mesh, this.beacon.group);
+    this.scene.add(this.camera, this.hemi, this.sun, this.sun.target, this.snowfall.mesh, this.debris.mesh, this.gold.group, this.peakView.group, this.shock.group, this.burner.group, this.eagle.group, this.hunt.marker, this.podium, this.line.mesh, this.beacon.group);
     this.podium.visible = false;
     this.models.forEach((m, i) => this.scene.add(m.group, this.trails[i]!.mesh));
     this.ghostModel.group.visible = false;
@@ -346,6 +350,7 @@ export class GameScene {
       this.debris.burst(at, new THREE.Vector3(0, 3, 0), [0x5a3b22, 0x8a5a2b, 0xf4f0e6], 12);
       this.powder.burst(at, 26, 9, 0.8);
     };
+    this.eagle.onStrike = (at) => this.strikeAt(at);
     this.buildQuality();
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -541,7 +546,7 @@ export class GameScene {
     }
     if (this.challenge) this.ghost = this.challenge.run;
     this.gearUp();
-    if (!this.online) this.castRivals(course.flying ? [] : null);
+    if (!this.online) this.castRivals(course.flying || course.hunt ? [] : null);
     this.toGate();
     this.setState('ready');
     this.placeSkiers(1);
@@ -598,6 +603,7 @@ export class GameScene {
     this.asked = null;
     this.cine.left = this.cine.wait = this.locked = 0;
     this.eagle.clear();
+    this.hunt.reset();
     this.ceremony = null;
     this.podium.visible = this.buzzed = false;
     this.ease = mercy(this.career, course.id);
@@ -879,7 +885,7 @@ export class GameScene {
   skipCrash(): void {
     if (this.state === 'playing' && this.intro > 0) return this.endIntro();
     if (this.state !== 'playing' || !this.skier.dead || this.crashTimer < 0.7) return;
-    if (isRace()) this.getUp();
+    if (isRace() && !this.hunt.caught) this.getUp();
     else this.finish();
   }
 
@@ -900,8 +906,9 @@ export class GameScene {
   private finish() {
     const { score, distance, bestTrick } = this.skier;
     const race = isRace() ? this.settleRace() : null;
-    if (race) this.stage(race.order.map((o) => (o.you ? 0 : 1 + this.rivals.findIndex((r) => r.spec.name === o.name))));
-    if (race && !race.rings && race.order.findIndex((o) => o.you) < 3) this.jobs.add('podium');
+    // Taken in the eagle chase: no podium, it still has you.
+    if (race && (!race.hunt || race.hunt.escaped)) this.stage(race.order.map((o) => (o.you ? 0 : 1 + this.rivals.findIndex((r) => r.spec.name === o.name))));
+    if (race && !race.rings && !race.hunt && race.order.findIndex((o) => o.you) < 3) this.jobs.add('podium');
     if (race?.online) this.jobs.add('online');
     this.jobs.save();
     const isBest = !race && score > this.best;
@@ -994,6 +1001,7 @@ export class GameScene {
       void this.saveCareer();
       return { daily: false, online: false, track: track.name, time, bestTime: Math.min(time, best?.time ?? Infinity), newBest, order, opened: null, rings: [this.skier.ringsTaken, all], place };
     }
+    if (course.hunt) return this.settleHunt(track, time, order);
     // Only a run that reached the line can be sent as a challenge.
     if (this.finishTimes[this.rivals.length] != null) this.lastRun = this.recorder.finish(track.id, time, this.skier.sled ? 'sledge' : 'skis');
     const shareable = this.lastRun !== null;
@@ -1021,6 +1029,32 @@ export class GameScene {
     return { daily: track.id === TODAY.id, online: false, track: track.name, time, bestTime, newBest: !was || time < was.time, order, opened, shareable, vs };
   }
 
+  /** Eagle chase: a medal for how far you got before it caught you, gold for getting away. */
+  private settleHunt(track: Track, time: number, order: RaceResult['order']): RaceResult {
+    const escaped = !this.hunt.caught;
+    const distance = Math.min(track.length, this.skier.distance);
+    const share = distance / track.length;
+    const place = escaped ? 1 : share >= 0.66 ? 2 : share >= 0.33 ? 3 : 4;
+    const best = this.career.results[track.id];
+    // Getting away faster is better; once caught, lasting longer is better.
+    const newBest = !best || place < best.place || (place === best.place && (escaped ? time < best.time : time > best.time));
+    if (newBest) this.career = { ...this.career, results: { ...this.career.results, [track.id]: { place, time } } };
+    this.events.emit('career', this.career);
+    void this.saveCareer();
+    return {
+      daily: false,
+      online: false,
+      track: track.name,
+      time,
+      bestTime: newBest ? time : best!.time,
+      newBest,
+      order,
+      opened: null,
+      place,
+      hunt: { escaped, dodged: this.hunt.dodged, close: this.hunt.closeCalls, distance: Math.round(distance), length: track.length },
+    };
+  }
+
   private async loadCareer() {
     void this.jobs.load();
     try {
@@ -1031,7 +1065,7 @@ export class GameScene {
         // So are times nobody could ski: a bug once saved some.
         const keep = Object.entries(saved.results).filter(([id, r]) => {
           const track = trackById(id);
-          return track !== null && r.time > track.pace[0] * 0.75;
+          return track !== null && (!!track.hunt || r.time > track.pace[0] * 0.75);
         });
         this.career = { results: Object.fromEntries(keep), losses: saved.losses ?? {} };
       }
@@ -1458,7 +1492,7 @@ export class GameScene {
       }
       if (this.skier.dead) {
         this.crashTimer += dt;
-        if (isRace() && this.crashTimer >= FALL_TIME) this.getUp();
+        if (isRace() && !this.hunt.caught && this.crashTimer >= FALL_TIME) this.getUp();
         else if (this.crashTimer >= CRASH_TIME) this.finish();
       } else if (this.sinceFinish >= 0) {
         this.sinceFinish += dt;
@@ -1473,6 +1507,7 @@ export class GameScene {
     if (this.state === 'gameover' && this.models[0]!.hold) for (let t = Math.min(dt, 0.05); t > 0; t -= STEP) this.models[0]!.stepRagdoll(STEP);
     this.placeSkiers(gameDt);
     this.placeEagle(this.skier.dead ? dt : gameDt);
+    if (course.hunt) this.hunt.draw(this.eagle, this.time);
     this.spray(gameDt);
     this.placeCamera(dt);
     this.camera.updateMatrixWorld();
@@ -1580,7 +1615,7 @@ export class GameScene {
   /** The music follows the danger: menu, race, and something much worse once the mountain is coming. */
   private score() {
     const racing = this.state === 'playing' || this.state === 'paused';
-    const chased = racing && this.slide.active && !this.slide.under && this.sinceFinish < 0;
+    const chased = racing && ((this.slide.active && !this.slide.under) || !!course.hunt) && this.sinceFinish < 0;
     const song = chased ? 'chase' : racing ? 'race' : 'menu';
     if (song === this.song) return;
     this.song = song;
@@ -1645,6 +1680,7 @@ export class GameScene {
         me.points += 1000;
       }
     }
+    if (course.hunt && !done) this.stepHunt();
     // Even with nobody to race there may be somebody watching.
     if (this.online?.racing) this.online.report(STEP, me, this.steer);
     this.stepRivals();
@@ -1697,7 +1733,48 @@ export class GameScene {
     this.focus = THREE.MathUtils.clamp(this.focus + (this.focusing ? -dt / FOCUS_TIME : dt / FOCUS_REFILL), 0, 1);
   }
 
+  /** Eagle chase: keep it in the sky behind you and send it down, more and more often. */
+  private stepHunt() {
+    const me = this.skier;
+    if (this.hunt.caught) return;
+    if (this.eagle.idle) this.eagle.stalk(me);
+    if (!this.hunt.step(STEP, me, this.eagle, Math.min(1, me.distance / course.length))) return;
+    this.audio.screech();
+    this.shake = Math.max(this.shake, 0.2);
+    buzz(this.mode, 'light');
+    this.events.emit('rating', { title: 'Eagle', detail: this.hunt.dodged < 2 ? 'Carve out of the ring' : '', level: 2 });
+  }
+
+  /** Eagle chase: the talons reach the snow. Hand back who they caught, if anyone. */
+  private strikeAt(at: THREE.Vector3): Skier | null {
+    if (!course.hunt || this.state !== 'playing' || this.sinceFinish >= 0) return null;
+    const me = this.skier;
+    const strike = this.hunt.judge(me, at);
+    if (strike.caught) {
+      this.finishTimes[this.rivals.length] = this.runTime;
+      if (me.dead) {
+        this.crashReason = 'eagle';
+        this.crashTimer = 0;
+      } else this.react(me.kill('eagle'));
+      this.hitStop = 0.1;
+      this.shake = 1;
+      this.flash = 0.5;
+      this.events.emit('rating', { title: 'Taken', detail: `${this.hunt.dodged} dives dodged`, level: -1, tone: 'sloppy' });
+      return this.models[0]!;
+    }
+    const points = strike.close ? 600 : 250;
+    me.points += points;
+    this.powder.burst(at, 40, 10, 1.2, new THREE.Vector3(0, 6, -8));
+    this.shake = Math.max(this.shake, strike.close ? 0.5 : 0.3);
+    this.audio.whoosh(0, strike.close ? 1 : 0.6);
+    if (strike.close) buzz(this.mode, 'light');
+    this.events.emit('rating', { title: strike.close ? 'Feathers!' : 'Dodged', detail: `+${points}`, level: strike.close ? 3 : 1, tone: strike.close ? 'insane' : 'nice' });
+    return null;
+  }
+
   private placeEagle(dt: number) {
+    // Paused means paused, for the eagle too.
+    if (this.state === 'paused') dt = 0;
     const p = this.skier;
     const race = isRace();
     const near = race && p.distance > course.length - 420;
@@ -2178,6 +2255,10 @@ export class GameScene {
     } else if (reason === 'avalanche') {
       v.multiplyScalar(0.9).add(new THREE.Vector3(r() * 12, 13, -14));
       spin.set(-11, r() * 12, r() * 12);
+    } else if (reason === 'eagle') {
+      // Plucked, not thrown.
+      v.multiplyScalar(0.5).add(new THREE.Vector3(0, 5, 0));
+      spin.set(-3, r() * 3, r() * 3);
     } else if (reason === 'crevasse') {
       v.multiplyScalar(0.5);
       spin.set(-5, r() * 4, r() * 5);
@@ -2200,7 +2281,10 @@ export class GameScene {
     this.pose(0, me, this.steer, 0);
     this.throwSkier(this.models[0]!, me, reason);
     this.crashFrom.set(me.x, me.y, me.z);
-    if (isRace()) this.eagle.fetch(this.models[0]!, 'player', 0.15, 0.6);
+    // In the eagle chase it is not here to help: a fall just gives it an opening.
+    if (course.hunt) {
+      if (reason !== 'eagle') this.hunt.fell();
+    } else if (isRace()) this.eagle.fetch(this.models[0]!, 'player', 0.15, 0.6);
     else this.eagle.fetch(this.models[0]!, 'taken', 0.6, 1);
     this.powder.burst(this.crashFrom, 70, 13, 1.1, new THREE.Vector3(me.vx * 0.3, 2, me.vz * 0.3));
   }
@@ -3001,6 +3085,7 @@ export class GameScene {
       hint: this.hint,
       course: course.id,
       eagle: this.eagle.hunting,
+      hunt: course.hunt ? { threat: this.hunt.threat(this.eagle), dodged: this.hunt.dodged } : null,
       cine: this.cine.left > 0.15,
       phase: this.intro > 0 ? 'intro' : this.sinceFinish >= 0 ? 'finish' : this.countdown > 0 ? 'grid' : 'run',
       gap: isRace() && this.countdown <= 0 ? this.gap() : null,
