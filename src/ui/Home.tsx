@@ -14,6 +14,8 @@ import { Settings, type SettingsProps } from './Settings';
 import { ChallengeBanner } from './Challenge';
 import { HEX_BY, medalOf, medalTimes } from '../medals';
 import { HexRecPanel, MedalLadder } from './Medals';
+import { DailyCard } from './DailyCard';
+import type { DailyState } from '../daily';
 
 const RIDES: [Ride, string][] = [
   ['skis', 'Skis'],
@@ -92,10 +94,19 @@ interface HomeProps extends SettingsProps {
   /** The Hex record run's ghost can race you here, and whether it is the one you race. */
   hexGhost: { open: boolean; on: boolean };
   onHexGhost: (on: boolean) => void;
+  /** The daily challenge streak. */
+  daily: DailyState | null;
+  /** Today's track board, for the daily card. */
+  todayBoard: Ranking | null;
+  /** The name you race under, and a way to change it. */
+  /** The chosen event's board has answered, so a missing one means offline rather than still loading. */
+  boardReady: boolean;
+  name: string;
+  onName: () => void;
 }
 
 /** One race at a time over the live mountain: its name, its shape, and a big button. */
-export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrobe, career, selected, onSelect, onStep, onPlay, onOnline, jobs, ranking, rival, hexGhost, onHexGhost, ...settings }: HomeProps) {
+export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrobe, career, selected, onSelect, onStep, onPlay, onOnline, jobs, ranking, rival, daily: streak, todayBoard, boardReady, name, onName, hexGhost, onHexGhost, ...settings }: HomeProps) {
   const [open, setOpen] = useState(false);
   const [dressing, setDressing] = useState(false);
   const track = trackById(selected);
@@ -114,9 +125,15 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrob
     <div className="screen home">
       <header>
         <h1>Talonfall</h1>
-        <button type="button" className="text-btn" aria-expanded={open} onClick={pick(() => setOpen(!open))}>
-          {open ? 'Close' : 'Settings'}
-        </button>
+        <div className="head-side">
+          <button type="button" className="name-chip" aria-label={`Racing as ${name}. Change name`} onClick={pick(onName)}>
+            <small>Racing as</small>
+            <b>{name}</b>
+          </button>
+          <button type="button" className="text-btn" aria-expanded={open} onClick={pick(() => setOpen(!open))}>
+            {open ? 'Close' : 'Settings'}
+          </button>
+        </div>
       </header>
 
       {open ? (
@@ -158,6 +175,14 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrob
         </main>
       ) : (
         <main>
+          <DailyCard
+            on={daily}
+            best={career.results[TODAY.id]?.time ?? null}
+            daily={streak}
+            board={todayBoard}
+            onOpen={() => onSelect(TODAY.id)}
+            onPlay={onPlay}
+          />
           <div className="select">
             <button type="button" className="turn" aria-label="Previous race" onClick={pick(() => onStep(-1))}>
               <svg viewBox="0 0 30 60" aria-hidden="true">
@@ -199,7 +224,9 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrob
                 {track && <TrackMap track={track} />}
                 {gliding && result && <p>Best medal {['Gold', 'Silver', 'Bronze', 'None yet'][result.place - 1]}</p>}
                 {hunted && result && <p>{result.place === 1 ? 'Got away' : 'Best medal'} {['Gold', 'Silver', 'Bronze', 'None yet'][result.place - 1]}</p>}
-                {(daily || !track) && <Board ranking={ranking} />}
+                {(daily || !track) && (
+                  <Board ranking={ranking} empty={daily ? 'Nobody has finished it yet today. Be the first' : undefined} offline={daily && boardReady ? 'Leaderboard is offline here. Your best time stays on this device' : undefined} />
+                )}
                 {index >= 0 && (
                   <div className="versus">
                     <b>VS.</b>

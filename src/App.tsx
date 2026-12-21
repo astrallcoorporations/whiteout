@@ -8,6 +8,9 @@ import { HudView } from './ui/HudView';
 import { EndlessMap, MiniMap } from './ui/MiniMap';
 import { GLIDE, HUNT, TODAY, TRACKS, nextTrack, sleighOpen, trackById, unlocked, type Career } from './tracks';
 import { HomeScreen } from './ui/Home';
+import { NameScreen } from './ui/NameScreen';
+import { loadName, saveName, suggestName } from './player';
+import type { DailyState } from './daily';
 import { GameOverScreen, PauseScreen, RaceOverScreen } from './ui/Screens';
 import type { Sound } from './ui/Settings';
 import { CALLOUT_ICONS, CameraIcon, PauseIcon } from './ui/icons';
@@ -32,6 +35,7 @@ import './ui/hud.css';
 import './ui/screens.css';
 import './ui/champion.css';
 import './ui/steep.css';
+import './ui/daily.css';
 
 type Button = Parameters<GameScene['press']>[0];
 
@@ -116,6 +120,15 @@ function App() {
   const [rival, setRival] = useState<GameScene['challenger']>(null);
   /** Racing the Hex record run's ghost where you have gold. */
   const [hexOn, setHexOn] = useState(false);
+  /** Your racing name. Undefined while it loads, null until you pick one. */
+  const [name, setName] = useState<string | null | undefined>(undefined);
+  /** The name picker is open to change the name you have. */
+  const [renaming, setRenaming] = useState(false);
+  const [daily, setDaily] = useState<DailyState | null>(null);
+  /** Today's track board, for the daily card on the menu. */
+  const [todayBoard, setTodayBoard] = useState<Ranking | null>(null);
+  /** The board for the chosen event has answered, or failed to. */
+  const [boardReady, setBoardReady] = useState(false);
 
   const press = useCallback((button: Button, down: boolean) => gameRef.current?.press(button, down), []);
 
@@ -184,7 +197,16 @@ function App() {
       setRating({ ...r, id: ++id });
     });
     game.events.on('result', setResult);
-    game.events.on('ranking', setRanking);
+    game.events.on('ranking', (r) => {
+      setRanking(r);
+      if (r?.board === 'today') setTodayBoard(r);
+    });
+    game.events.on('daily', setDaily);
+    void loadName().then((found) => {
+      // No name yet: the picker comes first, and the menu waits for it.
+      game.holdMenu = !found;
+      setName(found);
+    });
     game.events.on('career', (c) => {
       careerRef.current = c;
       careerKnown.current = true;
@@ -214,6 +236,7 @@ function App() {
     void Promise.race([game.loaded, soon]).then(() => {
       bootTo(1);
       game.friends.start();
+      void readBoard('today').then((found) => found && setTodayBoard(found));
       // Opened from a friend's invite: straight to their gate. From their challenge: straight to their ghost.
       const challenge = (c: Challenge | null) => {
         if (!c || !game.takeChallenge(c)) return;
@@ -254,8 +277,15 @@ function App() {
     (id: string) => {
       select(id);
       setRanking(null);
+      setBoardReady(false);
       const board = id === TODAY.id ? 'today' : id === 'outrun' ? 'default' : null;
-      if (board) void readBoard(board).then((found) => gameRef.current?.getState() === 'ready' && setRanking(found));
+      if (board)
+        void readBoard(board).then((found) => {
+          if (found?.board === 'today') setTodayBoard(found);
+          if (gameRef.current?.getState() !== 'ready') return;
+          setRanking(found);
+          setBoardReady(true);
+        });
     },
     [select],
   );
@@ -366,6 +396,21 @@ function App() {
     if (gameState === 'gameover') toMenu();
     setOnline(true);
     if (room) gameRef.current?.joinOnline(room);
+  };
+  const pickName = (picked: string) => {
+    const saved = saveName(picked);
+    if (!saved) return;
+    setName(saved);
+    setRenaming(false);
+    if (gameRef.current) gameRef.current.holdMenu = false;
+  };
+  const rename = () => {
+    setRenaming(true);
+    if (gameRef.current) gameRef.current.holdMenu = true;
+  };
+  const stopRenaming = () => {
+    setRenaming(false);
+    if (gameRef.current) gameRef.current.holdMenu = false;
   };
   const settings = { mode, sound, onMode: changeMode, onSound: changeSound, clean, onClean: changeClean, graphics, onGraphics: changeGraphics, controls, onControls: changeControls };
 
@@ -553,8 +598,16 @@ function App() {
             onEmote={(n) => gameRef.current?.emote(n)}
           />
         )}
-        {gameState === 'ready' && !online && (
+        {gameState === 'ready' && !online && (name === null || renaming) && (
+          <NameScreen start={name ?? suggestName()} focus={mode !== 'phone'} onDone={pickName} onCancel={name ? stopRenaming : null} />
+        )}
+        {gameState === 'ready' && !online && typeof name === 'string' && !renaming && (
           <HomeScreen
+            daily={daily}
+            todayBoard={todayBoard}
+            boardReady={boardReady}
+            name={name}
+            onName={rename}
             jobs={jobs}
             onOnline={() => {
               if (sentToRun()) return;
@@ -582,7 +635,7 @@ function App() {
             }}
           />
         )}
-        {gameState === 'gameover' && result?.race && <RaceOverScreen onWatch={result.race.online && gameRef.current?.othersRacing ? () => gameRef.current?.watchRest() : null} onMeet={(id) => gameRef.current?.friends.meet(id)} ranking={ranking} result={result} race={result.race} onPlay={result.race.online ? () => gameRef.current?.onlineAgain() : play} onMenu={toMenu} onNext={result.race.online ? null : next && (() => playNext(next.id))} onShare={() => gameRef.current?.shareRun() ?? Promise.resolve('failed' as const)} />}
+        {gameState === 'gameover' && result?.race && <RaceOverScreen onWatch={result.race.online && gameRef.current?.othersRacing ? () => gameRef.current?.watchRest() : null} onMeet={(id) => gameRef.current?.friends.meet(id)} ranking={ranking} result={result} race={result.race} onPlay={result.race.online ? () => gameRef.current?.onlineAgain() : play} onMenu={toMenu} onNext={result.race.online ? null : next && (() => playNext(next.id))} onShare={() => gameRef.current?.shareRun() ?? Promise.resolve({ outcome: 'failed' as const })} />}
         {gameState === 'gameover' && result && !result.race && <GameOverScreen result={result} ranking={ranking} onPlay={play} onMenu={toMenu} />}
       </div>
     </div>

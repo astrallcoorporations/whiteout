@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { RaceResult, RunResult } from '../GameEvents';
-import type { ShareOutcome } from '../challenge';
+import type { ShareResult } from '../challenge';
 import { ChallengeVerdict, ShareRunButton } from './Challenge';
 import type { Ranking } from '../ranking';
 import { clock } from '../tracks';
@@ -55,7 +55,7 @@ interface RaceOverProps {
   /** Others are still racing: go and see. */
   onWatch: (() => void) | null;
   /** Send this run to friends as a "beat my time" link. */
-  onShare: () => Promise<ShareOutcome>;
+  onShare: () => Promise<ShareResult>;
 }
 
 export function RaceOverScreen({ ranking, result, race, onPlay, onMenu, onNext, onMeet, onWatch, onShare }: RaceOverProps) {
@@ -89,6 +89,13 @@ export function RaceOverScreen({ ranking, result, race, onPlay, onMenu, onNext, 
       {medal && <MedalLadder times={medal.times} best={Math.max(medal.tier, medal.was) as typeof medal.tier} was={race.online ? undefined : medal.was} />}
       {medal && !race.online && medal.tier === 3 && medal.was < 3 && <p className="medal-hint">Gold. A hidden medal just showed up</p>}
       {race.hexSaved && <p className="medal-hint">Kept as your Hex record here</p>}
+      {race.streak && (
+        <p className="daily-done" data-new={race.streak.extended || undefined}>
+          {race.streak.extended
+            ? `Daily challenge done. ${race.streak.days} day streak`
+            : `${race.streak.days} day streak. A new track tomorrow`}
+        </p>
+      )}
       {race.hunt ? (
         <p className="best">
           {race.hunt.dodged} dives dodged{race.hunt.close ? `, ${race.hunt.close} by a feather` : ''}
