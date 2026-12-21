@@ -1,0 +1,625 @@
+/*
+ * Steep's broadcast layout, bigger. An event banner across the top, an event card on the left with the clock and a
+ * medal timer, a big score with the multiplier and the trick that earned it, a medal that pops at the line, and the
+ * pause menu as a column of tabs beside a frosted panel. Loaded after steep.css. Remove its import in App.tsx to go back.
+ */
+
+/* --- Event banner, top centre ---------------------------------------------------- */
+
+.event-banner {
+  position: absolute;
+  top: calc(var(--edge) * 0.5 + var(--top));
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 420px;
+  padding: 9px 64px 12px;
+  transform: translateX(-50%);
+  background: linear-gradient(90deg, transparent, var(--night) 20%, var(--night) 80%, transparent);
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* Slides in once the camera hands over, not while the intro has the screen. */
+.hud[data-state='playing']:not([data-phase='intro']) .event-banner {
+  animation: banner-in 700ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.event-banner::after {
+  content: '';
+  position: absolute;
+  left: 24%;
+  right: 24%;
+  bottom: 0;
+  height: 2px;
+  background: var(--gold);
+}
+
+.event-banner small {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.34em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.event-banner b {
+  margin-top: 5px;
+  font-size: 38px;
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.event-banner span {
+  margin-top: 5px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+@keyframes banner-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -24px);
+  }
+}
+
+/* The avalanche bar moves down out of the banner's way on the endless run. */
+.hud[data-course='endless'] .danger {
+  top: calc(var(--edge) * 0.5 + 112px + var(--top));
+}
+
+/* --- Event card, left: the clock, the medal timer, the three medal times ------------ */
+
+.event-card {
+  position: absolute;
+  top: calc(var(--edge) * 0.7 + 290px + var(--top));
+  left: calc(var(--edge) + var(--left));
+  display: none;
+  width: 280px;
+  padding-bottom: 12px;
+  background: var(--frost);
+  border-left: 4px solid var(--gold);
+  box-shadow: 0 12px 40px rgba(6, 12, 30, 0.28);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--ink);
+  text-shadow: none;
+}
+
+.hud[data-card='on'] .event-card {
+  display: block;
+}
+
+.hud[data-state='playing'][data-card='on']:not([data-phase='intro']) .event-card {
+  animation: card-in 650ms 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateX(-40px);
+  }
+}
+
+.event-card header {
+  display: flex;
+  flex-direction: column;
+  padding: 9px 18px 10px;
+  background: rgba(11, 20, 40, 0.92);
+  color: #ffffff;
+}
+
+.event-card header small {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.event-card header b {
+  margin-top: 4px;
+  overflow: hidden;
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-time {
+  padding: 12px 18px 0;
+  font-size: 56px;
+  font-weight: 800;
+  line-height: 0.9;
+  letter-spacing: 0.01em;
+}
+
+/* The medal you are still in time for, and how long is left to make it. */
+.medal-timer {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 10px;
+  align-items: center;
+  margin: 10px 18px 6px;
+  padding: 8px 0 10px;
+  border-top: 1px solid rgba(11, 20, 40, 0.16);
+  border-bottom: 1px solid rgba(11, 20, 40, 0.16);
+}
+
+.chase-medal {
+  grid-row: 1 / 3;
+}
+
+.chase-medal i {
+  display: none;
+}
+
+.hud[data-chase='1'] .chase-medal [data-row='1'],
+.hud[data-chase='2'] .chase-medal [data-row='2'],
+.hud[data-chase='3'] .chase-medal [data-row='3'] {
+  display: block;
+}
+
+.medal-timer b {
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 0.9;
+}
+
+.medal-timer small {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+
+.hud[data-chase='0'] .medal-timer small {
+  grid-column: 1 / 3;
+  opacity: 1;
+  color: #c0392b;
+}
+
+.medal-times {
+  margin: 0;
+  padding: 0 10px;
+  list-style: none;
+}
+
+.medal-times li {
+  display: grid;
+  grid-template-columns: 26px 1fr auto;
+  align-items: center;
+  column-gap: 10px;
+  min-height: 34px;
+  padding: 0 8px;
+  font-size: 21px;
+  font-weight: 700;
+  transition:
+    opacity 300ms,
+    background 300ms;
+}
+
+.medal-times li span {
+  font-size: 15px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+/* The medal you are racing for is lit; the ones the clock has passed are crossed out. */
+.hud[data-chase='1'] .medal-times [data-row='1'],
+.hud[data-chase='2'] .medal-times [data-row='2'],
+.hud[data-chase='3'] .medal-times [data-row='3'] {
+  background: rgba(255, 207, 58, 0.3);
+}
+
+.hud[data-chase='2'] .medal-times [data-row='1'],
+.hud[data-chase='3'] .medal-times :is([data-row='1'], [data-row='2']),
+.hud[data-chase='0'] .medal-times li {
+  opacity: 0.35;
+  filter: grayscale(0.6);
+  text-decoration: line-through;
+}
+
+/* The card carries the race clock, so the corner is free for the multiplier. */
+.hud[data-card='on'] .points {
+  display: none;
+}
+
+/* --- Big score, top right -------------------------------------------------------- */
+
+[data-mode='laptop'] .points {
+  top: calc(var(--edge) * 0.7 + 54px + var(--top));
+}
+
+[data-mode='laptop'] .utility {
+  top: calc(var(--edge) * 0.7 + var(--top));
+  right: calc(var(--edge) - 12px + var(--right));
+}
+
+.points-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.34em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.points-label::before {
+  content: 'Score';
+}
+
+.hud[data-course='race'] .points-label::before {
+  content: 'Time';
+}
+
+.hud .points .score {
+  font-size: 80px;
+  font-weight: 800;
+  line-height: 0.85;
+  letter-spacing: 0.01em;
+}
+
+[data-mode='phone'] .hud .points .score {
+  font-size: 52px;
+}
+
+/* --- Multiplier and the trick that earned it ---------------------------------------- */
+
+.chain {
+  position: absolute;
+  top: calc(var(--edge) * 0.7 + 158px + var(--top));
+  right: calc(var(--edge) + var(--right));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  visibility: hidden;
+}
+
+[data-mode='phone'] .chain {
+  top: calc(var(--edge) * 0.7 + 84px + var(--top));
+}
+
+.hud[data-card='on'] .chain {
+  top: calc(var(--edge) * 0.7 + 64px + var(--top));
+}
+
+.hud[data-chain='on'] .chain {
+  visibility: visible;
+}
+
+.chain b {
+  font-size: 72px;
+  font-weight: 800;
+  font-style: italic;
+  line-height: 0.85;
+  color: var(--gold);
+  transform-origin: right center;
+}
+
+.chain span {
+  margin-top: 8px;
+  padding: 7px 22px 8px;
+  background: var(--night);
+  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  font-size: 26px;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transform-origin: right center;
+  transition: opacity 150ms;
+}
+
+.chain span:empty {
+  display: none;
+}
+
+/* While the trick is still in the air its plate in the middle says it; the corner says it once you land. */
+.hud[data-tricking='yes'] .chain span {
+  opacity: 0;
+}
+
+/* The ring in the bottom corner said the same thing, smaller. */
+[data-mode='laptop'] .multi {
+  display: none;
+}
+
+[data-mode='laptop'] .abilities {
+  left: calc(var(--edge) + var(--left));
+}
+
+/* --- The trick in the air, bigger ------------------------------------------------- */
+
+[data-mode='laptop'] .hud .trick {
+  padding: 12px 40px 14px;
+  font-size: 48px;
+}
+
+/* --- The medal at the line ------------------------------------------------------- */
+
+.medal-pop {
+  position: absolute;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 6vh;
+}
+
+.hud[data-medal='1'] .medal-pop,
+.hud[data-medal='2'] .medal-pop,
+.hud[data-medal='3'] .medal-pop {
+  display: flex;
+}
+
+.medal-pop .pop {
+  position: relative;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  isolation: isolate;
+}
+
+.hud[data-medal='1'] .pop[data-place='1'],
+.hud[data-medal='2'] .pop[data-place='2'],
+.hud[data-medal='3'] .pop[data-place='3'] {
+  display: flex;
+  animation: medal-pop 900ms cubic-bezier(0.2, 1.5, 0.4, 1) both;
+}
+
+.pop svg {
+  filter: drop-shadow(0 14px 30px rgba(4, 8, 20, 0.5));
+}
+
+.pop .rays {
+  position: absolute;
+  top: 150px;
+  left: 50%;
+  z-index: -1;
+  width: 560px;
+  height: 560px;
+  margin: -280px 0 0 -280px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(rgba(255, 226, 140, 0.42) 0 7deg, transparent 7deg 22deg);
+  -webkit-mask: radial-gradient(circle, #000 16%, transparent 68%);
+  mask: radial-gradient(circle, #000 16%, transparent 68%);
+  animation: rays 9s linear infinite;
+}
+
+.pop[data-place='2'] .rays {
+  background: repeating-conic-gradient(rgba(220, 232, 250, 0.4) 0 7deg, transparent 7deg 22deg);
+}
+
+.pop[data-place='3'] .rays {
+  background: repeating-conic-gradient(rgba(240, 170, 110, 0.38) 0 7deg, transparent 7deg 22deg);
+}
+
+.pop b {
+  margin-top: 6px;
+  font-size: 104px;
+  font-weight: 800;
+  font-style: italic;
+  line-height: 0.85;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.pop[data-place='2'] b {
+  color: #e4ecf8;
+}
+
+.pop[data-place='3'] b {
+  color: #f0a066;
+}
+
+.medal-pop small {
+  margin-top: 12px;
+  padding: 6px 26px 8px;
+  background: var(--night);
+  clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+  font-size: 32px;
+  line-height: 1;
+  letter-spacing: 0.12em;
+  animation: banner-up 600ms 350ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* The medal says it. The words that would say "1st, Podium" over it wait. */
+.hud[data-medal='1'] .rating[data-level='4'],
+.hud[data-medal='2'] .rating[data-level='4'],
+.hud[data-medal='3'] .rating[data-level='4'] {
+  display: none;
+}
+
+@keyframes medal-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.2) rotate(-14deg);
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(0);
+  }
+}
+
+@keyframes rays {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes banner-up {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+
+/* --- When it should not be there --------------------------------------------------- */
+
+.hud[data-cine='yes'] :is(.event-banner, .event-card, .chain),
+.hud[data-watching='yes'] .chain,
+.hud[data-state='playing'][data-clean] :is(.event-banner, .event-card, .chain, .medal-pop) {
+  visibility: hidden !important;
+}
+
+.hud[data-phase='finish'] .chain {
+  visibility: hidden;
+}
+
+/* --- Shorter screens keep the card to the clock and the medal timer ---------------------- */
+
+@media (max-height: 900px) {
+  .medal-times {
+    display: none;
+  }
+
+  .event-card {
+    top: calc(var(--edge) * 0.7 + 250px + var(--top));
+  }
+}
+
+@media (max-height: 640px) {
+  [data-mode='laptop'] .event-card {
+    top: calc(var(--edge) * 0.7 + 200px + var(--top));
+    width: 240px;
+  }
+
+  .card-time {
+    font-size: 44px;
+  }
+
+  .pop svg {
+    width: 130px;
+    height: 170px;
+  }
+
+  .pop .rays {
+    top: 110px;
+  }
+
+  .pop b {
+    font-size: 72px;
+  }
+}
+
+[data-mode='phone'] .event-banner {
+  display: none;
+}
+
+[data-mode='phone'] .event-card {
+  top: calc(var(--edge) * 0.7 + 180px + var(--top));
+  width: 200px;
+}
+
+[data-mode='phone'] .event-card header,
+[data-mode='phone'] .medal-times {
+  display: none;
+}
+
+[data-mode='phone'] .card-time {
+  padding-top: 8px;
+  font-size: 34px;
+}
+
+[data-mode='phone'] .medal-timer b {
+  font-size: 24px;
+}
+
+[data-mode='phone'] .pop svg {
+  width: 110px;
+  height: 143px;
+}
+
+[data-mode='phone'] .pop .rays {
+  top: 90px;
+  width: 360px;
+  height: 360px;
+  margin: -180px 0 0 -180px;
+}
+
+[data-mode='phone'] .pop b {
+  font-size: 58px;
+}
+
+/* --- Pause: Steep's options screen, a column of tabs and the open panel beside it ------- */
+
+.pause .tabs {
+  display: flex;
+  flex-direction: column;
+  margin: 4px 0 16px;
+}
+
+.pause .row {
+  min-height: 60px;
+  font-size: 30px !important;
+}
+
+.pause .tab[aria-selected='true'] {
+  border-left-color: var(--gold, #ffcf3a);
+  background: rgba(246, 249, 255, 0.94);
+  color: #0b1428 !important;
+  text-shadow: none;
+}
+
+.pause .settings .settings-heading {
+  margin: 0 0 16px;
+  padding-bottom: 12px;
+  border-bottom: 2px solid rgba(11, 20, 40, 0.14);
+  font-size: 44px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.04em;
+}
+
+@media (min-aspect-ratio: 1 / 1) and (min-height: 600px) {
+  .pause {
+    justify-content: flex-start;
+    align-items: flex-start;
+    align-content: center;
+    flex-wrap: nowrap;
+    gap: 4vw;
+    padding-left: 6vw;
+    padding-right: 4vw;
+  }
+
+  .pause-main {
+    width: min(420px, 34vw);
+  }
+
+  .pause .settings {
+    width: min(640px, 50vw);
+    min-height: 460px;
+    margin-top: clamp(80px, 14vh, 150px);
+    font-size: 25px;
+  }
+
+  .pause .settings .volume {
+    grid-template-columns: 130px 1fr 60px;
+    min-height: 62px;
+    font-size: 28px;
+  }
+}

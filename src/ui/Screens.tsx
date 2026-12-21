@@ -5,7 +5,7 @@ import { clock } from '../tracks';
 import { Board } from './Board';
 import { pick } from './Home';
 import { Medal } from './Medal';
-import { Settings, type SettingsProps } from './Settings';
+import { Settings, type SettingsPart, type SettingsProps } from './Settings';
 
 const PLACES = ['1st', '2nd', '3rd', '4th'];
 
@@ -16,7 +16,19 @@ interface PauseProps extends SettingsProps {
   onMenu: () => void;
 }
 
+const TABS: [SettingsPart, string][] = [
+  ['sound', 'Audio'],
+  ['video', 'Video'],
+  ['controls', 'Controls'],
+];
+
+/** Steep's options screen: a column of tabs down the left, the open one's panel beside it. */
 export function PauseScreen({ track, onResume, onRestart, onMenu, ...settings }: PauseProps) {
+  const [tab, setTab] = useState<SettingsPart>('sound');
+  const open = (next: SettingsPart) => (e: { currentTarget: HTMLButtonElement }) => {
+    e.currentTarget.blur();
+    setTab(next);
+  };
   return (
     <div className="screen pause" role="dialog" aria-label="Paused">
       <div className="pause-main">
@@ -26,6 +38,13 @@ export function PauseScreen({ track, onResume, onRestart, onMenu, ...settings }:
           <button type="button" className="cta" onClick={pick(onResume)}>
             Resume
           </button>
+          <div className="tabs" role="tablist" aria-label="Options">
+            {TABS.map(([id, name]) => (
+              <button key={id} type="button" role="tab" className="row tab" aria-selected={tab === id} onClick={open(id)}>
+                {name}
+              </button>
+            ))}
+          </div>
           <button type="button" className="row" onClick={pick(onRestart)}>
             Restart race
           </button>
@@ -34,7 +53,7 @@ export function PauseScreen({ track, onResume, onRestart, onMenu, ...settings }:
           </button>
         </nav>
       </div>
-      <Settings {...settings} />
+      <Settings key={tab} {...settings} only={tab} heading={TABS.find(([id]) => id === tab)![1]} />
     </div>
   );
 }

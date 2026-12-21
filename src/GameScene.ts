@@ -2940,6 +2940,13 @@ export class GameScene {
     ];
   }
 
+  /** The rivals' finish times on this run, easier after losses, for the medal card. */
+  private medalTimes(): [number, number, number] | null {
+    const track = isRace() && !this.racingOnline ? trackById(course.id) : null;
+    if (!track || track.flying) return null;
+    return [track.pace[0] * this.ease, track.pace[1] * this.ease, track.pace[2] * this.ease];
+  }
+
   private emitTick() {
     const p = this.skier;
     const airborne = !p.grounded && !p.dead && p.airTime > 0.25;
@@ -2977,6 +2984,7 @@ export class GameScene {
       avalanche: this.slide.active && p.surf <= 0 ? Math.max(0, p.distance - this.slide.distance) : null,
       surfing: p.surf / SURF_TIME,
       race: isRace() ? { time: this.finishTimes[this.rivals.length] ?? this.runTime, left: Math.max(0, course.length - p.distance) } : null,
+      medals: this.medalTimes(),
       next: p.dead ? null : this.nextFeature(),
       zone: this.zone,
       place: this.place(),
