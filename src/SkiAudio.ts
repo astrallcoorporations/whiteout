@@ -415,6 +415,22 @@ export class SkiAudio {
     });
   }
 
+  /**
+   * One syllable of a rival talking: a short pitched blip, like a cartoon voice. Vowels sit higher, and the
+   * pitch wanders by the voice's spread, so a line has a tune. `pan` is where they are across the screen.
+   */
+  speak(voice: { pitch: number; spread: number; wave: OscillatorType }, letter: string, pan = 0): void {
+    const lower = letter.toLowerCase();
+    const vowel = 'aeiouy'.includes(lower);
+    const code = lower.charCodeAt(0) || 0;
+    const step = ((code * 7) % (voice.spread * 2 + 1)) - voice.spread + (vowel ? 2 : 0) + (letter === '!' ? 4 : letter === '?' ? 3 : 0);
+    const freq = voice.pitch * Math.pow(2, step / 12);
+    const shout = letter === letter.toUpperCase() && letter !== lower;
+    this.safe(() => {
+      this.tone(freq, 0, 0.055, (shout ? 0.05 : 0.035) * (voice.wave === 'sine' ? 1.3 : 1), { type: voice.wave, cutoff: 2400, slide: vowel ? 1.06 : 0.94, pan: Math.max(-0.8, Math.min(0.8, pan)) });
+    });
+  }
+
   click(): void {
     this.safe(() => {
       this.tone(midi(86), 0, 0.05, 0.07, { type: 'sine', slide: 1.3 });

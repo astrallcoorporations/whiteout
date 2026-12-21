@@ -7,7 +7,15 @@ export interface Sound {
   effects: number;
   /** 0..1: how much the camera shakes with speed and hits. Missing means full. */
   shake?: number;
+  /** How the rivals talk: with voices, bubbles only, or not at all. Missing means voices. */
+  chatter?: 'voice' | 'text' | 'off';
 }
+
+const CHATTER = [
+  ['voice', 'Voices'],
+  ['text', 'Text only'],
+  ['off', 'Off'],
+] as const;
 
 export interface SettingsProps {
   mode: Mode;
@@ -187,6 +195,24 @@ export function Settings({ mode, sound, onMode, onSound, clean, onClean, graphic
       <Volume name="Music" value={sound.music} onChange={(music) => onSound({ ...sound, music })} />
       <Volume name="Sound" value={sound.effects} onChange={(effects) => onSound({ ...sound, effects })} />
       <Volume name="Shake" value={sound.shake ?? 1} onChange={(shake) => onSound({ ...sound, shake })} />
+      <div className="volume switch">
+        <span>Rivals</span>
+        <div className="modes" role="group" aria-label="Rival chatter">
+          {CHATTER.map(([level, name]) => (
+            <button
+              key={level}
+              type="button"
+              aria-pressed={(sound.chatter ?? 'voice') === level}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onSound({ ...sound, chatter: level });
+              }}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      </div>
       <label className="volume graphics">
         <span>Graphics</span>
         <input type="range" min="0" max="4" step="1" value={graphics} aria-valuetext={LOOKS[graphics]} onChange={(e) => onGraphics(Number(e.currentTarget.value))} onPointerUp={(e) => e.currentTarget.blur()} />

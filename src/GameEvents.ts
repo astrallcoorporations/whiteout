@@ -30,6 +30,17 @@ export interface RacerInfo {
   tag: { x: number; y: number } | null;
   /** What they are shouting right now. */
   say: string;
+  /** Letters of it typed out so far. */
+  shown: number;
+}
+
+/** A rival's line shown as a subtitle: they are off screen, or calling in over the radio. */
+export interface TalkLine {
+  name: string;
+  color: string;
+  text: string;
+  shown: number;
+  radio: boolean;
 }
 
 /** Co-driver callout: the next thing on the course. */
@@ -90,6 +101,7 @@ export interface Tick {
   zone: number;
   place: number;
   racers: RacerInfo[]; // player first
+  talk: TalkLine | null;
 }
 
 export interface RunResult {
