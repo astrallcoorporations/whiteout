@@ -175,6 +175,16 @@ export class HudView {
   }
 
   private updateDanger(t: Tick) {
+    this.attr('hunt', t.hunt ? 'yes' : 'no');
+    if (t.hunt) {
+      // Eagle chase: the bar fills as the next dive comes, and the count is your dodges.
+      const k = t.hunt.threat;
+      this.attr('danger', k > 0.7 ? 'critical' : k > 0.3 ? 'near' : 'far');
+      this.text('dangerLabel', 'Eagle');
+      this.text('dangerValue', `${t.hunt.dodged} dodged`);
+      this.style('dangerFill', 'transform', `scaleX(${Math.max(0.03, k).toFixed(3)})`);
+      return;
+    }
     if (t.surfing > 0) {
       this.attr('danger', 'surf');
       this.text('dangerLabel', 'Surfing');

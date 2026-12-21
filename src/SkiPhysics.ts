@@ -100,7 +100,7 @@ export const CREST = 6;
 export const SURF_TIME = 8;
 
 export type Quality = 'perfect' | 'clean' | 'sloppy';
-export type CrashReason = 'landing' | 'tree' | 'rock' | 'log' | 'crevasse' | 'avalanche' | 'fall';
+export type CrashReason = 'landing' | 'tree' | 'rock' | 'log' | 'crevasse' | 'avalanche' | 'fall' | 'eagle';
 
 export interface SkiInput {
   steer: number; // -1 left..1 right

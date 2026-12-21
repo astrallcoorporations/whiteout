@@ -7,7 +7,7 @@ import { OUTFITS, type Ride } from '../models';
 import type { Ranking } from '../ranking';
 import { Board } from './Board';
 import { trackCenter, type Section } from '../terrain';
-import { GLIDE, TODAY, TRACKS, clock, hoursLeft, starsOf, trackById, unlocked, type Career, type Track } from '../tracks';
+import { GLIDE, HUNT, TODAY, TRACKS, clock, hoursLeft, starsOf, trackById, unlocked, type Career, type Track } from '../tracks';
 import { RIVALS } from '../Rival';
 import { Face, Stars } from './Medal';
 import { Settings, type SettingsProps } from './Settings';
@@ -96,7 +96,8 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrob
   const result = career.results[selected];
   const index = TRACKS.findIndex((t) => t.id === selected);
   const gliding = selected === GLIDE.id;
-  const kind = index >= 0 ? 'Race' : gliding ? 'Gliding' : daily ? 'Daily race' : 'Endless';
+  const hunted = selected === HUNT.id;
+  const kind = index >= 0 ? 'Race' : gliding ? 'Gliding' : hunted ? 'Eagle chase' : daily ? 'Daily race' : 'Endless';
   const won = (id: string) => Math.max(0, 4 - (career.results[id]?.place ?? 4));
   return (
     <div className="screen home">
@@ -178,6 +179,7 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrob
                 </div>
                 {track && <TrackMap track={track} />}
                 {gliding && result && <p>Best medal {['Gold', 'Silver', 'Bronze', 'None yet'][result.place - 1]}</p>}
+                {hunted && result && <p>{result.place === 1 ? 'Got away' : 'Best medal'} {['Gold', 'Silver', 'Bronze', 'None yet'][result.place - 1]}</p>}
                 {(daily || !track) && <Board ranking={ranking} />}
                 {index >= 0 && (
                   <div className="versus">
@@ -215,6 +217,9 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrob
             <button type="button" className="word" aria-pressed={gliding} onClick={pick(() => onSelect(GLIDE.id))}>
               Glide
             </button>
+            <button type="button" className="word" aria-pressed={hunted} onClick={pick(() => onSelect(HUNT.id))}>
+              Eagle
+            </button>
             <button type="button" className="word" aria-pressed={!track} onClick={pick(() => onSelect('outrun'))}>
               Endless
             </button>
@@ -244,7 +249,7 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrob
               Wardrobe
             </button>
             <button type="button" className="cta" onClick={onPlay}>
-              {gliding ? 'Jump' : track ? 'Race' : 'Run'}
+              {gliding ? 'Jump' : hunted ? 'Run' : track ? 'Race' : 'Run'}
             </button>
             <button type="button" className="text-btn online" onClick={pick(onOnline)}>
               Race online

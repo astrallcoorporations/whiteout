@@ -63,13 +63,18 @@ export function RaceOverScreen({ ranking, result, race, onPlay, onMenu, onNext, 
       <p className="reason">{race.track}</p>
       <div className="podium">
         {result.place <= 3 && <Medal place={result.place} size={190} />}
-        <div className="final">{race.rings ? ['Gold', 'Silver', 'Bronze', 'No medal'][result.place - 1] : PLACES[result.place - 1]}</div>
+        <div className="final">{race.hunt ? (race.hunt.escaped ? 'Escaped' : 'Taken') : race.rings ? ['Gold', 'Silver', 'Bronze', 'No medal'][result.place - 1] : PLACES[result.place - 1]}</div>
       </div>
       <p className={race.newBest ? 'best new' : 'best'}>
         {clock(race.time)}
         {race.newBest ? ' Personal best' : ` Best ${clock(race.bestTime)}`}
       </p>
-      {race.rings ? (
+      {race.hunt ? (
+        <p className="best">
+          {race.hunt.dodged} dives dodged{race.hunt.close ? `, ${race.hunt.close} by a feather` : ''}
+          {!race.hunt.escaped && `. ${race.hunt.distance.toLocaleString()} of ${race.hunt.length.toLocaleString()} m`}
+        </p>
+      ) : race.rings ? (
         <p className="best">
           {race.rings[0]} of {race.rings[1]} rings
         </p>
@@ -94,7 +99,7 @@ export function RaceOverScreen({ ranking, result, race, onPlay, onMenu, onNext, 
       {race.opened && <p className="opened">{race.opened} unlocked</p>}
       <div className="actions">
         <button type="button" className="cta" onClick={onNext ?? onPlay}>
-          {race.online ? 'Next online race' : onNext ? 'Next race' : 'Race again'}
+          {race.online ? 'Next online race' : onNext ? 'Next race' : race.hunt ? 'Run again' : 'Race again'}
         </button>
         {onNext && (
           <button type="button" className="text-btn" onClick={onPlay}>

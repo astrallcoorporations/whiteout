@@ -119,7 +119,15 @@ export const GLIDE: Track = {
   sections: [{ type: 'leap', s: 44, len: 2030, deep: 70 }],
 };
 
-export const trackById = (id: string): Track | null => TRACKS.find((t) => t.id === id) ?? (id === TODAY.id ? TODAY : id === GLIDE.id ? GLIDE : null);
+/** Eagle chase: no rivals, no avalanche, just you and the eagle all the way down. */
+export const HUNT: Track = {
+  id: 'eagle-chase', name: 'Eagle Chase', about: 'It hunts you all the way down. Carve away when it dives', seed: 61, zone: 0, bend: 1.05, hazard: 0.9, length: 2400, hunt: true,
+  slideAt: null, slidePace: 0, peaks: [1500], mix: ['ramp', 'bigRamp', 'logs', 'gates'], pace: [60, 66, 75],
+  sections: [{ type: 'bends', s: 320, len: 200, side: 1 }, { type: 'canyon', s: 760, len: 150 }, { type: 'ice', s: 1120, len: 110 }, { type: 'bends', s: 1800, len: 220, side: -1 }],
+};
+
+export const trackById = (id: string): Track | null =>
+  TRACKS.find((t) => t.id === id) ?? (id === TODAY.id ? TODAY : id === GLIDE.id ? GLIDE : id === HUNT.id ? HUNT : null);
 export const courseById = (id: string): Course => trackById(id) ?? OUTRUN;
 
 export interface Career {
