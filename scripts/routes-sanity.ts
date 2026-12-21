@@ -1,5 +1,7 @@
 import { rimHeight, height, trackCenter, obstaclesIn, CHUNK_LEN, halfAt } from '../src/terrain';
 import { routesOf, laneX, LANE } from '../src/shortcuts';
+import '../src/RouteRun';
+import { padsIn } from '../src/boostSnow';
 let bad = 0;
 for (let s = 0; s < 15000; s += 1.25)
   for (let x = -84; x <= 84; x += 3) {
@@ -39,3 +41,22 @@ for (let act = 0; act < 10; act++)
     console.log(r.id, r.kind, 'max uphill per m on lane', worst.toFixed(2), 'at', at);
   }
 console.log('lane obstacle hits', hits);
+
+// Boost snow in the lanes: every streak on a lane floor, none on the run.
+for (let act = 0; act < 4; act++)
+  for (const r of routesOf(act)) {
+    const pads = [];
+    for (let c = Math.floor(r.s0 / CHUNK_LEN); c <= Math.floor(r.s1 / CHUNK_LEN); c++)
+      pads.push(...padsIn(c).filter((p) => p.id.startsWith('route' + r.id + ':')));
+    console.log(
+      r.id,
+      r.kind,
+      'pads',
+      pads
+        .map(
+          (p) =>
+            `${p.s.toFixed(0)} lane-c ${(p.x - trackCenter(p.s)).toFixed(1)} half ${halfAt(p.s).toFixed(1)}`,
+        )
+        .join(' | '),
+    );
+  }

@@ -1,5 +1,15 @@
-import { isRace } from './terrain';
-import { LANE, SMASH_SPEED, laneX, routeAt, type RouteKind, type Shortcut } from './shortcuts';
+import { addPadSource, clearPads, LANE_POWER } from './boostSnow';
+import { CHUNK_LEN, isRace } from './terrain';
+import {
+  LANE,
+  SMASH_SPEED,
+  lanePads,
+  laneX,
+  routeAt,
+  seedRoutes,
+  type RouteKind,
+  type Shortcut,
+} from './shortcuts';
 import type { SkiPhysics } from './SkiPhysics';
 
 export type RouteEvent =
@@ -34,6 +44,15 @@ export const ROUTE_INFO: Record<
     how: 'Hit it fast to break through',
   },
 };
+
+// Boost snow down the floor of every hidden lane, with the same look, feel and push as everywhere else.
+addPadSource((chunk) => lanePads(chunk, CHUNK_LEN, LANE_POWER));
+
+/** Lay out a run's lanes from a seed (a daily seed, say). Boost snow follows the lanes. */
+export function seedRun(seed: number): void {
+  seedRoutes(seed);
+  clearPads();
+}
 
 /** Ride most of the lane and it counts. */
 const NEED = 0.75;

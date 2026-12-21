@@ -463,7 +463,6 @@ export class World {
     this.backdrop.position.copy(eye);
   }
 
-  /** Remove a smashed obstacle until `restore`. */
   /** An ice curtain has been smashed: take it out of the lane until the next run. */
   smash(routeId: string): void {
     this.smashed.add(routeId);
