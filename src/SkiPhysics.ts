@@ -539,6 +539,11 @@ export class SkiPhysics {
     return 2.6;
   }
 
+  /** Radians turned over in this flight, either way. */
+  get turnedOver(): number {
+    return Math.abs(this.airRotation);
+  }
+
   private get fullFlips(): number {
     return Math.floor((Math.abs(this.airRotation) + 1) / (Math.PI * 2));
   }
@@ -595,13 +600,13 @@ export class SkiPhysics {
     this.overdrive = Math.max(0, this.overdrive - dt);
     this.grace = Math.max(0, this.grace - dt);
     const airborne = !this.grounded && (this.jumped || this.sinceGround > COYOTE);
-    // Only off real air: a launch from the mountain (or a hop that was earned), some way into the flight.
-    if (input.jump && airborne && this.rocketWait <= 0 && this.clearance > 0.8 && this.airTime > 0.35 && this.hopRest >= 1) {
+    // Any time in the air, once it has recharged. The cooldown is the limit.
+    if (input.jump && airborne && this.rocketWait <= 0 && this.clearance > 0.8) {
       // Second jump in the air: a rocket kick upward and onward.
       this.rocketWait = ROCKET_TIME;
       // Fired downhill it is mostly speed: less lift the more the hill falls away.
-      this.vy = Math.max(this.vy, 0) + 3;
-      this.surge(10);
+      this.vy = Math.max(this.vy, 0) + 4.5;
+      this.surge(15);
       events.push({ type: 'rocket' });
       input = { ...input, jump: false };
     }

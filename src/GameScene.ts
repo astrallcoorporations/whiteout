@@ -255,6 +255,8 @@ export class GameScene {
   private thrown = 0;
   private steer = 0;
   private firstPerson = false;
+  /** 0..1: how far the first-person view has handed itself to the body's own spin. */
+  private spinView = 0;
   private graphics = 0;
   /** 0..1.4: how hard a boost is throwing you back right now. */
   private beacon = new Beacon();
@@ -2290,7 +2292,8 @@ export class GameScene {
       }
       case 'trick':
         if (!e.done) {
-          if (me.move && me.move.points >= CINE_POINTS && this.cine.wait <= 0) {
+          // Through your own eyes you ride the trick yourself, so the film camera stays away.
+          if (me.move && me.move.points >= CINE_POINTS && this.cine.wait <= 0 && !this.firstPerson) {
             const length = (me.move.time * 0.72) / 0.38;
             this.cine = { left: length, length, side: this.steer >= 0 ? 1 : -1, wait: CINE_WAIT };
           }
@@ -2682,8 +2685,12 @@ export class GameScene {
       this.models[0]!.eye(cam.position);
       const on = p.sled ? 0.3 : 0.2;
       const head = new THREE.Vector3(p.x - Math.sin(p.yaw) * on, p.y + (p.sled ? 1.12 : 1.56) + this.dip * 0.95 - this.locked * (p.sled ? 0.3 : 0.2) + Math.sin(p.pitch) * on, p.z - Math.cos(p.yaw) * on);
-      if (!p.move) cam.position.lerp(head, p.sled ? 0.85 : 0.9);
-      else cam.position.add(new THREE.Vector3(0, 0.1, -0.22).applyQuaternion(this.models[0]!.group.quaternion));
+      // In a trick or a hand flip the head goes round with the body. Eased in and out so it never snaps.
+      const spinning = !p.grounded && !p.cable && (p.move !== null || p.turnedOver > 0.3) ? 1 : 0;
+      this.spinView += (spinning - this.spinView) * ease(spinning ? 12 : 7);
+      const spin = this.spinView > 0.02;
+      if (!spin) cam.position.lerp(head, p.sled ? 0.85 : 0.9);
+      else cam.position.lerp(head, (p.sled ? 0.85 : 0.9) * (1 - this.spinView)).add(new THREE.Vector3(0, 0.1, -0.22).applyQuaternion(this.models[0]!.group.quaternion).multiplyScalar(this.spinView));
       // Every bump in the snow comes up through the knees: quick chatter, a slow breath, and a lean into the turn.
       const t = this.time;
       const bob = p.grounded ? (Math.sin(t * 23) * 0.6 + Math.sin(t * 37 + 1) * 0.4) * 0.016 * fast + Math.sin(t * 2.4) * 0.012 : 0;
@@ -2695,10 +2702,10 @@ export class GameScene {
       this.gazeYaw += (p.yaw - this.steer * (p.grounded ? 0.2 : 0.08) - this.gazeYaw) * ease(9);
       cam.rotation.order = 'YXZ';
       // Through your own eyes the whole world goes round.
-      if (p.move) cam.quaternion.copy(this.models[0]!.group.quaternion);
-      else cam.rotation.set(this.gazePitch + (p.sled ? 0.05 : -0.19 + fast * 0.04 - this.float * 0.06) + this.dip * 0.34, this.gazeYaw - (this.eyesOn ? this.glance.x * 0.6 : 0), this.roll * 0.85);
+      cam.rotation.set(this.gazePitch + (p.sled ? 0.05 : -0.19 + fast * 0.04 - this.float * 0.06) + this.dip * 0.34, this.gazeYaw - (this.eyesOn ? this.glance.x * 0.6 : 0), this.roll * 0.85);
       // Always somewhere down the hill. Only the mouse can make you stare at your boots.
-      if (!p.move) cam.rotation.x = THREE.MathUtils.clamp(cam.rotation.x, -0.78, 0.6) - (this.eyesOn ? this.glance.y * 0.5 : 0);
+      cam.rotation.x = THREE.MathUtils.clamp(cam.rotation.x, -0.78, 0.6) - (this.eyesOn ? this.glance.y * 0.5 : 0);
+      if (spin) cam.quaternion.slerp(this.models[0]!.group.quaternion, this.spinView);
       return;
     }
 
