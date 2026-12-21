@@ -45,6 +45,7 @@ import {
   TUNNEL_HALF,
   TUNNEL_ROOF,
   type Obstacle,
+  dropLip,
 } from './terrain';
 import { CAVE_ROOF, inRockBand, LANE, laneX, offLedge, onLane, routeAt, routeRoom } from './shortcuts';
 import { pickMove, type Move, type TrickWay } from './tricks';
@@ -1198,7 +1199,7 @@ export class SkiPhysics {
   private lipBehind(): boolean {
     const s = -this.z;
     const back = Math.max(1.5, -this.vz * 0.03);
-    return rampHeight(this.x - this.vx * 0.03, this.z + back) > 0.6 || (deckAt(this.x, s - back) !== null && deckAt(this.x, s) === null) || sectionAt('leap', s, 5, 0) !== null || offLedge(this.x, s);
+    return rampHeight(this.x - this.vx * 0.03, this.z + back) > 0.6 || (deckAt(this.x, s - back) !== null && deckAt(this.x, s) === null) || sectionAt('leap', s, 5, 0) !== null || dropLip(s) || offLedge(this.x, s);
   }
 
   /** Wedged on a bank with nowhere to go: the hill takes you by the skis and leads you back onto the run. */

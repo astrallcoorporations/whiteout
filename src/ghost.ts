@@ -64,8 +64,8 @@ export function ghostAt(run: GhostRun, time: number): GhostPose | null {
   };
 }
 
-/** Today's race shares one slot, so old days do not pile up. */
-const keyOf = (id: string) => `ghost-${id.startsWith('daily-') ? 'daily' : id}`;
+/** Today's race shares one slot, so old days do not pile up. The courses were reshaped in v2, so older ghosts would ride through cliffs. */
+const keyOf = (id: string) => `ghost-v2-${id.startsWith('daily-') ? 'daily' : id}`;
 
 export async function loadGhost(id: string): Promise<GhostRun | null> {
   try {
