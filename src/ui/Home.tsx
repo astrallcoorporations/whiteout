@@ -25,15 +25,6 @@ export const pick = (act: () => void) => (e: MouseEvent<HTMLElement>) => {
   act();
 };
 
-type View = 'events' | 'wardrobe' | 'options';
-
-/** The tabs across the top, as in Steep's menus. */
-const VIEWS: [View, string][] = [
-  ['events', 'Events'],
-  ['wardrobe', 'Wardrobe'],
-  ['options', 'Options'],
-];
-
 const MAP_W = 440;
 const MAP_H = 92;
 
@@ -100,9 +91,8 @@ interface HomeProps extends SettingsProps {
 
 /** One race at a time over the live mountain: its name, its shape, and a big button. */
 export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrobe, career, selected, onSelect, onStep, onPlay, onOnline, jobs, ranking, rival, ...settings }: HomeProps) {
-  const [view, setView] = useState<View>('events');
-  const open = view === 'options';
-  const dressing = view === 'wardrobe';
+  const [open, setOpen] = useState(false);
+  const [dressing, setDressing] = useState(false);
   const track = trackById(selected);
   const stars = starsOf(career) + (jobs?.stars ?? 0);
   const next = OUTFITS.find((o) => o.stars > stars);
@@ -115,25 +105,15 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrob
   const won = (id: string) => Math.max(0, 4 - (career.results[id]?.place ?? 4));
   return (
     <div className="screen home">
-      <header className="topbar">
+      <header>
         <h1>Talonfall</h1>
-        <nav className="top-tabs" role="tablist" aria-label="Menu">
-          {VIEWS.map(([id, name]) => (
-            <button key={id} type="button" role="tab" aria-selected={view === id} onClick={pick(() => setView(id))}>
-              {name}
-            </button>
-          ))}
-          <button type="button" role="tab" aria-selected={false} onClick={pick(onOnline)}>
-            Online
-          </button>
-        </nav>
-        <p className="top-stars">
-          <Stars count={1} size={24} of={1} /> <b>{stars}</b>
-        </p>
+        <button type="button" className="text-btn" aria-expanded={open} onClick={pick(() => setOpen(!open))}>
+          {open ? 'Close' : 'Settings'}
+        </button>
       </header>
 
       {open ? (
-        <Settings {...settings} heading="Options" />
+        <Settings {...settings} />
       ) : dressing ? (
         <main className="wardrobe">
           <h2>Wardrobe</h2>
@@ -165,32 +145,12 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrob
               </div>
             </div>
           ))}
-          <button type="button" className="cta" onClick={pick(() => setView('events'))}>
+          <button type="button" className="cta" onClick={pick(() => setDressing(false))}>
             Done
           </button>
         </main>
       ) : (
-        <main className="events">
-          <ol className="event-list" aria-label="Events">
-            {TRACKS.map((t, i) => (
-              <li key={t.id}>
-                <button type="button" disabled={!unlocked(career, i)} aria-pressed={t.id === selected} onClick={pick(() => onSelect(t.id))}>
-                  <span className="n">{i + 1}</span>
-                  <span className="name">{unlocked(career, i) ? t.name : 'Locked'}</span>
-                  <Stars count={won(t.id)} size={15} />
-                </button>
-              </li>
-            ))}
-            {([[TODAY.id, 'Daily', TODAY.name], [GLIDE.id, 'Glide', GLIDE.name], [HUNT.id, 'Eagle', HUNT.name], ['outrun', 'Endless', 'Outrun']] as const).map(([id, tag, name]) => (
-              <li key={id}>
-                <button type="button" className="special" aria-pressed={selected === id} onClick={pick(() => onSelect(id))}>
-                  <span className="n">{tag}</span>
-                  <span className="name">{name}</span>
-                </button>
-              </li>
-            ))}
-          </ol>
-          <div className="event-side">
+        <main>
           <div className="select">
             <button type="button" className="turn" aria-label="Previous race" onClick={pick(() => onStep(-1))}>
               <svg viewBox="0 0 30 60" aria-hidden="true">
@@ -302,7 +262,7 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrob
                 );
               })}
             </div>
-            <button type="button" className="text-btn" onClick={pick(() => setView('wardrobe'))}>
+            <button type="button" className="text-btn" onClick={pick(() => setDressing(true))}>
               Wardrobe
             </button>
             <button type="button" className="cta" onClick={onPlay}>
@@ -311,7 +271,6 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrob
             <button type="button" className="text-btn online" onClick={pick(onOnline)}>
               Race online
             </button>
-          </div>
           </div>
         </main>
       )}
