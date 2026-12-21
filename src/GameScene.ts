@@ -22,7 +22,7 @@ import { OUTFITS, packLook, unpackLook, type Outfit, type Ride } from './models'
 import { buildPodium, SPOTS, STAGE } from './podium';
 import { Post } from './Post';
 import { GhostRecorder, ghostAt, loadGhost, saveGhost, type GhostRun } from './ghost';
-import { challengeTrack, myName, shareChallenge, type Challenge, type ShareOutcome } from './challenge';
+import { challengeTrack, myName, shareChallenge, type Challenge, type ShareResult } from './challenge';
 import { rankRun, timeToScore } from './ranking';
 import { RIVALS, Rival } from './Rival';
 import { SkiAudio, type Song } from './SkiAudio';
@@ -577,10 +577,10 @@ export class GameScene {
   }
 
   /** Send your last finished race to friends as a "beat my time" link. */
-  async shareRun(): Promise<ShareOutcome> {
+  async shareRun(): Promise<ShareResult> {
     const run = this.lastRun;
     const track = run && trackById(run.id);
-    if (!run || !track) return 'failed';
+    if (!run || !track) return { outcome: 'failed' };
     return shareChallenge({ name: myName(), run }, track.name);
   }
 

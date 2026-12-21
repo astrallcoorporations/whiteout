@@ -55,3 +55,22 @@
 .challenge-btn:disabled {
   opacity: 0.6;
 }
+
+.challenge-link {
+  display: block;
+  margin-top: 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.challenge-link input {
+  display: block;
+  width: min(100%, 360px);
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #ffffff;
+  font-size: 14px;
+}

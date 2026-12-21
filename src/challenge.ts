@@ -14,7 +14,13 @@ export interface Challenge {
   run: GhostRun;
 }
 
-export type ShareOutcome = 'shared' | 'copied' | 'failed';
+export type ShareOutcome = 'shared' | 'copied' | 'failed' | 'cancelled';
+
+export interface ShareResult {
+  outcome: ShareOutcome;
+  /** When nothing could copy it: the link itself, for the player to copy by hand. */
+  link?: string;
+}
 
 const VERSION = '1';
 const FIELDS = 4;
@@ -90,14 +96,48 @@ function unpackGhost(packed: string): number[] | null {
 
 // --- Links -------------------------------------------------------------------
 
-function paramsOf(c: Challenge): Record<string, string> {
+/**
+ * Off RUN the whole run rides in the address, and chat apps cut long addresses short (Discord stops at 2,000
+ * characters). So those links carry one sample in every LINK_EVERY, and the game fills the gaps back in.
+ */
+const LINK_EVERY = 5;
+
+/** Every `every`th sample, plus the last one so the ghost still crosses the line. */
+function thin(data: number[], every: number): number[] {
+  const n = data.length / FIELDS;
+  const out: number[] = [];
+  for (let i = 0; i < n; i += every) out.push(...data.slice(i * FIELDS, i * FIELDS + FIELDS));
+  if ((n - 1) % every) out.push(...data.slice((n - 1) * FIELDS, n * FIELDS));
+  return out;
+}
+
+/** Back to one sample every tenth of a second, drawing straight lines between the ones the link kept. */
+function thicken(data: number[], every: number, total: number): number[] {
+  const n = data.length / FIELDS;
+  const out: number[] = [];
+  for (let i = 0; i < total; i++) {
+    const at = Math.min(i / every, n - 1);
+    const a = Math.floor(at);
+    const b = Math.min(a + 1, n - 1);
+    const k = at - a;
+    for (let f = 0; f < FIELDS; f++)
+      out.push(
+        Math.round(data[a * FIELDS + f]! + (data[b * FIELDS + f]! - data[a * FIELDS + f]!) * k),
+      );
+  }
+  return out;
+}
+
+function paramsOf(c: Challenge, every = 1): Record<string, string> {
+  const samples = c.run.data.length / FIELDS;
   return {
     challenge: VERSION,
     track: c.run.id,
     time: String(Math.round(c.run.time * 1000)),
     ride: c.run.ride,
     by: c.name,
-    ghost: packGhost(c.run.data),
+    ghost: packGhost(every > 1 ? thin(c.run.data, every) : c.run.data),
+    ...(every > 1 ? { every: String(every), samples: String(samples) } : {}),
   };
 }
 
@@ -107,9 +147,17 @@ export function readChallenge(params: Record<string, string> | null | undefined)
   const track = challengeTrack(params['track'] ?? '');
   const time = Number(params['time']) / 1000;
   const ride: Ride = params['ride'] === 'sledge' ? 'sledge' : 'skis';
-  const data = unpackGhost(params['ghost'] ?? '');
+  let data = unpackGhost(params['ghost'] ?? '');
   if (!track || !data || !Number.isFinite(time) || time < track.pace[0] * 0.75 || time > 600)
     return null;
+  const every = Number(params['every'] ?? 1);
+  if (every !== 1) {
+    const samples = Number(params['samples']);
+    if (!Number.isInteger(every) || every < 2 || every > 20) return null;
+    if (!Number.isInteger(samples) || samples > MAX_SAMPLES || samples < data.length / FIELDS)
+      return null;
+    data = thicken(data, every, samples);
+  }
   if (data.length < MIN_SAMPLES * FIELDS) return null;
   const name =
     (params['by'] ?? '')
@@ -140,31 +188,76 @@ export function myName(): string {
   }
 }
 
-/** Send a run to friends: RUN's share sheet when it is there, else a link on the clipboard. */
-export async function shareChallenge(c: Challenge, trackName: string): Promise<ShareOutcome> {
-  const shareParams = paramsOf(c);
+/** Inside RUN, or a plain web page of our own (Vercel, local)? RUN's share links only exist inside RUN. */
+function onRun(): boolean {
   try {
-    await RundotGameAPI.social.shareLinkAsync({
-      shareParams,
-      metadata: {
-        title: `Beat my ${clock(c.run.time)} on ${trackName}`,
-        description: 'My ghost is waiting at the top. Race it down the mountain.',
-      },
-      slug: 'beat-my-time',
-    });
-    RundotGameAPI.analytics.recordCustomEvent('challenge_shared', {
-      course: c.run.id,
-      time: Math.round(c.run.time),
-    });
-    return 'shared';
+    return !RundotGameAPI.isMock();
   } catch {
-    /* not on RUN: fall back to a plain link */
+    return false;
+  }
+}
+
+/** The old way to copy, for pages (and frames) where the clipboard API says no. */
+function copyByHand(text: string): boolean {
+  const box = document.createElement('textarea');
+  box.value = text;
+  box.setAttribute('readonly', '');
+  box.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+  document.body.appendChild(box);
+  box.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  box.remove();
+  return ok;
+}
+
+/** Phones get their share sheet, computers get the link on the clipboard, and anything else shows the link. */
+async function sendLink(link: string, title: string, text: string): Promise<ShareResult> {
+  const phone = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  if (phone && typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title, text, url: link });
+      return { outcome: 'shared' };
+    } catch (err) {
+      if ((err as { name?: string } | null)?.name === 'AbortError') return { outcome: 'cancelled' };
+      /* no share sheet after all: copy instead */
+    }
   }
   try {
-    const link = `${location.origin}${location.pathname}${location.search}#${new URLSearchParams(shareParams).toString()}`;
     await navigator.clipboard.writeText(link);
-    return 'copied';
+    return { outcome: 'copied' };
   } catch {
-    return 'failed';
+    /* blocked: try the old way */
   }
+  return copyByHand(link) ? { outcome: 'copied' } : { outcome: 'failed', link };
+}
+
+/** Send a run to friends: RUN's share link inside RUN, else a link to this page that carries the run. */
+export async function shareChallenge(c: Challenge, trackName: string): Promise<ShareResult> {
+  const title = `Beat my ${clock(c.run.time)} on ${trackName}`;
+  const text = 'My ghost is waiting at the top. Race it down the mountain.';
+  if (onRun()) {
+    try {
+      await RundotGameAPI.social.shareLinkAsync({
+        shareParams: paramsOf(c),
+        metadata: { title, description: text },
+        slug: 'beat-my-time',
+      });
+      RundotGameAPI.analytics.recordCustomEvent('challenge_shared', {
+        course: c.run.id,
+        time: Math.round(c.run.time),
+      });
+      return { outcome: 'shared' };
+    } catch (err) {
+      // This page's own address is RUN's file server, which opens nothing for a friend, so do not hand that out.
+      console.warn('RUN could not make a share link', err);
+      return { outcome: 'failed' };
+    }
+  }
+  const link = `${location.origin}${location.pathname}${location.search}#${new URLSearchParams(paramsOf(c, LINK_EVERY)).toString()}`;
+  return sendLink(link, title, `${text} ${title}.`);
 }

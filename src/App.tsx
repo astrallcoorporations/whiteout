@@ -572,7 +572,7 @@ function App() {
             rival={rival?.track === selected ? rival : null}
           />
         )}
-        {gameState === 'gameover' && result?.race && <RaceOverScreen onWatch={result.race.online && gameRef.current?.othersRacing ? () => gameRef.current?.watchRest() : null} onMeet={(id) => gameRef.current?.friends.meet(id)} ranking={ranking} result={result} race={result.race} onPlay={result.race.online ? () => gameRef.current?.onlineAgain() : play} onMenu={toMenu} onNext={result.race.online ? null : next && (() => playNext(next.id))} onShare={() => gameRef.current?.shareRun() ?? Promise.resolve('failed' as const)} />}
+        {gameState === 'gameover' && result?.race && <RaceOverScreen onWatch={result.race.online && gameRef.current?.othersRacing ? () => gameRef.current?.watchRest() : null} onMeet={(id) => gameRef.current?.friends.meet(id)} ranking={ranking} result={result} race={result.race} onPlay={result.race.online ? () => gameRef.current?.onlineAgain() : play} onMenu={toMenu} onNext={result.race.online ? null : next && (() => playNext(next.id))} onShare={() => gameRef.current?.shareRun() ?? Promise.resolve({ outcome: 'failed' as const })} />}
         {gameState === 'gameover' && result && !result.race && <GameOverScreen result={result} ranking={ranking} onPlay={play} onMenu={toMenu} />}
       </div>
     </div>

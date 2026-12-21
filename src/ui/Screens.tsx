@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { RaceResult, RunResult } from '../GameEvents';
-import type { ShareOutcome } from '../challenge';
+import type { ShareResult } from '../challenge';
 import { ChallengeVerdict, ShareRunButton } from './Challenge';
 import type { Ranking } from '../ranking';
 import { clock } from '../tracks';
@@ -53,7 +53,7 @@ interface RaceOverProps {
   /** Others are still racing: go and see. */
   onWatch: (() => void) | null;
   /** Send this run to friends as a "beat my time" link. */
-  onShare: () => Promise<ShareOutcome>;
+  onShare: () => Promise<ShareResult>;
 }
 
 export function RaceOverScreen({ ranking, result, race, onPlay, onMenu, onNext, onMeet, onWatch, onShare }: RaceOverProps) {

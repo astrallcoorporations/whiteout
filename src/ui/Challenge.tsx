@@ -1,5 +1,5 @@
 import { useState, type MouseEvent } from 'react';
-import type { ShareOutcome } from '../challenge';
+import type { ShareOutcome, ShareResult } from '../challenge';
 import type { RaceResult } from '../GameEvents';
 import { clock } from '../tracks';
 import './challenge.css';
@@ -40,7 +40,7 @@ export function ChallengeVerdict({
   );
 }
 
-const SAID: Record<ShareOutcome, string> = {
+const SAID: Record<Exclude<ShareOutcome, 'cancelled'>, string> = {
   shared: 'Challenge sent',
   copied: 'Link copied',
   failed: 'Could not share',
@@ -51,30 +51,45 @@ export function ShareRunButton({
   onShare,
   answer,
 }: {
-  onShare: () => Promise<ShareOutcome>;
+  onShare: () => Promise<ShareResult>;
   answer: boolean;
 }) {
-  const [state, setState] = useState<ShareOutcome | 'sending' | null>(null);
+  const [state, setState] = useState<Exclude<ShareOutcome, 'cancelled'> | 'sending' | null>(null);
+  const [link, setLink] = useState('');
   const send = () => {
     setState('sending');
-    void onShare().then(setState, () => setState('failed'));
+    void onShare().then(
+      (r) => {
+        setState(r.outcome === 'cancelled' ? null : r.outcome);
+        setLink(r.link ?? '');
+      },
+      () => setState('failed'),
+    );
   };
   return (
-    <button
-      type="button"
-      className="challenge-btn"
-      disabled={state === 'sending'}
-      onClick={pick(send)}
-    >
-      {state === null
-        ? answer
-          ? 'Send it back'
-          : 'Beat my time'
-        : state === 'sending'
-          ? 'Sending'
-          : state === 'failed'
-            ? `${SAID.failed}. Try again`
-            : SAID[state]}
-    </button>
+    <>
+      <button
+        type="button"
+        className="challenge-btn"
+        disabled={state === 'sending'}
+        onClick={pick(send)}
+      >
+        {state === null
+          ? answer
+            ? 'Send it back'
+            : 'Beat my time'
+          : state === 'sending'
+            ? 'Sending'
+            : state === 'failed'
+              ? `${SAID.failed}. Try again`
+              : SAID[state]}
+      </button>
+      {state === 'failed' && link && (
+        <label className="challenge-link">
+          Copy this link and send it
+          <input readOnly value={link} onFocus={(e) => e.currentTarget.select()} />
+        </label>
+      )}
+    </>
   );
 }
