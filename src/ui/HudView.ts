@@ -147,6 +147,7 @@ export class HudView {
       this.style('diveRing', 'transform', `scale(${(2.2 - 1.2 * t.dive.timing).toFixed(3)})`);
       this.attr('diveTiming', t.dive.timing > 0.67 ? 'perfect' : 'early');
     }
+    this.updateLetters(t);
     this.updateDanger(t);
     this.updateCallout(t);
     // One message at a time: what you must do, then what you did, then what you could try.
@@ -155,6 +156,37 @@ export class HudView {
 
 
   };
+
+  private lastLetters = 0;
+  private lastNear = 0;
+
+  /** T-A-L-O-N, the near-miss pop-up and the rewind offer after a crash. */
+  private updateLetters(t: Tick) {
+    this.attr('letters', t.letters < 0 ? 'off' : t.talon ? 'talon' : String(t.letters));
+    if (t.letters > this.lastLetters && t.letters > 0) this.bump(`letter${t.letters - 1}`, 1.7);
+    if (t.talon && this.lastLetters < 5) for (let i = 0; i < 5; i++) this.bump(`letter${i}`, 1.5);
+    this.lastLetters = t.talon ? 5 : Math.max(0, t.letters);
+
+    this.attr('near', t.near ? 'on' : 'off');
+    if (t.near && t.near.id !== this.lastNear) {
+      this.lastNear = t.near.id;
+      this.text('near', t.near.text);
+      if (!this.calm.matches) {
+        this.el.get('near')?.animate(
+          [
+            { transform: 'translateY(14px) scale(.7)', opacity: 0 },
+            { transform: 'translateY(-4px) scale(1.12)', opacity: 1, offset: 0.35 },
+            { transform: 'translateY(0) scale(1)', opacity: 1 },
+          ],
+          { duration: 300, easing: 'cubic-bezier(.2,.9,.3,1.2)' },
+        );
+      }
+    }
+
+    const r = t.rewind;
+    this.attr('rewind', r === null ? 'none' : r === 'running' ? 'running' : 'ready');
+    this.text('rewindLeft', r && r !== 'running' && r !== 'race' ? `${r} left` : '');
+  }
 
   /** A reward is on screen. Lessons wait for it. */
   rated() {

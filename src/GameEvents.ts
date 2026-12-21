@@ -107,6 +107,14 @@ export interface Tick {
   place: number;
   racers: RacerInfo[]; // player first
   talk: TalkLine | null;
+  /** Letters of T-A-L-O-N lit so far, or -1 where there are no tricks (gliding). */
+  letters: number;
+  /** The whole word is spelled: rocket boost for the rest of the run. */
+  talon: boolean;
+  /** A near miss to pop up, with a number that changes for each new one. */
+  near: { text: string; id: number } | null;
+  /** Rewind on offer after a crash: 'race' (no limit, the clock runs on), the number left on the endless run, or 'running' while the tape goes back. */
+  rewind: string | null;
 }
 
 export interface RunResult {

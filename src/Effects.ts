@@ -255,6 +255,62 @@ export class Snowfall {
   }
 }
 
+const RUSH = 72;
+
+/**
+ * Glints of snow crystal lying on the surface, smeared into short streaks along the line of travel. They sit still on
+ * the ground, so at speed they whip past under the skis and the snow itself is what tells you how fast you are going.
+ * One draw call, and the height is only looked up when a streak is placed.
+ */
+export class GroundRush {
+  readonly mesh: THREE.LineSegments;
+  private spots = new Float32Array(RUSH * 3);
+  private live = false;
+
+  constructor() {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(RUSH * 6), 3));
+    this.mesh = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xa9bdd4, transparent: true, opacity: 0, depthWrite: false }));
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+  }
+
+  update(rider: { x: number; z: number; vx: number; vz: number }, amount: number, floor: (x: number, z: number) => number) {
+    const flat = Math.hypot(rider.vx, rider.vz);
+    this.mesh.visible = amount > 0.01 && flat > 8;
+    if (!this.mesh.visible) {
+      this.live = false;
+      return;
+    }
+    (this.mesh.material as THREE.LineBasicMaterial).opacity = amount * 0.42;
+    const dx = rider.vx / flat;
+    const dz = rider.vz / flat;
+    const len = Math.min(4.2, flat * 0.055);
+    const line = this.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < RUSH; i++) {
+      let x = this.spots[i * 3]!;
+      let z = this.spots[i * 3 + 2]!;
+      const ahead = (x - rider.x) * dx + (z - rider.z) * dz;
+      const aside = (x - rider.x) * -dz + (z - rider.z) * dx;
+      if (!this.live || ahead < -7 || ahead > 70 || Math.abs(aside) > 18) {
+        // Fresh ones go in far ahead, so nothing pops up under your nose. Most hug the line you are on.
+        const at = this.live ? 38 + Math.random() * 30 : 4 + Math.random() * 64;
+        const off = (Math.random() < 0.6 ? 1.5 + Math.random() * 5 : 6 + Math.random() * 11) * (Math.random() < 0.5 ? -1 : 1);
+        x = rider.x + dx * at - dz * off;
+        z = rider.z + dz * at + dx * off;
+        this.spots[i * 3] = x;
+        this.spots[i * 3 + 1] = floor(x, z) + 0.05;
+        this.spots[i * 3 + 2] = z;
+      }
+      const y = this.spots[i * 3 + 1]!;
+      line.setXYZ(i * 2, x, y, z);
+      line.setXYZ(i * 2 + 1, x - dx * len, y, z - dz * len);
+    }
+    this.live = true;
+    line.needsUpdate = true;
+  }
+}
+
 /** The pair of grooves a skier leaves in the snow. */
 export class SkiTrail {
   readonly mesh: THREE.Mesh;

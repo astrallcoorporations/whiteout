@@ -117,6 +117,11 @@ export const DEADLY = 46;
 const DRIFT_TIME = 1.1; // seconds of sliding for a full charge
 const DRIFT_MIN = 0.28;
 const OVERDRIVE = 24; // m/s added to the top speed by a rocket or a turbo
+const NEAR_REFILL = 2.2; // seconds a near miss knocks off the rocket recharge, more in a chain
+const NEAR_CHAIN = 2.5; // seconds between near misses that keeps a chain going
+const TALON_TOP = 7; // m/s on the top speed once T-A-L-O-N is spelled
+const TALON_RECHARGE = 5; // and the rocket refills this many times faster
+const TALON_BURN = 0.2; // share of a full boost that keeps burning, on the snow
 const STUMBLE_GRACE = 1.6; // seconds you cannot be hit again
 const RATED_AIR = 1.1; // shorter hops are just hops
 /** Seconds of riding the snow between hops before a hop pays in full. Bunny-hopping down a slope is not a line. */
@@ -260,7 +265,7 @@ export type SkiEvent =
   | { type: 'push' }
   | { type: 'touch'; impact: number }
   | { type: 'land'; quality: Quality; tier: number; air: number; peak: number; flips: number; points: number; impact: number; trick: string; gain: number }
-  | { type: 'close'; points: number }
+  | { type: 'close'; points: number; chain: number; kind: 'skim' | 'over' | 'edge' }
   | { type: 'trick'; name: string; done: boolean; count: number }
   | { type: 'gold'; id: number; chain: number }
   | { type: 'carve'; power: number; chain: number }
@@ -346,6 +351,13 @@ export class SkiPhysics {
   private sinceTurn = 0;
   /** Seconds of raised top speed from a rocket or a turbo. */
   overdrive = 0;
+  /** T-A-L-O-N spelled: rocket boost for the rest of the run. */
+  talon = false;
+  /** Near misses in a row, and how long since the last one. */
+  nearChain = 0;
+  private sinceNear = 9;
+  /** Where the skis last left the snow, for clearing a crevasse by a whisker. */
+  private takeoff = 0;
   /** On a sledge: quicker in a straight line and hard to stop, but it slides wide in the turns. */
   sled = false;
   /** -1..1: a heel dug into the snow on that side to haul the sledge round. Same sign as steer. */
@@ -492,7 +504,9 @@ export class SkiPhysics {
     this.rage = this.rageTime = this.jumpBuffer = this.sinceGround = this.gateChain = 0;
     this.goldChain = this.goldMissed = this.drift = 0;
     this.hoverWait = this.hoverLeft = this.rocketWait = this.shieldWait = this.grace = this.overdrive = this.charge = 0;
-    this.drifting = this.chute = false;
+    this.drifting = this.chute = this.talon = false;
+    this.nearChain = 0;
+    this.sinceNear = 9;
     this.rings = this.ringsTaken = this.ringsPassed = 0;
     this.fallFrom = this.blown = this.reached = this.stalled = 0;
     this.padsTaken.clear();
@@ -522,12 +536,12 @@ export class SkiPhysics {
 
   /** Back on your skis after a fall in a race, `ahead` metres on: points and adrenaline stay, the clock does not stop. */
   getUp(ahead = 3) {
-    const { points, rage, bestTrick, bestTrickPoints, ringsTaken, ringsPassed } = this;
+    const { points, rage, bestTrick, bestTrickPoints, ringsTaken, ringsPassed, talon } = this;
     const to = this.distance + ahead;
     const hole = crevasseNear(to, 3);
     const at = hole ? hole.end + 8 : to;
     this.reset(at, lineX(at) - trackCenter(at), 20);
-    Object.assign(this, { points, rage, bestTrick, bestTrickPoints, ringsTaken, ringsPassed });
+    Object.assign(this, { points, rage, bestTrick, bestTrickPoints, ringsTaken, ringsPassed, talon });
     this.grace = 2.2;
     if (course.flying) {
       // Set down on the snow you would never get off it again.
@@ -883,12 +897,18 @@ export class SkiPhysics {
       this.boost = Math.max(0, this.boost - dt);
       this.vx -= Math.sin(this.yaw) * BOOST * dt;
       this.vz -= Math.cos(this.yaw) * BOOST * dt;
+    } else if (this.talon && this.grounded) {
+      // The word is spelled: a low burn that never goes out.
+      this.vx -= Math.sin(this.yaw) * BOOST * TALON_BURN * dt;
+      this.vz -= Math.cos(this.yaw) * BOOST * TALON_BURN * dt;
     }
 
     this.pole(dt, speed, pitchIn, input.tempo ?? 0, events);
     this.edge(dt, steer, speed, events);
 
-    this.rocketWait = Math.max(0, this.rocketWait - dt);
+    this.rocketWait = Math.max(0, this.rocketWait - dt * (this.talon ? TALON_RECHARGE : 1));
+    this.sinceNear += dt;
+    if (this.sinceNear > NEAR_CHAIN) this.nearChain = 0;
     this.shieldWait = Math.max(0, this.shieldWait - dt);
     this.hoverStep(dt, !!input.brake, steer, events, input.pitch);
     this.overdrive = Math.max(0, this.overdrive - dt);
@@ -900,7 +920,7 @@ export class SkiPhysics {
       this.rocketWait = ROCKET_TIME;
       // Fired downhill it is mostly speed: less lift the more the hill falls away.
       this.vy = Math.max(this.vy, 0) + 4.5;
-      this.surge(15);
+      this.surge(this.talon ? 19 : 15);
       events.push({ type: 'rocket' });
       input = { ...input, jump: false };
     }
@@ -1122,7 +1142,7 @@ export class SkiPhysics {
     this.curtainTest(before, events);
     this.ringTest(before, events);
 
-    let cap = Math.min(84, MAX_SPEED + this.distance / 350) + (this.rageTime > 0 ? 12 : 0) + (this.overdrive > 0 ? OVERDRIVE : 0) + (this.heavy ? SLEIGH_TOP : 0);
+    let cap = Math.min(84, MAX_SPEED + this.distance / 350) + (this.rageTime > 0 ? 12 : 0) + (this.overdrive > 0 ? OVERDRIVE : 0) + (this.heavy ? SLEIGH_TOP : 0) + (this.talon ? TALON_TOP : 0);
     const flung = this.flingShare;
     if (flung > 0) cap = Math.max(cap, this.flingTop * flung + cap * (1 - flung));
     // Extra speed bleeds off when the boost ends instead of hitting a wall.
@@ -1279,7 +1299,7 @@ export class SkiPhysics {
     this.addRage(0.07 * dt);
     this.shieldWait = Math.max(0, this.shieldWait - dt);
     this.hoverWait = Math.max(0, this.hoverWait - dt);
-    this.rocketWait = Math.max(0, this.rocketWait - dt);
+    this.rocketWait = Math.max(0, this.rocketWait - dt * (this.talon ? TALON_RECHARGE : 1));
     const flung = s >= c.line.to - 4;
     if (!flung && !(input.jump && c.time > 0.25)) return;
     this.cable = null;
@@ -1404,6 +1424,7 @@ export class SkiPhysics {
 
   private leaveGround(_events: SkiEvent[]) {
     this.grounded = false;
+    this.takeoff = this.distance;
     this.drift = this.vx;
     this.hopRest = 1;
     this.airTime = this.peak = this.airRotation = this.pitchVel = 0;
@@ -1571,6 +1592,9 @@ export class SkiPhysics {
         events.push({ type: 'touch', impact: Math.min(impact, 4) });
         return;
       }
+      // Over a crevasse and down just past the far lip: that was close.
+      const hole = air > 0.3 ? crevasseNear(this.distance - 5, 5) : null;
+      if (hole && this.takeoff < hole.start && this.distance > hole.end && this.distance - hole.end < 5 && this.speed > 15) this.nearMiss('edge', events);
       // A bad landing costs speed. Only a trick you never finished puts you on your back.
       const boss = this.bossFlight;
       if (air > RATED_AIR) this.land(error, air, impact, events);
@@ -1712,14 +1736,22 @@ export class SkiPhysics {
       // Skimming past something solid, or clearing it by a whisker.
       const beside = low && o.type !== 'log' && gap < o.r + 2;
       const over = !low && gap < o.r + 0.4 && this.y < top + 1.6;
-      if ((beside || over) && this.speed > 18) {
-        const points = 50 * this.combo;
-        this.points += points;
-        this.addRage(0.1);
-        events.push({ type: 'close', points });
-      }
+      if ((beside || over) && this.speed > 18) this.nearMiss(over ? 'over' : 'skim', events);
     }
     return false;
+  }
+
+  /** Skimming something solid at speed: points, adrenaline, and a top-up of the rocket. */
+  private nearMiss(kind: 'skim' | 'over' | 'edge', events: SkiEvent[]) {
+    this.nearChain = this.sinceNear < NEAR_CHAIN ? this.nearChain + 1 : 1;
+    this.sinceNear = 0;
+    const chain = Math.min(5, this.nearChain);
+    const points = (kind === 'edge' ? 150 : 50) * this.combo * chain;
+    this.points += points;
+    this.addRage(0.1 + 0.03 * chain);
+    this.rocketWait = Math.max(0, this.rocketWait - NEAR_REFILL * (1 + 0.5 * (chain - 1)) * (kind === 'edge' ? 2 : 1));
+    this.boost = Math.max(this.boost, 0.35 + 0.15 * chain);
+    events.push({ type: 'close', points, chain, kind });
   }
 
   private goldTest(before: number, events: SkiEvent[]) {

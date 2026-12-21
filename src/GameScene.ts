@@ -4,7 +4,7 @@ import { keyFor, keyName, readKeys, type Keys } from './keys';
 import RundotGameAPI from '@series-inc/rundot-game-sdk/api';
 import { Avalanche } from './Avalanche';
 import { AvalancheView } from './AvalancheView';
-import { Afterburner, Shockwave, Debris, DiamondDust, Powder, SkiTrail, Snowfall } from './Effects';
+import { Afterburner, Shockwave, Debris, DiamondDust, GroundRush, Powder, SkiTrail, Snowfall } from './Effects';
 import { Chatter, voiceOf, type ChatterLevel, type Moment } from './banter';
 import { Friends } from './Friends';
 import { Jobs } from './jobs';
@@ -32,6 +32,7 @@ import { SkiAudio, type Song } from './SkiAudio';
 import { MAX_EDGE, RAGE_TIME, SHIELD_TIME, ROCKET_TIME, HOVER_TIME, HOVER_LAST, SURF_TIME, SkiPhysics, type CrashReason, type SkiEvent, type SkiInput } from './SkiPhysics';
 import { Skier, type Act } from './Skier';
 import { SUN_DIR, World } from './World';
+import { REWINDS, REWIND_FINE, REWIND_SHOW, Tape, thaw, type Snap } from './Rewind';
 import { drive } from './bot';
 import { ROUTE_INFO, RouteRun, type RouteEvent } from './RouteRun';
 import { TalonRun, type TalonEvent } from './TalonRun';
@@ -125,7 +126,12 @@ const REASONS: Record<CrashReason, string> = {
 /** Shadow maps can kill the WebGL context in Android WebViews, so those devices get painted shadows. */
 const SHADOW_MAPS = !/Android/i.test(navigator.userAgent);
 
-export type Button = 'jump' | 'brake' | 'focus' | 'rage' | 'hit' | 'look' | 'one' | 'dive';
+export type Button = 'jump' | 'brake' | 'focus' | 'rage' | 'hit' | 'look' | 'one' | 'dive' | 'rewind';
+
+/** Spelled one letter at a time with big tricks. The whole word is rocket boost for the rest of the run. */
+export const TALON = 'TALON';
+/** How big a landed trick has to be to light the next letter. */
+const LETTER_TIER = 2;
 
 /** How much diamond dust hangs in the air of each world: clear daylight, aurora night, golden dusk. */
 const DUST = [1, 0.7, 0.9];
@@ -175,6 +181,12 @@ export class GameScene {
   /** 1 deep in a tunnel, where there is no sunlit air. */
   private airDark = 0;
   private snowfall = new Snowfall();
+  private groundRush = new GroundRush();
+  /** Smoothed change of speed, m/s². The camera is shoved back when you surge and drawn in when you scrub. */
+  private accel = 0;
+  private lastSpeed = 0;
+  /** Sideways g being felt, eased: the camera rolls harder into a loaded carve. */
+  private gLoad = 0;
   private debris = new Debris();
   /** Secret lanes found this run, by where they start. Each says so once. */
   private lanesFound = new Set<number>();
@@ -298,6 +310,18 @@ export class GameScene {
   private roll = 0;
   private viewPitch = 0;
   private crashTimer = 0;
+  /** The last few seconds, kept for a rewind. */
+  private tape = new Tape();
+  /** Running the tape back on screen: the road back, newest first, and how far along it. */
+  private rewinding: { path: Snap[]; to: Snap; at: number; t: number } | null = null;
+  /** Rewinds left on the endless run. Races do not count them: the clock keeps running. */
+  private rewindsLeft = REWINDS;
+  /** Obstacles knocked to pieces this run, so a rewind can stand them back up. */
+  private shattered = new Set<string>();
+  /** Letters of T-A-L-O-N lit this run. */
+  private letters = 0;
+  /** The last near miss, for the pop-up. */
+  private near = { text: '', id: 0, until: 0 };
   private crashReason: CrashReason = 'landing';
   private crashFrom = new THREE.Vector3();
   private thrown = 0;
@@ -368,7 +392,7 @@ export class GameScene {
     cam.far = 260;
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.08;
-    this.scene.add(this.camera, this.hemi, this.sun, this.sun.target, this.snowfall.mesh, this.debris.mesh, this.gold.group, this.peakView.group, this.shock.group, this.burner.group, this.eagle.group, this.hunt.marker, this.podium, this.line.mesh, this.beacon.group);
+    this.scene.add(this.camera, this.hemi, this.sun, this.sun.target, this.snowfall.mesh, this.groundRush.mesh, this.debris.mesh, this.gold.group, this.peakView.group, this.shock.group, this.burner.group, this.eagle.group, this.hunt.marker, this.podium, this.line.mesh, this.beacon.group);
     this.scene.add(this.holes.group);
     this.podium.visible = false;
     this.models.forEach((m, i) => this.scene.add(m.group, this.trails[i]!.mesh));
@@ -698,6 +722,12 @@ export class GameScene {
     this.slide.mercy = (this.ease - 1) * 40;
     this.recorder.reset();
     this.chaseYaw = this.crashTimer = this.shake = this.flash = this.dip = this.dipVel = this.roll = 0;
+    this.tape.clear();
+    this.rewinding = null;
+    this.rewindsLeft = REWINDS;
+    this.shattered.clear();
+    this.letters = 0;
+    this.near = { text: '', id: this.near.id, until: 0 };
     this.runTime = 0;
     this.sinceFinish = -1;
     this.finishTimes = this.rivals.map(() => null);
@@ -1041,6 +1071,93 @@ export class GameScene {
 
   mute(): boolean {
     return this.audio.toggleMute();
+  }
+
+  /** Down and out, with a rewind there to take. */
+  private get canRewind(): boolean {
+    if (this.state !== 'playing' || !this.skier.dead || this.rewinding || this.watching !== null) return false;
+    if (this.crashTimer < 0.3 || this.sinceFinish >= 0 || this.hunt.caught) return false;
+    // Other people's races do not wait for you to go back in time.
+    if (this.online?.racing) return false;
+    if (isRace() ? this.crashTimer >= FALL_TIME : this.rewindsLeft <= 0) return false;
+    return this.tape.target() >= 0;
+  }
+
+  /** Riders Republic style: pull the run back a few seconds and try that bit again. */
+  rewind(): void {
+    if (!this.canRewind) return;
+    const at = this.tape.target();
+    const to = this.tape.get(at)!;
+    // On the endless run you get a few. In a race the clock pays: it never stopped, and it takes a fine on top.
+    if (isRace()) this.runTime += REWIND_FINE;
+    else this.rewindsLeft--;
+    const me = this.skier;
+    me.dead = false;
+    this.eagle.release(me.speed);
+    this.models[0]!.reset();
+    this.trails[0]!.clear();
+    this.rewinding = { path: this.tape.pathTo(at), to, at, t: 0 };
+    this.crashTimer = this.hitStop = this.relish = this.cinematic = 0;
+    this.shake = 0;
+    this.flash = Math.max(this.flash, 0.3);
+    this.audio.rewind();
+    buzz(this.mode, 'medium');
+    this.releaseInput();
+  }
+
+  /** The tape running back: the skier glides backwards along the road they came down. */
+  private stepRewind(dt: number) {
+    const r = this.rewinding!;
+    r.t += dt;
+    const u = Math.min(1, r.t / REWIND_SHOW);
+    // Slow to start, quick in the middle, easing into the moment it stops.
+    const k = u * u * (3 - 2 * u) * (r.path.length - 1);
+    const i = Math.min(r.path.length - 2, Math.floor(k));
+    const a = r.path[Math.max(0, i)]!;
+    const b = r.path[Math.max(0, i + 1)] ?? a;
+    const f = k - Math.max(0, i);
+    const me = this.skier;
+    me.x = a.x + (b.x - a.x) * f;
+    me.y = a.y + (b.y - a.y) * f;
+    me.z = a.z + (b.z - a.z) * f;
+    me.yaw = a.yaw + (b.yaw - a.yaw) * f;
+    me.pitch = a.pitch + (b.pitch - a.pitch) * f;
+    me.vx = me.vy = me.vz = 0;
+    me.grounded = true;
+    this.chaseYaw = me.yaw;
+    if (u >= 1) this.endRewind();
+  }
+
+  private endRewind() {
+    const r = this.rewinding!;
+    const me = this.skier;
+    thaw(me, r.to.state);
+    me.dead = false;
+    me.grace = Math.max(me.grace, 1.4);
+    this.tape.cut(r.at);
+    // Whatever you smashed after this moment is standing again, and still solid.
+    const passed = r.to.state['passed'] as Set<string> | undefined;
+    for (const id of this.shattered) {
+      if (passed?.has(id)) continue;
+      this.world.show(id);
+      this.shattered.delete(id);
+    }
+    this.letters = r.to.letters;
+    // Back up the hill is not stuck.
+    this.headway = { best: me.distance, since: 0 };
+    this.zone = zoneAt(me.distance);
+    this.slide.fallBack(me.distance);
+    this.models[0]!.reset();
+    this.trails[0]!.clear();
+    this.chaseYaw = me.yaw;
+    this.rewinding = null;
+    this.releaseInput();
+    this.events.emit('rating', {
+      title: 'Rewind',
+      detail: isRace() ? `+${REWIND_FINE} s on the clock` : this.rewindsLeft > 0 ? `${this.rewindsLeft} left` : 'Last one',
+      level: 2,
+      tone: 'nice',
+    });
   }
 
   private setState(next: GameState) {
@@ -1412,6 +1529,7 @@ export class GameScene {
     }
     if (this.online && /^Digit[1-4]$/.test(code)) this.emote(Number(code.slice(5)) - 1);
     if (code === 'KeyR') this.unleash();
+    if (code === 'KeyZ' || code === 'Backspace') this.rewind();
     if (code === 'KeyM') this.mute();
     if (code === 'KeyH') this.events.emit('clean', undefined);
     if (code === 'KeyW' || code === 'ArrowUp') this.tempo = Math.min(1, this.tempo + 0.2);
@@ -1433,6 +1551,7 @@ export class GameScene {
       if (action === 'jump' && this.state !== 'playing') return this.play();
       if (action === 'jump' && this.intro > 0) return this.endIntro();
       if (action === 'jump' && this.skier.dead) return this.skipCrash();
+      if (action === 'focus' && this.skier.dead) return this.rewind();
       if (action === 'brake' && this.state !== 'playing') return this.events.emit('menu', 'back');
       return this.press(action, true);
     }
@@ -1466,6 +1585,7 @@ export class GameScene {
     this.buttons.add(button);
     if (button === 'jump') this.jumpQueued = true;
     if (button === 'rage') this.unleash();
+    if (button === 'rewind') this.rewind();
     if (button === 'hit') this.strikeDown(0);
   }
 
@@ -1694,10 +1814,18 @@ export class GameScene {
       this.cine.wait = Math.max(0, this.cine.wait - dt);
       this.bossCam.left = this.skier.dead ? 0 : Math.max(0, this.bossCam.left - dt);
       this.towView += ((this.skier.talon && !this.firstPerson ? 1 : 0) - this.towView) * (1 - Math.exp(-3 * dt));
-      this.accumulator += gameDt;
-      while (this.accumulator >= STEP) {
-        this.accumulator -= STEP;
-        this.fixedStep();
+      if (this.rewinding) {
+        // Everyone else holds still while the tape runs back, so it costs nobody any time.
+        this.accumulator = 0;
+        this.stepRewind(dt);
+      } else {
+        this.accumulator += gameDt;
+        while (this.accumulator >= STEP) {
+          this.accumulator -= STEP;
+          this.fixedStep();
+        }
+        const me = this.skier;
+        if (!me.dead && this.intro <= 0 && this.countdown <= 0 && this.watching === null && this.sinceFinish < 0) this.tape.record(gameDt, me, this.letters, !!course.flying);
       }
       if (this.skier.dead) {
         this.crashTimer += dt;
@@ -1742,7 +1870,7 @@ export class GameScene {
     this.holes.update(gameDt);
     // At 400 km/h the skis trail white-hot sparks.
     const flung = p.dead || p.plunge ? 0 : p.flingShare;
-    this.burner.update(gameDt, this.time, p.dead || (p.plunge && !p.sled) ? 0 : Math.max(flung, p.hoverLeft > 0 ? 1 : p.drifting ? 0.3 + p.charge * 0.35 : p.overdrive > 0 || p.rageTime > 0 ? 1 : 0), p, flung > 0.05 ? 1 : p.drifting ? p.charge : -1);
+    this.burner.update(gameDt, this.time, p.dead || (p.plunge && !p.sled) ? 0 : Math.max(flung, p.hoverLeft > 0 ? 1 : p.drifting ? 0.3 + p.charge * 0.35 : p.overdrive > 0 || p.rageTime > 0 ? 1 : p.talon ? 0.55 : 0), p, flung > 0.05 ? 1 : p.drifting ? p.charge : -1);
     this.beacon.update(p.distance, this.time, this.state === 'playing' && !p.dead && this.cine.left <= 0 && this.sinceFinish < 0);
     this.line.update(p.distance, p.speed, this.time, this.state === 'playing' && !p.dead ? this.focusShown : 0);
     const peak = peakNear(p.distance, PEAK_WARNING + 40, 60);
@@ -1750,6 +1878,9 @@ export class GameScene {
     const riding = this.state === 'playing' && !p.dead;
     const rush = riding ? Math.min(1, Math.max(0, p.speed - 24) / 36 + (p.overdrive > 0 ? 0.35 : 0)) : 0;
     this.snowfall.update(this.time, eye, p, riding ? 0.018 + rush * 0.07 : 0, rush);
+    // The snow surface streaming under you: from a brisk cruise up, brighter the faster you go.
+    const skim = riding && p.grounded && p.surf <= 0 && !course.flying && this.cine.left <= 0 ? THREE.MathUtils.clamp((p.speed - 18) / 40, 0, 1) : 0;
+    this.groundRush.update(p, skim * this.powder.density, (x, z) => groundUnder(x, z, p.y));
     this.dust?.update(eye, this.time % 1000, this.sun.color, (1 - this.airDark) * DUST[this.zone % ZONES.length]!);
 
     this.audio.update({
@@ -2625,11 +2756,31 @@ export class GameScene {
     this.powder.burst(this.crashFrom, 70, 13, 1.1, new THREE.Vector3(me.vx * 0.3, 2, me.vz * 0.3));
   }
 
+  /** A big trick landed: the next letter of T-A-L-O-N lights. Returns true when that spelled the word. */
+  private lightLetter(): boolean {
+    const me = this.skier;
+    if (me.talon || this.letters >= TALON.length || course.flying) return false;
+    this.letters++;
+    this.audio.letter(this.letters);
+    if (this.letters < TALON.length) return false;
+    me.talon = true;
+    me.rocketWait = 0;
+    me.surge(12);
+    this.audio.talon();
+    this.flash = Math.max(this.flash, 0.5);
+    this.shake = Math.max(this.shake, 0.4);
+    this.hitStop = Math.max(this.hitStop, 0.08);
+    buzz(this.mode, 'heavy');
+    this.events.emit('rating', { title: 'T-A-L-O-N', detail: 'Rocket boost for the rest of the run', level: 4, tone: 'insane' });
+    return true;
+  }
+
   /** Blow an obstacle apart in the direction of travel. */
   private shatter(o: Obstacle, pieces: number) {
     const me = this.skier;
     const at = new THREE.Vector3(o.x, o.y + 0.6, o.z);
     if (o.type === 'log') at.x = me.x;
+    this.shattered.add(o.id);
     const carry = new THREE.Vector3(me.vx, me.vy + 4, me.vz);
     this.world.hide(o.id);
     this.slide.boulders = this.slide.boulders.filter((b) => b.id !== o.id);
@@ -2690,6 +2841,7 @@ export class GameScene {
         if (e.trick) this.jobs.add('trick');
         if (e.trick) this.stomp(e.tier, e.trick.split(' + ').length);
         this.audio.rating(e.tier);
+        if (e.tier >= LETTER_TIER && this.lightLetter()) break;
         if (e.trick || e.tier >= 2) this.shoutNear('trick');
         this.events.emit('rating', {
           title: e.trick || (e.quality === 'perfect' && e.tier === 0 ? 'Perfect' : TIERS[e.tier]!),
@@ -2962,10 +3114,12 @@ export class GameScene {
         break;
       case 'carve':
         this.audio.whoosh(this.steer > 0 ? -0.5 : 0.5, 0.5 + e.power * 0.5);
-        this.punch = Math.max(this.punch, 4 * e.power);
-        this.shake = Math.max(this.shake, 0.05 * e.power);
-        this.dipVel += 1.2 * e.power;
-        this.puffAtFeet(Math.round(26 * e.power), 5 + 5 * e.power);
+        // The skis spring out of the turn: a kick in the lens, a thump through the legs, and a fan of snow.
+        this.punch = Math.max(this.punch, 3 + 5 * e.power + e.chain * 0.6);
+        this.shake = Math.max(this.shake, 0.04 + 0.07 * e.power);
+        this.dipVel += 1.6 * e.power;
+        this.puffAtFeet(Math.round(20 + 34 * e.power), 6 + 6 * e.power);
+        if (e.power > 0.6) buzz(this.mode, 'light');
         break;
       case 'gold': {
         this.jobs.add('gold');
@@ -2996,11 +3150,15 @@ export class GameScene {
         this.punch = Math.max(this.punch, 3 + e.count);
         buzz(this.mode, 'light');
         break;
-      case 'close':
-        this.audio.close();
-        this.punch = Math.max(this.punch, 5);
-        buzz(this.mode, 'light');
+      case 'close': {
+        this.audio.close(e.chain);
+        if (e.chain > 1 || e.kind === 'edge') this.audio.boost(0.25 + 0.1 * Math.min(5, e.chain));
+        this.punch = Math.max(this.punch, 5 + Math.min(5, e.chain));
+        buzz(this.mode, e.kind === 'edge' ? 'medium' : 'light');
+        const name = e.kind === 'edge' ? 'Whisker' : e.kind === 'over' ? 'Close shave' : 'Near miss';
+        this.near = { text: e.chain > 1 ? `${name} x${Math.min(5, e.chain)}` : name, id: this.near.id + 1, until: this.time + 1.1 };
         break;
+      }
       case 'pass':
         this.audio.whoosh(e.dx > 0 ? -0.8 : 0.8, THREE.MathUtils.clamp(1 - (Math.abs(e.dx) - 1) / 7, 0.1, 1));
         break;
@@ -3403,6 +3561,14 @@ export class GameScene {
     const ease = (rate: number) => 1 - Math.exp(-rate * dt);
     const riding = this.state === 'playing' && !p.dead;
     const fast = Math.min(1, p.speed / 56);
+    // Surges and scrubs, felt as g: the camera is left behind by a burst of speed and catches up when you slow.
+    if (dt > 0) {
+      const change = riding ? THREE.MathUtils.clamp((p.speed - this.lastSpeed) / dt, -40, 40) : 0;
+      this.accel += (change - this.accel) * ease(6);
+    }
+    this.lastSpeed = p.speed;
+    this.gLoad += ((riding && p.grounded ? Math.min(2.5, p.load) : 0) - this.gLoad) * ease(5);
+    const surge = THREE.MathUtils.clamp(this.accel, -12, 24);
     // Snow talks through the skis: ice chatters hard, a tuck rides it smoother.
     // Past about 150 km/h the skis start to buck: the shake climbs steeply, in the air too, and big air buffets.
     this.hyper += ((riding ? THREE.MathUtils.clamp((p.speed - 42) / 30, 0, 1) : 0) - this.hyper) * ease(3);
@@ -3422,13 +3588,14 @@ export class GameScene {
     const power = riding ? (p.overdrive > 0 ? 1 : 0) + (p.boost > 0 ? 0.35 : 0) + (p.rageTime > 0 ? 0.5 : 0) + p.flingShare * 1.4 : 0;
     this.thrust += (Math.min(1.4, power) - this.thrust) * ease(power > this.thrust ? 9 : 2.2);
     this.focusShown += ((this.focusing ? 1 : 0) - this.focusShown) * ease(9);
-    const fov = this.baseFov + fast * fast * (this.firstPerson ? 26 : 15) + this.locked * 5 + (p.drifting ? 3 + p.charge * 5 : 0) + this.thrust * (this.firstPerson ? 11 : 8) + this.punch * (this.firstPerson ? 1 : 0.6) - this.focusShown * 15 - (this.firstPerson ? 0 : this.aloft * 8) + (p.rageTime > 0 ? 9 : 0) + (this.firstPerson ? 8 + this.float * 9 : 0) + this.hyper * this.hyper * (this.firstPerson ? 10 : 7);
+    const fov = this.baseFov + fast * fast * (this.firstPerson ? 26 : 19) + surge * (this.firstPerson ? 0.32 : 0.26) + this.locked * 5 + (p.drifting ? 3 + p.charge * 5 : 0) + this.thrust * (this.firstPerson ? 11 : 8) + this.punch * (this.firstPerson ? 1 : 0.6) - this.focusShown * 15 - (this.firstPerson ? 0 : this.aloft * 8) + (p.rageTime > 0 ? 9 : 0) + (this.firstPerson ? 8 + this.float * 9 : 0) + this.hyper * this.hyper * (this.firstPerson ? 10 : 7);
     // Up there a longer lens: the rider big, the mountains close behind.
     this.aloft += ((riding && (p.chute || p.hoverLeft > 0) ? 1 : 0) - this.aloft) * ease(2.5);
     this.soar += ((riding && p.hoverLeft > 0 ? 1 : 0) - this.soar) * ease(3);
     const staged = this.intro > 0 || this.sinceFinish >= 0;
     // A long lens for whatever is being carried off back there.
-    const lens = prey ? THREE.MathUtils.clamp(52 - prey.distanceTo(cam.position) * 0.4, 20, 50) : fov;
+    // Wide enough to feel the wind, never so wide the world turns into a fishbowl.
+    const lens = prey ? THREE.MathUtils.clamp(52 - prey.distanceTo(cam.position) * 0.4, 20, 50) : Math.min(fov, this.baseFov + (this.firstPerson ? 50 : 40));
     cam.fov += ((p.dead || staged ? this.baseFov - 6 : lens) - cam.fov) * ease(this.punch > 1 ? 14 : 6);
     cam.updateProjectionMatrix();
 
@@ -3561,7 +3728,7 @@ export class GameScene {
       this.gazeYaw += (p.yaw - this.steer * (p.grounded ? 0.2 : 0.08) - this.gazeYaw) * ease(9);
       cam.rotation.order = 'YXZ';
       // Through your own eyes the whole world goes round.
-      cam.rotation.set(this.gazePitch + (p.sled ? 0.05 : -0.19 + fast * 0.04 - this.float * 0.06) + this.dip * 0.34, this.gazeYaw - (this.eyesOn ? this.glance.x * 0.6 : 0), this.roll * 0.85);
+      cam.rotation.set(this.gazePitch + (p.sled ? 0.05 : -0.19 + fast * 0.04 - this.float * 0.06) + this.dip * 0.34, this.gazeYaw - (this.eyesOn ? this.glance.x * 0.6 : 0), this.roll * (0.85 + Math.min(1.5, this.gLoad) * 0.1));
       // Always somewhere down the hill. Only the mouse can make you stare at your boots.
       cam.rotation.x = THREE.MathUtils.clamp(cam.rotation.x, -0.78, 0.6) - (this.eyesOn ? this.glance.y * 0.5 : 0);
       if (spin) cam.quaternion.slerp(this.models[0]!.group.quaternion, this.spinView);
@@ -3569,7 +3736,7 @@ export class GameScene {
     }
 
     // Chase camera follows the line of travel, not the skier's spin, so tricks stay readable.
-    const back = (p.heavy ? 5.6 : p.sled ? 4.4 : 4.2) + (p.chute ? 4.2 : 0) + this.towView * 4.5 - (p.hoverLeft > 0 ? 0.5 : 0) + fast * 0.7 + (p.grounded ? 0 : p.move ? 1.9 : 1) + this.punch * 0.05 + this.thrust * 1.3 - this.locked * 2.1 - this.focusShown * 0.7;
+    const back = (p.heavy ? 5.6 : p.sled ? 4.4 : 4.2) + (p.chute ? 4.2 : 0) + this.towView * 4.5 - (p.hoverLeft > 0 ? 0.5 : 0) + fast * 0.7 + Math.max(0, surge) * 0.035 + (p.grounded ? 0 : p.move ? 1.9 : 1) + this.punch * 0.05 + this.thrust * 1.3 - this.locked * 2.1 - this.focusShown * 0.7;
     const cos = Math.cos(this.chasePitch);
     const sin = Math.sin(this.chasePitch);
     const x = p.x - fx * cos * back;
@@ -3577,7 +3744,7 @@ export class GameScene {
     const ground = height(x, z);
     const floor = p.surf > 0 ? p.y - 1 : Math.max(ground, tunnelAt(-z) ? ground : surfaceHeight(x, z));
     // Sinks closer to the snow with speed, which makes the ground rush.
-    let y = Math.max(p.y - sin * back + 3.35 + (p.heavy ? 0.85 : p.sled ? 0.45 : 0) - fast * 0.35 + (p.chute ? 1.6 : 0) - this.towView * 2.2 + this.soar * 2.3 - this.thrust * 0.3 - this.locked * 0.85 + this.dip * 0.95, floor + 0.9);
+    let y = Math.max(p.y - sin * back + 3.35 + (p.heavy ? 0.85 : p.sled ? 0.45 : 0) - fast * fast * 0.8 + (p.chute ? 1.6 : 0) - this.towView * 2.2 + this.soar * 2.3 - this.thrust * 0.3 - this.locked * 0.85 + this.dip * 0.95, floor + 0.9);
     if (tunnelAt(-z)) y = Math.min(y, rimHeight(x, z) + TUNNEL_ROOF - 2);
     cam.position.set(x + jitter(), y + jitter(), z);
     // Snow close behind pushes the camera up onto the rider's shoulder and keeps it out in the open.
@@ -3608,7 +3775,8 @@ export class GameScene {
       focus.sub(cam.position).lerp(aim, gaze).add(cam.position);
     }
     cam.lookAt(focus);
-    cam.rotateZ(this.roll * 0.42);
+    // A loaded carve leans the whole view with you.
+    cam.rotateZ(this.roll * (0.42 + Math.min(1.5, this.gLoad) * 0.12));
     this.golden = 0;
     if (this.cine.left > 0) this.swingRound(cam);
     else if (this.bossCam.left > 0) this.bossSwing(cam);
@@ -3812,6 +3980,10 @@ export class GameScene {
       place: this.place(),
       racers,
       talk: this.talkLine(racers),
+      letters: course.flying ? -1 : this.letters,
+      talon: p.talon,
+      near: this.time < this.near.until ? { text: this.near.text, id: this.near.id } : null,
+      rewind: this.rewinding ? 'running' : this.canRewind ? (isRace() ? 'race' : `${this.rewindsLeft}`) : null,
     });
   }
 
@@ -3859,10 +4031,10 @@ export class GameScene {
     this.post.render({
       sun,
       sunColor: this.sun.color,
-      blur: riding && this.cinematic <= 0 ? fast * fast * 0.06 + (p.rageTime > 0 ? 0.05 : 0) + this.thrust * 0.05 + this.hyper * 0.02 : 0,
+      blur: riding && this.cinematic <= 0 ? fast * fast * 0.08 + Math.max(0, this.accel - 6) * 0.0025 + (p.rageTime > 0 ? 0.05 : 0) + this.thrust * 0.05 + this.hyper * 0.02 : 0,
       amber: this.zone % ZONES.length === 2 ? 1 : 0,
       golden: riding && this.cine.left > 0 ? this.golden : 0,
-      rush: riding && this.cine.left <= 0 && this.cinematic <= 0 ? THREE.MathUtils.clamp((p.speed - 38) / 40, 0, 0.55) + this.hyper * 0.35 + this.thrust * 0.5 + this.draft * 0.45 + (this.skier.move ? 0.35 : 0) : 0,
+      rush: riding && this.cine.left <= 0 && this.cinematic <= 0 ? THREE.MathUtils.clamp((p.speed - 28) / 40, 0, 0.7) + Math.max(0, this.accel - 8) * 0.012 + this.hyper * 0.35 + this.thrust * 0.5 + this.draft * 0.45 + (this.skier.move ? 0.35 : 0) : 0,
       frost: this.state === 'playing' ? p.frost : 0,
       rage: riding ? Math.min(1, p.rageTime * 2) : 0,
       danger: riding && this.slide.active ? this.danger : 0,
