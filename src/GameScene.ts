@@ -1705,6 +1705,7 @@ export class GameScene {
       surfing: p.surf > 0,
       eyes: this.firstPerson,
       bells: p.heavy,
+      beat: p.heavy ? this.models[0]!.gallops : undefined,
       sledge: p.sledge,
       heel: Math.abs(p.heel),
     });
@@ -2955,6 +2956,7 @@ export class GameScene {
   /** Rooster tails. Everyone leaves one, so the racers ahead kick snow back at you. */
   private spray(dt: number) {
     if (this.state !== 'playing' || dt === 0 || this.countdown > 0 || course.flying) return;
+    this.hooves();
     [this.skier, ...this.rivals.map((r) => r.skier)].forEach((p, i) => {
       if (p.dead || !p.grounded || p.speed < 6) return;
       if (i && Math.abs(p.distance - this.skier.distance) > 140) return;
@@ -2974,9 +2976,9 @@ export class GameScene {
         const sin = Math.sin(p.yaw);
         const back = 0.4 + Math.random() * 0.8;
         this.powder.spawn(
-          p.x + cos * side * 0.22 + sin * back,
+          p.x + cos * side * (p.heavy ? 0.38 : 0.22) + sin * back,
           p.y + 0.08,
-          p.z - sin * side * 0.22 + cos * back,
+          p.z - sin * side * (p.heavy ? 0.38 : 0.22) + cos * back,
           p.vx * 0.62 + cos * out,
           p.vy * 0.62 + 1.2 + Math.random() * (1.5 + carve * 6.5 + (p.drifting ? 4 : 0)),
           p.vz * 0.62 - sin * out,
@@ -3067,6 +3069,37 @@ export class GameScene {
       const [x, y, z] = bow ? at((Math.random() - 0.5) * 0.7, -0.95, p.y + 0.2) : at((Math.random() - 0.5) * 0.8, 0.9 + Math.random() * 1.2, p.y + 0.1 + Math.random() * 0.2);
       this.powder.spawn(x, y, z, p.vx * (bow ? 0.7 : 0.36) + (Math.random() - 0.5) * 2, p.vy * 0.4 + (bow ? 2.4 : 1) + Math.random() * 1.8, p.vz * (bow ? 0.7 : 0.36) + (Math.random() - 0.5) * 2, 0.3 + Math.random() * 0.4, 0.8 + Math.random(), 0.36, 4, 2.2);
     }
+  }
+
+  /** The sleigh team kicks up a spurt of snow from every hoof that comes down, and you hear it land. */
+  private hooves() {
+    const me = this.skier;
+    const steps = this.models[0]!.hoofSteps();
+    if (!steps.length || me.dead) return;
+    const powder = me.snow === 'powder' ? 1.6 : me.snow === 'ice' ? 0.3 : 1;
+    const fast = Math.min(1, me.speed / 30);
+    steps.forEach((s, k) => {
+      const at = s.at;
+      // Thrown up and back off the hoof as it digs in.
+      const n = Math.round((3 + 6 * fast) * powder * this.powder.density);
+      for (let i = 0; i < n; i++) {
+        this.powder.spawn(
+          at.x + (Math.random() - 0.5) * 0.12,
+          at.y + 0.04,
+          at.z + (Math.random() - 0.5) * 0.12,
+          me.vx * (0.55 + Math.random() * 0.2) + (Math.random() - 0.5) * 2.5,
+          1.2 + Math.random() * (2 + 3 * fast),
+          me.vz * (0.55 + Math.random() * 0.2) + (Math.random() - 0.5) * 2.5,
+          0.12 + Math.random() * 0.2,
+          0.35 + Math.random() * 0.45,
+          0.7,
+          2.6,
+          1.4,
+        );
+      }
+      // A few footfalls a frame at most, or the drumming turns to mush.
+      if (k < 4) this.audio.hoof(me.speed, 0.8);
+    });
   }
 
   /** Braking shoves the mountain aside: a wall of snow off each ski, a heap rolling ahead of the tips, and lumps flying. */
@@ -3259,7 +3292,7 @@ export class GameScene {
       // The neck steadies the head: it follows the line of travel, looks into turns and over lips, and ducks on landings.
       this.models[0]!.eye(cam.position);
       const on = p.sled ? 0.3 : 0.2;
-      const head = new THREE.Vector3(p.x - Math.sin(p.yaw) * on, p.y + (p.sled ? 1.12 : 1.56) + this.dip * 0.95 - this.locked * (p.sled ? 0.3 : 0.2) + Math.sin(p.pitch) * on, p.z - Math.cos(p.yaw) * on);
+      const head = new THREE.Vector3(p.x - Math.sin(p.yaw) * on, p.y + (p.heavy ? 1.46 : p.sled ? 1.12 : 1.56) + this.dip * 0.95 - this.locked * (p.sled ? 0.3 : 0.2) + Math.sin(p.pitch) * on, p.z - Math.cos(p.yaw) * on);
       // In a trick or a hand flip the head goes round with the body. Eased in and out so it never snaps.
       const spinning = !p.grounded && !p.cable && (p.move !== null || p.turnedOver > 0.3) ? 1 : 0;
       this.spinView += (spinning - this.spinView) * ease(spinning ? 12 : 7);
@@ -3285,7 +3318,7 @@ export class GameScene {
     }
 
     // Chase camera follows the line of travel, not the skier's spin, so tricks stay readable.
-    const back = (p.sled ? 4.4 : 4.2) + (p.chute ? 4.2 : 0) - (p.hoverLeft > 0 ? 0.5 : 0) + fast * 0.7 + (p.grounded ? 0 : p.move ? 1.9 : 1) + this.punch * 0.05 + this.thrust * 1.3 - this.locked * 2.1 - this.focusShown * 0.7;
+    const back = (p.heavy ? 5.6 : p.sled ? 4.4 : 4.2) + (p.chute ? 4.2 : 0) - (p.hoverLeft > 0 ? 0.5 : 0) + fast * 0.7 + (p.grounded ? 0 : p.move ? 1.9 : 1) + this.punch * 0.05 + this.thrust * 1.3 - this.locked * 2.1 - this.focusShown * 0.7;
     const cos = Math.cos(this.chasePitch);
     const sin = Math.sin(this.chasePitch);
     const x = p.x - fx * cos * back;
@@ -3293,7 +3326,7 @@ export class GameScene {
     const ground = height(x, z);
     const floor = p.surf > 0 ? p.y - 1 : Math.max(ground, tunnelAt(-z) ? ground : surfaceHeight(x, z));
     // Sinks closer to the snow with speed, which makes the ground rush.
-    let y = Math.max(p.y - sin * back + 3.35 + (p.sled ? 0.45 : 0) - fast * 0.35 + (p.chute ? 1.6 : 0) + this.soar * 2.3 - this.thrust * 0.3 - this.locked * 0.85 + this.dip * 0.95, floor + 0.9);
+    let y = Math.max(p.y - sin * back + 3.35 + (p.heavy ? 0.85 : p.sled ? 0.45 : 0) - fast * 0.35 + (p.chute ? 1.6 : 0) + this.soar * 2.3 - this.thrust * 0.3 - this.locked * 0.85 + this.dip * 0.95, floor + 0.9);
     if (tunnelAt(-z)) y = Math.min(y, rimHeight(x, z) + TUNNEL_ROOF - 2);
     cam.position.set(x + jitter(), y + jitter(), z);
     // Snow close behind pushes the camera up onto the rider's shoulder and keeps it out in the open.
