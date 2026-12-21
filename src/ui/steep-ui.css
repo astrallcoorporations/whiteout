@@ -546,3 +546,341 @@
     margin-top: clamp(70px, 12vh, 130px);
   }
 }
+
+/* ==================================================================================
+ * Home: Steep's menu, quietly. A bar of tabs across the top, the events as a column of
+ * translucent rows down the left, the open event's card beside them.
+ * ================================================================================== */
+
+.home {
+  justify-content: flex-start;
+  gap: 3.5vh;
+  padding: 0 0 calc(3vh + var(--bottom));
+  background: linear-gradient(
+    90deg,
+    rgba(7, 14, 32, 0.78),
+    rgba(7, 14, 32, 0.45) 42%,
+    rgba(7, 14, 32, 0.08) 72%,
+    transparent
+  );
+}
+
+.home .topbar {
+  display: flex;
+  align-items: center;
+  gap: 3vw;
+  padding: calc(12px + var(--top)) calc(4vw + var(--right)) 12px calc(4vw + var(--left));
+  background: rgba(7, 14, 32, 0.78);
+  border-bottom: 2px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.home .topbar h1 {
+  margin: 0;
+  font-size: 30px;
+  font-style: italic;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.top-tabs {
+  flex: 1;
+  display: flex;
+  gap: 4px;
+}
+
+.top-tabs button {
+  min-height: 46px;
+  padding: 0 18px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  font-size: 18px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.62;
+  transition:
+    opacity 120ms,
+    background 120ms,
+    border-color 120ms;
+}
+
+.top-tabs button:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.top-tabs button[aria-selected='true'] {
+  border-bottom-color: var(--gold);
+  background: rgba(255, 255, 255, 0.12);
+  opacity: 1;
+}
+
+.top-stars {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.home main {
+  width: auto;
+  padding: 0 calc(4vw + var(--right)) 0 calc(4vw + var(--left));
+}
+
+.home main.events {
+  display: grid;
+  grid-template-columns: minmax(220px, 300px) minmax(0, 560px);
+  align-items: start;
+  gap: 2.4vw;
+}
+
+.event-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: calc(100vh - 190px);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: none;
+}
+
+.event-list button {
+  width: 100%;
+  min-height: 40px;
+  display: grid;
+  grid-template-columns: 34px 1fr auto;
+  align-items: center;
+  padding: 0 18px 0 14px;
+  border: 0;
+  border-left: 3px solid transparent;
+  background: rgba(7, 14, 32, 0.5);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  font-size: 17px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.08em;
+  text-align: left;
+  text-transform: uppercase;
+  transition:
+    background 120ms,
+    color 120ms,
+    border-color 120ms,
+    transform 120ms;
+}
+
+.event-list button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2);
+  transform: translateX(3px);
+}
+
+.event-list button[aria-pressed='true'] {
+  border-left-color: var(--gold);
+  background: rgba(246, 249, 255, 0.95);
+  color: #0b1428 !important;
+  text-shadow: none;
+  transform: translateX(5px);
+}
+
+.event-list button:disabled {
+  opacity: 0.35;
+  filter: grayscale(0.6);
+  cursor: default;
+}
+
+.event-list .n {
+  font-size: 15px;
+  opacity: 0.6;
+}
+
+.event-list .special .n {
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  color: var(--gold);
+  opacity: 1;
+}
+
+.event-list .special[aria-pressed='true'] .n {
+  color: #a8740a;
+}
+
+.event-list .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The list does what the number row and the arrows did. */
+.home main.events .tiles,
+.home main.events .turn {
+  display: none;
+}
+
+/* The open event: a big white card cut on the slant, the colour strip over it. */
+.home .match {
+  box-shadow: 0 12px 36px rgba(4, 8, 20, 0.3);
+}
+
+.home .match-name > p:first-child {
+  letter-spacing: 0.24em;
+}
+
+.home .kit {
+  margin-top: 18px;
+}
+
+.home .kit .cta {
+  min-height: 60px;
+  font-size: 30px !important;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+}
+
+.home .kit .text-btn,
+.home .rides button {
+  font-size: 18px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.home .jobs {
+  margin-top: 12px;
+}
+
+.home footer {
+  display: none;
+}
+
+/* Options and wardrobe open in the same big panel. */
+.home .settings,
+.home .wardrobe {
+  width: min(600px, 100%);
+  margin-left: calc(4vw + var(--left));
+  padding: 20px 26px 18px;
+  border-top: 3px solid var(--gold);
+  box-shadow: 0 12px 36px rgba(4, 8, 20, 0.3);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.home .settings {
+  background: rgba(246, 249, 255, 0.92);
+  color: #0b1428;
+  text-shadow: none;
+}
+
+.home .settings button {
+  color: #0b1428;
+  text-shadow: none;
+}
+
+.home .settings .settings-heading,
+.home .wardrobe h2 {
+  margin: 0 0 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(127, 140, 170, 0.3);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.home .settings .volume input::-webkit-slider-runnable-track {
+  height: 3px;
+  background: rgba(11, 20, 40, 0.28);
+}
+
+.home .wardrobe {
+  margin-left: 0;
+  background: rgba(7, 14, 32, 0.7);
+}
+
+.home .wardrobe h3 {
+  font-size: 14px;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+/* Upright screens: one column, the events as a strip you swipe. */
+@media (max-aspect-ratio: 1 / 1) {
+  .home .topbar {
+    flex-wrap: wrap;
+    gap: 6px 16px;
+  }
+
+  .home .topbar h1 {
+    font-size: 32px;
+  }
+
+  .top-tabs {
+    order: 3;
+    flex-basis: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .top-tabs button {
+    min-height: 48px;
+    padding: 0 14px;
+    font-size: 18px !important;
+  }
+
+  .home main.events {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .event-list {
+    flex-direction: row;
+    max-height: none;
+    overflow-x: auto;
+  }
+
+  .event-list li {
+    flex: none;
+  }
+
+  .event-list button {
+    width: auto;
+    grid-template-columns: auto auto;
+    gap: 8px;
+    min-height: 48px;
+    font-size: 17px !important;
+  }
+
+  .event-list .stars {
+    display: none;
+  }
+
+  .event-list button[aria-pressed='true'] {
+    transform: none;
+  }
+
+  .home .kit .cta {
+    min-height: 54px;
+    font-size: 26px !important;
+  }
+}
+
+@media (max-height: 760px) and (min-aspect-ratio: 1 / 1) {
+  .event-list button {
+    min-height: 34px;
+    font-size: 15px !important;
+  }
+
+  .home .kit .cta {
+    min-height: 50px;
+    font-size: 24px !important;
+  }
+}
