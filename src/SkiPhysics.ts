@@ -1,3 +1,4 @@
+import { PAD_BOOST, PAD_KICK, PAD_OVERDRIVE, onPad, padsNear } from './boostSnow';
 import {
   CHUNK_LEN,
   course,
@@ -6,6 +7,17 @@ import {
   featuresNear,
   gatesOf,
   halfAt,
+  inLane,
+  curtainS,
+  CURTAIN_SPEED,
+  laneFloor,
+  secretAt,
+  laneCenter,
+  laneHole,
+  offGroomed,
+  SECRET_HALF,
+  SECRET_WALL,
+  strayAt,
   goldAt,
   goldIndex,
   cableNear,
@@ -177,6 +189,8 @@ export type SkiEvent =
   | { type: 'board' }
   | { type: 'unboard'; flung: boolean }
   | { type: 'rocket' }
+  | { type: 'padBoost'; x: number; s: number; power: number }
+  | { type: 'curtain'; s: number; broke: boolean }
   | { type: 'hover' }
   | { type: 'chute' }
   | { type: 'gust' }
@@ -311,6 +325,8 @@ export class SkiPhysics {
   private hopRest = 1;
   private gateChain = 0;
   private passed = new Set<string>();
+  /** Boost streaks already paid out this run. */
+  private padsTaken = new Set<string>();
 
   constructor() {
     this.reset();
@@ -335,6 +351,7 @@ export class SkiPhysics {
     this.drifting = this.chute = false;
     this.rings = this.ringsTaken = this.ringsPassed = 0;
     this.fallFrom = this.blown = this.reached = this.stalled = 0;
+    this.padsTaken.clear();
     this.cable = null;
     this.cableRest = 0;
     this.carve = this.carveSide = this.carveChain = 0;
@@ -518,7 +535,7 @@ export class SkiPhysics {
 
   /** 0 on the corduroy, 1 a few metres out into the untracked stuff. */
   private offPiste(): number {
-    const off = Math.abs(this.x - trackCenter(this.distance)) - halfAt(this.distance) - 1;
+    const off = offGroomed(this.x, this.distance) - 1;
     return off > 0 ? Math.min(1, off / 4) : 0;
   }
 
@@ -785,8 +802,9 @@ export class SkiPhysics {
 
     // Too slow to hold a line up on a bank: slip back down to the run instead of hanging there.
     if (this.grounded && this.speed < 20 && this.surf <= 0) {
-      const side = this.x - trackCenter(-this.z);
-      const over = Math.abs(side) - halfAt(-this.z) * 0.4;
+      const lane = inLane(this.x, -this.z, SECRET_WALL + 2);
+      const side = this.x - (lane ? lane.x : trackCenter(-this.z));
+      const over = Math.abs(side) - (lane ? SECRET_HALF * 0.5 : halfAt(-this.z) * 0.4);
       if (over > 0) {
         const slip = Math.min(1, over / 4);
         this.x -= Math.sign(side) * 8 * slip * dt;
@@ -813,8 +831,9 @@ export class SkiPhysics {
     // The valley walls turn you back long before you leave the mountain.
     const mid = trackCenter(-this.z);
     const out = this.x - mid;
-    if (Math.abs(out) > VALLEY) {
-      this.x = mid + Math.sign(out) * VALLEY;
+    const valley = strayAt(-this.z, VALLEY);
+    if (Math.abs(out) > valley) {
+      this.x = mid + Math.sign(out) * valley;
       if (this.vx * out > 0) this.vx *= -0.25;
     }
 
@@ -822,7 +841,7 @@ export class SkiPhysics {
     this.clearance = this.y - (this.surf > 0 ? ground : this.top(this.x, this.z));
 
     // Too far below the rim of a crevasse: you are not making it out.
-    if (this.surf <= 0 && this.clearance < -3 && crevasseNear(-this.z, 1)) {
+    if (this.surf <= 0 && this.clearance < -3 && (crevasseNear(-this.z, 1) || laneHole(this.x, -this.z) > 0.3)) {
       events.push(this.kill('crevasse'));
       return events;
     }
@@ -865,6 +884,8 @@ export class SkiPhysics {
     if (this.surf <= 0) this.hitTest(events);
     this.gateTest(before, events);
     this.goldTest(before, events);
+    this.padTest(events);
+    this.curtainTest(before, events);
     this.ringTest(before, events);
 
     const cap = Math.min(84, MAX_SPEED + this.distance / 350) + (this.rageTime > 0 ? 12 : 0) + (this.overdrive > 0 ? OVERDRIVE : 0) + (this.heavy ? SLEIGH_TOP : 0);
@@ -947,7 +968,9 @@ export class SkiPhysics {
     } else this.stalled += dt;
     if (!this.grounded || this.stalled < 1.3) return;
     const ahead = s + 12;
-    const dx = trackCenter(ahead) - this.x;
+    // Stuck in a secret lane's mouth with the ice still whole: back out onto the run, not into the pane again.
+    const lane = secretAt(ahead);
+    const dx = (lane && ahead < curtainS(lane.plan) + 4 ? trackCenter(ahead) : laneCenter(this.x, ahead)) - this.x;
     const len = Math.hypot(dx, 12);
     this.vx = (dx / len) * 15;
     this.vz = (-12 / len) * 15;
@@ -1314,6 +1337,40 @@ export class SkiPhysics {
         this.addRage(0.016);
         events.push({ type: 'gold', id: g.id, chain: this.goldChain });
       } else if (++this.goldMissed > 1) this.goldChain = 0;
+    }
+  }
+
+  /** Into a secret lane's cracked-ice pane: fast enough and it shatters, too slow and it throws you back out. */
+  private curtainTest(before: number, events: SkiEvent[]) {
+    const lane = secretAt(this.distance);
+    if (!lane) return;
+    const s = curtainS(lane.plan);
+    if (before >= s || this.distance < s || Math.abs(this.x - lane.x) > SECRET_HALF + 0.6 || this.y > laneFloor(lane) + 3.6) return;
+    if (this.speed >= CURTAIN_SPEED || this.rageTime > 0) {
+      this.scaleVelocity(0.96);
+      events.push({ type: 'curtain', s: lane.plan.start, broke: true });
+      return;
+    }
+    // Bounced off: most of the speed gone, and steered back out toward the run.
+    this.scaleVelocity(0.3);
+    this.z = -(s - 0.6);
+    this.vz = Math.abs(this.vz) * -0.6;
+    this.vx = (trackCenter(s) - this.x > 0 ? 1 : -1) * 7;
+    this.yaw = Math.atan2(-this.vx, -this.vz);
+    events.push({ type: 'curtain', s: lane.plan.start, broke: false });
+  }
+
+  /** Over a streak of boost snow, skis on it: a shove and a few seconds of extra top speed. Each streak pays once. */
+  private padTest(events: SkiEvent[]) {
+    if (!this.grounded || this.surf > 0) return;
+    for (const pad of padsNear(this.distance)) {
+      if (this.padsTaken.has(pad.id) || !onPad(pad, this.x, this.distance)) continue;
+      this.padsTaken.add(pad.id);
+      const power = pad.power ?? 1;
+      this.push(PAD_KICK * power);
+      this.boost = Math.max(this.boost, PAD_BOOST * power);
+      this.overdrive = Math.max(this.overdrive, PAD_OVERDRIVE * power);
+      events.push({ type: 'padBoost', x: pad.x, s: pad.s, power });
     }
   }
 

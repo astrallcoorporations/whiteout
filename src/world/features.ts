@@ -24,12 +24,20 @@ import {
   deckLine,
   DECK_HALF,
   roofAt,
+  laneFloor,
+  secretAt,
+  secretPlan,
+  SECRET_HALF,
+  curtainS,
+  SECRET_IN,
+  SECRET_WALL,
   type Crevasse,
   type Ramp,
   type Section,
   type Tunnel,
 } from '../terrain';
 import { zoneOf } from '../zones';
+import { PAD_HALF, PAD_LEN, type BoostPad } from '../boostSnow';
 import { Build, at, rnd, wobble } from './build';
 
 /** Shared by every structure. `glow` takes HDR vertex colours so it blooms. */
@@ -90,6 +98,7 @@ export function buildSection(x: Section, mats: Materials): THREE.Group | null {
   else if (x.type === 'ice') addIce(x, l);
   else if (x.type === 'drop' || x.type === 'canyon') addWarning(x, l);
   else if (x.type === 'bends') addCorners(x, l);
+  else if (x.type === 'secret') addSecret(x, l);
   else return null;
   return assemble(l, mats);
 }
@@ -669,4 +678,158 @@ export function buildLift(start: number, mats: Materials): Lift {
     for (const o of [-1.7, 1.7]) l.solid.beam(v3(path[i]!.x + o, path[i]!.y, path[i]!.z), v3(path[i + 1]!.x + o, path[i + 1]!.y, path[i + 1]!.z), 0.09, 0x1c1f2a);
   }
   return { group: assemble(l, mats), path };
+}
+
+// --- Secret lanes and boost snow ----------------------------------------------
+
+/** The one tell for a hidden way through: a pane of cracked blue ice with light leaking out of the cracks. */
+export const TELL = 0x7fe3ff;
+
+
+/** The lane's frozen floor, its kicker, and scenery that says how it is hidden. The pane is built on its own. */
+function addSecret(x: Section, l: Layers) {
+  const plan = secretPlan(x);
+  const pale = new THREE.Color(0xa8ecff);
+  const deep = new THREE.Color(0x1477c4);
+  const point = (s: number, u: number, lift = 0.06) => {
+    const lane = secretAt(s);
+    const px = (lane?.x ?? trackCenter(s)) + u * SECRET_HALF;
+    return v3(px, rimHeight(px, -s) + rampHeight(px, -s) + lift, -s);
+  };
+  const tint = (p: THREE.Vector3) => {
+    const n = Math.abs(wobble(p.x * 0.31, 0.7, p.z * 0.21));
+    return deep.clone().lerp(pale, n < 0.09 ? 1 : 0.25 + n * 0.35);
+  };
+  // The stream: from where the lane has pulled away to where it starts to merge, skipping the hole.
+  const from = plan.start + SECRET_IN * 0.5;
+  const to = plan.end - SECRET_IN * 0.5;
+  for (let s0 = from; s0 < to; s0 += 2.5) {
+    const s1 = Math.min(to, s0 + 2.5);
+    if (s1 > plan.hole && s0 < plan.holeEnd) continue;
+    for (let j = 0; j < 6; j++) {
+      const u0 = (j / 6) * 2 - 1;
+      const u1 = ((j + 1) / 6) * 2 - 1;
+      const [a, b, c, d] = [point(s0, u0), point(s0, u1), point(s1, u0), point(s1, u1)];
+      l.ice.tri(a, b, c, tint(a), tint(b), tint(c)).tri(b, d, c, tint(b), tint(d), tint(c));
+    }
+  }
+  // A hot strip along the lip, so the hole reads before you reach it.
+  const lip = plan.hole - 0.6;
+  const hot = new THREE.Color(TELL).multiplyScalar(1.6);
+  for (let j = 0; j < 6; j++) {
+    const u0 = (j / 6) * 2 - 1;
+    const u1 = ((j + 1) / 6) * 2 - 1;
+    const [a, b, c, d] = [point(lip, u0, 0.1), point(lip, u1, 0.1), point(lip + 0.6, u0, 0.1), point(lip + 0.6, u1, 0.1)];
+    l.glow.tri(a, b, c, hot).tri(b, d, c, hot);
+  }
+  // Icicles hanging into the hole off both lips.
+  for (const edge of [plan.hole, plan.holeEnd]) {
+    for (let k = -3; k <= 3; k++) {
+      const p = point(edge, k / 3.4, 0);
+      const len = 1.4 + rnd(edge + k * 3.3) * 2.2;
+      const g = new THREE.ConeGeometry(0.28, len, 5);
+      l.ice.add(g, 0xc8f2ff, at(p.x, p.y - len / 2, p.z + (edge === plan.hole ? -0.3 : 0.3), Math.PI));
+    }
+  }
+  if (x.kind === 'ice') {
+    // Frozen arches over the creek, thin enough to see the sky through.
+    for (let s = from + 14; s < to - 6; s += 26) {
+      if (s > plan.hole - 14 && s < plan.holeEnd + 6) continue;
+      const lane = secretAt(s);
+      if (!lane) continue;
+      const y = laneFloor(lane);
+      const span = SECRET_HALF + SECRET_WALL + 0.6;
+      const arch = new THREE.TorusGeometry(span, 0.35, 5, 18, Math.PI);
+      l.ice.add(arch, 0xbdefff, at(lane.x, y + 2.2, -s));
+      for (const side of [-1, 1]) l.ice.add(new THREE.ConeGeometry(0.25, 1.6, 5), 0xd8f6ff, at(lane.x + side * span * 0.55, y + 2.2 + span * 0.8, -s, Math.PI));
+    }
+  } else if (x.kind === 'slot') {
+    // Broken rock lining both walls: a crack through the cliff.
+    for (let s = from - 6; s < to + 6; s += 5) {
+      const lane = secretAt(s);
+      if (!lane || lane.w < 0.4) continue;
+      for (const side of [-1, 1]) {
+        const n = s * 1.7 + side * 5.1;
+        const px = lane.x + side * (SECRET_HALF + SECRET_WALL + 0.4 + rnd(n) * 1.6);
+        const size = 1.6 + rnd(n + 1) * 2.2;
+        const rock = new THREE.DodecahedronGeometry(size, 0);
+        l.solid.add(rock, 0x5a4f4a, at(px, rimHeight(px, -s) + size * 0.4, -s, rnd(n + 2) * 3, rnd(n + 3) * 3, 0, [1, 1.6 + rnd(n + 4), 1]), 1, true);
+      }
+    }
+  }
+}
+
+/** The cracked-ice pane across a lane's mouth. It shatters if you hit it fast enough. */
+export function buildCurtain(x: Section, mats: Materials): THREE.Group {
+  const l = layers();
+  const plan = secretPlan(x);
+  const s = curtainS(plan);
+  const lane = secretAt(s)!;
+  const floor = laneFloor(lane);
+  const half = SECRET_HALF + 0.6;
+  const tall = 3.6;
+  // Frosted panes, a little uneven, with lit cracks running across them.
+  const frost = new THREE.Color(0x9fdcf2);
+  for (let i = 0; i < 6; i++) {
+    const x0 = lane.x - half + (i * 2 * half) / 6;
+    const x1 = x0 + (2 * half) / 6;
+    const h0 = tall - rnd(s + i) * 0.7;
+    const h1 = tall - rnd(s + i + 1) * 0.7;
+    const a = v3(x0, floor - 0.2, -s);
+    const b = v3(x1, floor - 0.2, -s);
+    const c = v3(x0, floor + h0, -s + 0.05 * (i % 2));
+    const d = v3(x1, floor + h1, -s + 0.05 * ((i + 1) % 2));
+    l.ice.tri(a, b, c, frost).tri(b, d, c, frost);
+  }
+  const crack = new THREE.Color(TELL).multiplyScalar(2.2);
+  let px = lane.x - half * 0.8;
+  let py = floor + 1.8;
+  for (let k = 0; k < 9; k++) {
+    const nx = Math.min(lane.x + half * 0.85, px + 0.9 + rnd(s * 3 + k) * 0.6);
+    const ny = floor + 0.6 + rnd(s * 5 + k) * 2.6;
+    l.glow.beam(v3(px, py, -s + 0.12), v3(nx, ny, -s + 0.12), 0.07, crack, 1);
+    l.glow.beam(v3(px, py, -s - 0.12), v3(nx, ny, -s - 0.12), 0.07, crack, 1);
+    px = nx;
+    py = ny;
+  }
+  const g = assemble(l, mats);
+  g.name = 'curtain';
+  return g;
+}
+
+/** Boost snow: three lit chevrons on a strip of packed powder, pointing downhill. */
+export function buildPads(pads: BoostPad[], mats: Materials): THREE.Group | null {
+  if (!pads.length) return null;
+  const l = layers();
+  const lit = new THREE.Color(0x56f0ff);
+  const powder = new THREE.Color(0xe8fbff);
+  for (const p of pads) {
+    const hot = lit.clone().multiplyScalar((p.power ?? 1) > 1 ? 2.4 : 1.8);
+    const g = (dx: number, ds: number, lift: number) => {
+      const x = p.x + dx;
+      const s = p.s + ds;
+      return v3(x, rimHeight(x, -s) + rampHeight(x, -s) + lift, -s);
+    };
+    // The packed strip.
+    for (let i = 0; i < 4; i++) {
+      const s0 = (PAD_LEN * i) / 4;
+      const s1 = (PAD_LEN * (i + 1)) / 4;
+      const a = g(-PAD_HALF, s0, 0.04);
+      const b = g(PAD_HALF, s0, 0.04);
+      const c = g(-PAD_HALF, s1, 0.04);
+      const d = g(PAD_HALF, s1, 0.04);
+      l.ice.tri(a, b, c, powder).tri(b, d, c, powder);
+    }
+    // Chevrons, tips downhill.
+    for (const d of [1.6, 4, 6.4]) {
+      for (const side of [-1, 1]) {
+        const tip = g(0, d + 1.2, 0.09);
+        const back = g(0, d + 0.4, 0.09);
+        const out = g(side * (PAD_HALF - 0.2), d, 0.09);
+        const outBack = g(side * (PAD_HALF - 0.2), d - 0.8, 0.09);
+        l.glow.tri(tip, back, out, hot).tri(back, outBack, out, hot);
+      }
+    }
+  }
+  return assemble(l, mats);
 }
