@@ -507,9 +507,14 @@ export class GameScene {
     if (next !== course) {
       setCourse(next);
       this.ghost = null;
-      this.world.refresh();
-      this.scene.environment?.dispose();
-      this.scene.environment = this.world.environment(this.renderer);
+      // Rebuilding the mountain takes a moment. Let the tap show on screen first, then do it.
+      this.afterPaint('world', () => {
+        if (course !== next) return;
+        this.world.refresh();
+        this.scene.environment?.dispose();
+        this.scene.environment = this.world.environment(this.renderer);
+        this.advance(0);
+      });
     }
     if (isRace() && this.ghost?.id !== id) {
       void loadGhost(id).then((run) => {
@@ -1272,6 +1277,28 @@ export class GameScene {
   /** 0 picks for you. 1 to 4 run from smoothest to best looking, and stay where you put them. */
   setGraphics(level: number): void {
     this.graphics = level;
+    // Dragging the slider passes through every level. Only rebuild for the one it stops on, after the screen has updated.
+    this.afterPaint('graphics', () => this.applyGraphics(this.graphics), 220);
+  }
+
+  private pending = new Map<string, number>();
+
+  /** Run heavy work once the browser has drawn the frame that answers the tap. A newer call with the same key replaces it. */
+  private afterPaint(key: string, work: () => void, wait = 0) {
+    const old = this.pending.get(key);
+    if (old !== undefined) clearTimeout(old);
+    requestAnimationFrame(() => {
+      const earlier = this.pending.get(key);
+      if (earlier !== undefined) clearTimeout(earlier);
+      const id = window.setTimeout(() => {
+        this.pending.delete(key);
+        work();
+      }, wait);
+      this.pending.set(key, id);
+    });
+  }
+
+  private applyGraphics(level: number): void {
     if (level === 0) {
       this.framesToTest = 30;
       return;
