@@ -1,6 +1,6 @@
-export type PadAction = 'jump' | 'brake' | 'one' | 'focus' | 'hitL' | 'hitR' | 'view' | 'look' | 'rage' | 'pause' | 'up' | 'down' | 'back' | 'ride';
+export type PadAction = 'jump' | 'brake' | 'one' | 'focus' | 'hitL' | 'hitR' | 'view' | 'look' | 'rage' | 'dive' | 'pause' | 'up' | 'down' | 'back' | 'ride';
 
-/** Standard-mapping buttons: A jumps, B or the right trigger drifts, the left trigger stands on one ski, bumpers kick and grab, X slows time, Y swaps the camera, pressing the right stick looks back and the left one spends adrenaline. */
+/** Standard-mapping buttons: A jumps, B or the right trigger drifts, the left trigger stands on one ski, the d-pad down dives, bumpers kick and grab, X slows time, Y swaps the camera, pressing the right stick looks back and the left one spends adrenaline. */
 const BUTTONS: [PadAction, number[]][] = [
   ['jump', [0]],
   ['brake', [1, 7]],
@@ -15,6 +15,7 @@ const BUTTONS: [PadAction, number[]][] = [
   ['back', [8]],
   ['up', [12]],
   ['down', [13]],
+  ['dive', [13]],
   ['ride', [14, 15]],
 ];
 const DEAD_ZONE = 0.14;

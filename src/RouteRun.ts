@@ -104,7 +104,7 @@ export class RouteRun {
       s >= r.curtain + 0.6
     ) {
       if (Math.abs(me.x - laneX(r, s)) < LANE + 1.2) {
-        if (me.speed >= SMASH_SPEED || me.rageTime > 0) {
+        if (me.speed >= SMASH_SPEED || me.rageTime > 0 || me.ramming) {
           this.smashed.add(r.id);
           out.push({ type: 'smash', route: r });
         } else {
