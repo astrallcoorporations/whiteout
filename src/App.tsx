@@ -540,7 +540,7 @@ function App() {
                 <path d="M11 6v12L2 12zM21 6v12l-9-6z" />
               </svg>
               Rewind
-              {mode === 'laptop' && <kbd>{keyName(keyFor(controls.keys, 'KeyZ'))}</kbd>}
+              {mode === 'laptop' && <kbd>{keyName(keyFor(controls.keys, 'KeyR'))}</kbd>}
               <small data-hud="rewindLeft" />
             </HoldButton>
           </div>
@@ -608,6 +608,9 @@ function App() {
               </HoldButton>
               <HoldButton className="pad hit" label="Kick" onHold={(down) => press('hit', down)}>
                 Kick
+              </HoldButton>
+              <HoldButton className="pad nudge" label="Air boost" onHold={(down) => down && press('nudge', true)}>
+                Boost
               </HoldButton>
               <HoldButton className="pad dive" label="Dive" onHold={(down) => press('dive', down)}>
                 Dive

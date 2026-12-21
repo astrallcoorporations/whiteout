@@ -12,7 +12,7 @@ import { RIVALS } from '../Rival';
 import { Face, Stars } from './Medal';
 import { Settings, type SettingsProps } from './Settings';
 import { ChallengeBanner } from './Challenge';
-import { HEX_BY, medalOf, medalTimes } from '../medals';
+import { PACE_SCALE, HEX_BY, medalOf, medalTimes } from '../medals';
 import { HexRecPanel, MedalLadder } from './Medals';
 import { DailyCard } from './DailyCard';
 import type { DailyState } from '../daily';
@@ -237,7 +237,7 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrob
                       <figure key={r.name}>
                         <Face outfit={r.outfit} />
                         <figcaption>
-                          {r.name} <span>{Math.round(track!.pace[i]!)}s</span>
+                          {r.name} <span>{Math.round(track!.pace[i]! * PACE_SCALE)}s</span>
                         </figcaption>
                       </figure>
                     ))}

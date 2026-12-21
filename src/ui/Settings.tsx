@@ -52,6 +52,7 @@ const CONTROLS: Record<Exclude<Device, 'laptop'>, [string, ReactNode][]> = {
     ['Ice smash', 'Hold Dive into cracked ice'],
     ['Adrenaline', 'Tap the bar when it is full'],
     ['Rewind', 'Tap Rewind after a crash'],
+    ['Air boost', 'Tap Boost in the air, once a jump'],
   ],
   controller: [
     ['Steer', 'Left stick'],
@@ -65,6 +66,7 @@ const CONTROLS: Record<Exclude<Device, 'laptop'>, [string, ReactNode][]> = {
     ['Nosedive save', <><Key>D-pad ↓</Key>as you hit the snow</>],
     ['Ice smash', <><Key>D-pad ↓</Key>hold into cracked ice</>],
     ['Rewind', <><Key>X</Key>after a crash</>],
+    ['Air boost', <><Key>D-pad up</Key>in the air, once a jump</>],
   ],
 };
 
@@ -84,11 +86,10 @@ const KEYBOARD: [string, [Move, string][], string][] = [
   ['Kick', [['KeyQ', 'Kick left'], ['KeyE', 'Kick right']], 'hold to pull, spin in the air'],
   ['Style', [['KeyG', 'Grab'], ['KeyX', 'Special trick']], 'in the air'],
   ['Dive', [['KeyZ', 'Dive']], 'save a nosedive, smash through ice'],
-  ['Adrenaline', [['KeyR', 'Adrenaline']], 'when the bar is full'],
+  ['Adrenaline', [['KeyR', 'Adrenaline']], 'when the bar is full; rewinds after a crash'],
   ['Focus', [['KeyF', 'Focus']], 'slows time'],
   ['Look back', [['KeyB', 'Look back']], ''],
   ['Camera', [['KeyC', 'Switch camera']], ''],
-  ['Rewind', [['KeyZ', 'Rewind']], 'after a crash'],
 ];
 
 /** Press a key on screen, then the one you want instead. */

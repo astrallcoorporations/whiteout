@@ -1086,3 +1086,16 @@
 
   
 }
+
+/* Air boost, above the kick button. */
+.pad.nudge {
+  right: calc(24px + var(--right));
+  bottom: calc(240px + var(--bottom));
+}
+
+@media (pointer: coarse) {
+  [data-mode='phone'] .pad.nudge {
+    right: calc(58px + var(--right));
+    bottom: calc(300px + var(--bottom));
+  }
+}

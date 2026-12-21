@@ -39,12 +39,16 @@ export interface MedalTimes {
 /** Races judged on the clock. Gliding, the eagle chase and the endless run have medals of their own or none. */
 export const timed = (track: Track | null): track is Track => !!track && !track.flying && !track.hunt;
 
+/** The skis got about 7% quicker after these times were set, so every target tightens by the same share. */
+export const PACE_SCALE = 0.93;
+const quicker = (t: number) => Math.round(t * PACE_SCALE * 10) / 10;
+
 export function medalTimes(track: Track | null): MedalTimes | null {
   if (!timed(track)) return null;
-  const [gold, silver, bronze] = track.pace;
+  const [gold, silver, bronze] = track.pace.map(quicker) as [number, number, number];
   const set = hex.times[track.id];
   const share = track.id.startsWith('daily-') && hex.daily ? hex.daily : STAND_IN;
-  return { bronze, silver, gold, hex: set ?? Math.round(gold * share * 100) / 100 };
+  return { bronze, silver, gold, hex: set !== undefined ? Math.round(set * PACE_SCALE * 100) / 100 : Math.round(gold * share * 100) / 100 };
 }
 
 export function tierFor(times: MedalTimes | null, time: number | undefined): Tier {
@@ -59,7 +63,7 @@ export const medalOf = (track: Track | null, time: number | undefined): Tier => 
 export function fastestFair(track: Track): number {
   const times = medalTimes(track);
   // A saved nosedive can fling a run well past the gold pace, so the floor sits low.
-  return Math.min(track.pace[0] * 0.62, (times?.hex ?? Infinity) * 0.75);
+  return Math.min(track.pace[0] * PACE_SCALE * 0.62, (times?.hex ?? Infinity) * 0.75);
 }
 
 const ghostCache = new Map<string, Promise<GhostRun | null>>();

@@ -24,7 +24,7 @@ import { buildPodium, SPOTS, STAGE } from './podium';
 import { Post } from './Post';
 import { GhostRecorder, ghostAt, loadGhost, saveGhost, type GhostRun } from './ghost';
 import type { RiderStyle } from './RiderAnim';
-import { HEX_BY, fastestFair, hasHexGhost, hexGhost, isRecording, medalOf, medalTimes, recordHex, tierFor } from './medals';
+import { HEX_BY, PACE_SCALE, fastestFair, hasHexGhost, hexGhost, isRecording, medalOf, medalTimes, recordHex, tierFor } from './medals';
 import { challengeTrack, myName, shareChallenge, type Challenge, type ShareResult } from './challenge';
 import { rankRun, timeToScore } from './ranking';
 import { RIVALS, Rival } from './Rival';
@@ -126,7 +126,7 @@ const REASONS: Record<CrashReason, string> = {
 /** Shadow maps can kill the WebGL context in Android WebViews, so those devices get painted shadows. */
 const SHADOW_MAPS = !/Android/i.test(navigator.userAgent);
 
-export type Button = 'jump' | 'brake' | 'focus' | 'rage' | 'hit' | 'look' | 'one' | 'dive' | 'rewind';
+export type Button = 'jump' | 'brake' | 'focus' | 'rage' | 'hit' | 'look' | 'one' | 'dive' | 'rewind' | 'nudge';
 
 /** Spelled one letter at a time with big tricks. The whole word is rocket boost for the rest of the run. */
 export const TALON = 'TALON';
@@ -365,6 +365,8 @@ export class GameScene {
 
   private keys = new Set<string>();
   private buttons = new Set<Button>();
+  /** The air boost was asked for since the last step. */
+  private nudgeQueued = false;
   private jumpQueued = false;
   private pointer: { id: number; x: number; y: number; at: number; moved: boolean } | null = null;
   private drag = new THREE.Vector2();
@@ -1386,6 +1388,12 @@ export class GameScene {
   // --- Input -----------------------------------------------------------------
 
   private onPointerDown = (e: PointerEvent) => {
+    if (e.button === 1) {
+      // Middle click: the air boost. Never the browser's autoscroll.
+      e.preventDefault();
+      this.nudgeQueued = true;
+      return;
+    }
     if (this.skier.dead) this.skipCrash();
     if (e.button === 2) {
       this.mouseBrake = true;
@@ -1529,7 +1537,8 @@ export class GameScene {
     }
     if (this.online && /^Digit[1-4]$/.test(code)) this.emote(Number(code.slice(5)) - 1);
     if (code === 'KeyR') this.unleash();
-    if (code === 'KeyZ' || code === 'Backspace') this.rewind();
+    // Rewind shares the adrenaline key: one only works alive, the other only after a fall. Z stays the dive.
+    if (code === 'KeyR' || code === 'Backspace') this.rewind();
     if (code === 'KeyM') this.mute();
     if (code === 'KeyH') this.events.emit('clean', undefined);
     if (code === 'KeyW' || code === 'ArrowUp') this.tempo = Math.min(1, this.tempo + 0.2);
@@ -1560,6 +1569,11 @@ export class GameScene {
       return down ? this.strikeDown(side) : this.strikeUp(side);
     }
     if (action === 'look' || action === 'rage' || action === 'one' || action === 'dive') return this.press(action, down);
+    // D-pad up in a run is the air boost; in the menus it still moves up.
+    if (action === 'up' && down && this.state === 'playing') {
+      this.nudgeQueued = true;
+      return;
+    }
     if (!down) return;
     if (action === 'view') this.toggleView();
     else if (action === 'pause') this.togglePause();
@@ -1586,6 +1600,7 @@ export class GameScene {
     if (button === 'jump') this.jumpQueued = true;
     if (button === 'rage') this.unleash();
     if (button === 'rewind') this.rewind();
+    if (button === 'nudge') this.nudgeQueued = true;
     if (button === 'hit') this.strikeDown(0);
   }
 
@@ -1602,6 +1617,12 @@ export class GameScene {
     this.shake = 0.35;
     this.events.emit('rating', { title: 'Unstoppable', detail: 'Smash through anything', level: 2 });
     this.shoutNear('rage');
+  }
+
+  private takeNudge(): boolean {
+    const asked = this.nudgeQueued;
+    this.nudgeQueued = false;
+    return asked;
   }
 
   private readInput(): SkiInput {
@@ -1640,6 +1661,7 @@ export class GameScene {
       pitch,
       brake: this.mouseBrake || held('brake', 'ShiftLeft', 'ShiftRight') === 1,
       oneSki: held('one', 'KeyV') === 1,
+      nudge: this.takeNudge(),
       jump,
       tempo: this.tempo,
       trick: sky ? named : null,
@@ -2610,7 +2632,7 @@ export class GameScene {
           else if (model.ragdoll) model.reset();
           return;
         }
-      } else r.step(STEP, me.distance, me.speed, front, track ? paceDistance(Math.max(0, this.runTime - r.lost), track.pace[i]! * this.ease, track.length) : null);
+      } else r.step(STEP, me.distance, me.speed, front, track ? paceDistance(Math.max(0, this.runTime - r.lost), track.pace[i]! * PACE_SCALE * this.ease, track.length) : null);
       if (alive && r.skier.dead && !this.racingOnline) {
         this.throwSkier(model, r.skier, 'tree');
         if (Math.abs(r.skier.distance - me.distance) < 60) this.shout(i, 'theyFell');
@@ -3094,6 +3116,12 @@ export class GameScene {
         }
         break;
       }
+      case 'nudge':
+        this.audio.whoosh(0, 0.8);
+        this.punch = Math.max(this.punch, 6);
+        this.shake = Math.max(this.shake, 0.08);
+        buzz(this.mode, 'light');
+        break;
       case 'wobble':
         // Balance gone: the lifted foot slaps down and the skis shudder for a moment.
         this.shake = Math.max(this.shake, 0.18);

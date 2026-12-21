@@ -54,14 +54,14 @@ import { pickMove, type Move, type TrickWay } from './tricks';
 
 const GRAVITY = 24;
 const STICK = 85; // m/s² the knees can reach down with, to keep the skis on the snow over a roll
-const DRAG = 0.003;
+const DRAG = 0.0024;
 const FRICTION = 0.8;
-const MAX_SPEED = 64;
+const MAX_SPEED = 72;
 const BOOST = 8;
 const GOLD_PUSH = 0.55; // each pickup; a full line outruns the avalanche
 const BRAKE = 17;
 const MIN_BRAKE_SPEED = 7;
-const START_SPEED = 17;
+const START_SPEED = 21;
 const FROST_HEIGHT = 10;
 
 const VALLEY = 32; // metres from the middle of the run you can stray
@@ -254,6 +254,8 @@ export interface SkiInput {
   trick?: TrickWay | null; // air: throw the biggest trick this way that there is time for
   /** Held: all the weight onto the outside ski, the other one lifted. */
   oneSki?: boolean;
+  /** True on the step the air-boost button goes down: a short shove forward, once per jump. */
+  nudge?: boolean;
   /** The dive key, held: save a nosedive, or shove the skis (or throw the sledge) through ice. */
   dive?: boolean;
 }
@@ -287,6 +289,7 @@ export type SkiEvent =
   | { type: 'boss'; phase: 'takeoff' | 'land'; air?: number; points?: number; clean?: boolean }
   | { type: 'drift'; power: number }
   | { type: 'wobble' }
+  | { type: 'nudge' }
   | { type: 'stumble'; obstacle: Obstacle | null }
   | { type: 'saveWindow' }
   | { type: 'save'; timing: number; burst: number; perfect: boolean }
@@ -429,6 +432,8 @@ export class SkiPhysics {
   balance = 1;
   /** Seconds of shaky skiing left after the balance ran out. */
   wobble = 0;
+  /** The air boost has been used on this jump. Back on the snow it is ready again. */
+  private nudged = false;
   /** Balance ran out while the button was held: let go before trying again. */
   private spent = false;
 
@@ -915,6 +920,17 @@ export class SkiPhysics {
     this.overdrive = Math.max(0, this.overdrive - dt);
     this.grace = Math.max(0, this.grace - dt);
     const airborne = !this.grounded && (this.jumped || this.sinceGround > COYOTE);
+    if (this.grounded) this.nudged = false;
+    // A quick kick forward to get out of a bad spot: over a gap, past a rock, onto the landing. One a jump.
+    if (input.nudge && airborne && !this.nudged && this.airTime > 0.08) {
+      this.nudged = true;
+      const flat = Math.hypot(this.vx, this.vz) || 1;
+      const shove = 9;
+      this.vx += (this.vx / flat) * shove;
+      this.vz += (this.vz / flat) * shove;
+      this.vy = Math.max(this.vy, this.vy * 0.5 + 2);
+      events.push({ type: 'nudge' });
+    }
     // Any time in the air, once it has recharged. The cooldown is the limit.
     if (input.jump && airborne && this.rocketWait <= 0 && this.clearance > 0.8) {
       // Second jump in the air: a rocket kick upward and onward.
@@ -1143,7 +1159,7 @@ export class SkiPhysics {
     this.curtainTest(before, events);
     this.ringTest(before, events);
 
-    let cap = Math.min(84, MAX_SPEED + this.distance / 350) + (this.rageTime > 0 ? 12 : 0) + (this.overdrive > 0 ? OVERDRIVE : 0) + (this.heavy ? SLEIGH_TOP : 0) + (this.talon ? TALON_TOP : 0);
+    let cap = Math.min(94, MAX_SPEED + this.distance / 350) + (this.rageTime > 0 ? 12 : 0) + (this.overdrive > 0 ? OVERDRIVE : 0) + (this.heavy ? SLEIGH_TOP : 0) + (this.talon ? TALON_TOP : 0);
     const flung = this.flingShare;
     if (flung > 0) cap = Math.max(cap, this.flingTop * flung + cap * (1 - flung));
     // Extra speed bleeds off when the boost ends instead of hitting a wall.

@@ -149,7 +149,7 @@ export function readChallenge(params: Record<string, string> | null | undefined)
   const time = Number(params['time']) / 1000;
   const ride: Ride = params['ride'] === 'sledge' ? 'sledge' : 'skis';
   let data = unpackGhost(params['ghost'] ?? '');
-  if (!track || !data || !Number.isFinite(time) || time < track.pace[0] * 0.75 || time > 600)
+  if (!track || !data || !Number.isFinite(time) || time < track.pace[0] * 0.62 || time > 600)
     return null;
   const every = Number(params['every'] ?? 1);
   if (every !== 1) {
