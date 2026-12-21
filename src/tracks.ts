@@ -119,7 +119,14 @@ export const GLIDE: Track = {
   sections: [{ type: 'leap', s: 44, len: 2030, deep: 70 }],
 };
 
-export const trackById = (id: string): Track | null => TRACKS.find((t) => t.id === id) ?? (id === TODAY.id ? TODAY : id === GLIDE.id ? GLIDE : null);
+/** An older daily track a friend's challenge link brought back for a while. */
+let visiting: Track | null = null;
+export const visit = (track: Track | null): void => {
+  visiting = track;
+};
+
+export const trackById = (id: string): Track | null =>
+  TRACKS.find((t) => t.id === id) ?? (id === TODAY.id ? TODAY : id === GLIDE.id ? GLIDE : id === visiting?.id ? visiting : null);
 export const courseById = (id: string): Course => trackById(id) ?? OUTRUN;
 
 export interface Career {

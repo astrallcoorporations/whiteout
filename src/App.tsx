@@ -25,6 +25,7 @@ import '@fontsource/saira-condensed/latin-600.css';
 import '@fontsource/saira-condensed/latin-700.css';
 import '@fontsource/saira-condensed/latin-800.css';
 import { bootTo } from './boot';
+import { challengeInAddress, readChallenge, type Challenge } from './challenge';
 import './style.css';
 import './ui/hud.css';
 import './ui/screens.css';
@@ -35,7 +36,7 @@ type Button = Parameters<GameScene['press']>[0];
 const css = (color: number) => `#${color.toString(16).padStart(6, '0')}`;
 
 type Hint = NonNullable<Tick['hint']>;
-const HINTS: Hint[] = ['steer', 'jump', 'rocket', 'trick', 'look', 'drift', 'fly', 'ghost', 'hit'];
+const HINTS: Hint[] = ['steer', 'jump', 'rocket', 'trick', 'look', 'drift', 'fly', 'ghost', 'rival', 'hit'];
 
 const TOUCH_HINTS: Record<Hint, string> = {
   steer: 'Slide your thumb to steer',
@@ -46,6 +47,7 @@ const TOUCH_HINTS: Record<Hint, string> = {
   drift: 'Hold Drift in a turn, then let go',
   fly: 'Slide your thumb: up dives, down climbs. Fly the rings',
   ghost: 'That is your best run. Beat it',
+  rival: 'That is your friend\'s run. Beat it',
   hit: 'Tap Kick, or hold it to pull them off',
 };
 
@@ -104,6 +106,8 @@ function App() {
   const [wardrobe, setWardrobe] = useState<Wardrobe>({ jacket: 0, hat: 0 });
   const worn = useRef({ outfit: 0, jacket: 0, hat: 0 });
   const [jobs, setJobs] = useState<DailyJobs | null>(null);
+  /** The friend whose ghost you are racing from their link. */
+  const [rival, setRival] = useState<GameScene['challenger']>(null);
 
   const press = useCallback((button: Button, down: boolean) => gameRef.current?.press(button, down), []);
 
@@ -173,7 +177,8 @@ function App() {
       careerRef.current = c;
       setCareer(c);
       // A result arrives while its race is still the one on screen. Only a fresh load picks for you.
-      if (lastState.current !== 'playing') setSelected(nextTrack(c).id);
+      // A friend's challenge link has already picked.
+      if (lastState.current !== 'playing' && !game.challenger) setSelected(nextTrack(c).id);
     });
     game.events.on('jobs', setJobs);
     game.events.on('friends', setFriends);
@@ -191,14 +196,20 @@ function App() {
     void Promise.race([game.loaded, soon]).then(() => {
       bootTo(1);
       game.friends.start();
-      // Opened from a friend's invite: straight to their gate.
+      // Opened from a friend's invite: straight to their gate. From their challenge: straight to their ghost.
+      const challenge = (c: Challenge | null) => {
+        if (!c || !game.takeChallenge(c)) return;
+        setSelected(c.run.id);
+        setRival(game.challenger);
+      };
       RundotGameAPI.app
         .resolveLaunchIntent({ maxWaitMs: 1500 })
         .then(({ params }) => {
           const room = params?.['room'];
           if (room && game.getState() === 'ready') game.joinOnline(room);
+          else challenge(readChallenge(params) ?? challengeInAddress());
         })
-        .catch(() => undefined);
+        .catch(() => challenge(challengeInAddress()));
     });
     game.events.on('clean', () =>
       setClean((on) => {
@@ -218,6 +229,7 @@ function App() {
     setSelected(id);
     setCut((n) => n + 1);
     gameRef.current?.select(id);
+    setRival(gameRef.current?.challenger ?? null);
   }, []);
   /** Pick an event. Ranked ones fetch today's board for the card. */
   const choose = useCallback(
@@ -538,9 +550,10 @@ function App() {
             onStep={step}
             ranking={ranking}
             onPlay={play}
+            rival={rival?.track === selected ? rival : null}
           />
         )}
-        {gameState === 'gameover' && result?.race && <RaceOverScreen onWatch={result.race.online && gameRef.current?.othersRacing ? () => gameRef.current?.watchRest() : null} onMeet={(id) => gameRef.current?.friends.meet(id)} ranking={ranking} result={result} race={result.race} onPlay={result.race.online ? () => gameRef.current?.onlineAgain() : play} onMenu={toMenu} onNext={result.race.online ? null : next && (() => playNext(next.id))} />}
+        {gameState === 'gameover' && result?.race && <RaceOverScreen onWatch={result.race.online && gameRef.current?.othersRacing ? () => gameRef.current?.watchRest() : null} onMeet={(id) => gameRef.current?.friends.meet(id)} ranking={ranking} result={result} race={result.race} onPlay={result.race.online ? () => gameRef.current?.onlineAgain() : play} onMenu={toMenu} onNext={result.race.online ? null : next && (() => playNext(next.id))} onShare={() => gameRef.current?.shareRun() ?? Promise.resolve('failed' as const)} />}
         {gameState === 'gameover' && result && !result.race && <GameOverScreen result={result} ranking={ranking} onPlay={play} onMenu={toMenu} />}
       </div>
     </div>

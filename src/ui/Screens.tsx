@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import type { RaceResult, RunResult } from '../GameEvents';
+import type { ShareOutcome } from '../challenge';
+import { ChallengeVerdict, ShareRunButton } from './Challenge';
 import type { Ranking } from '../ranking';
 import { clock } from '../tracks';
 import { Board } from './Board';
@@ -50,9 +52,11 @@ interface RaceOverProps {
   onMeet: (id: string) => void;
   /** Others are still racing: go and see. */
   onWatch: (() => void) | null;
+  /** Send this run to friends as a "beat my time" link. */
+  onShare: () => Promise<ShareOutcome>;
 }
 
-export function RaceOverScreen({ ranking, result, race, onPlay, onMenu, onNext, onMeet, onWatch }: RaceOverProps) {
+export function RaceOverScreen({ ranking, result, race, onPlay, onMenu, onNext, onMeet, onWatch, onShare }: RaceOverProps) {
   const [met, setMet] = useState<string[]>([]);
   const meet = (id: string) => {
     onMeet(id);
@@ -91,6 +95,7 @@ export function RaceOverScreen({ ranking, result, race, onPlay, onMenu, onNext, 
           ))}
         </ol>
       )}
+      {race.vs && <ChallengeVerdict vs={race.vs} time={race.time} />}
       {race.opened && <p className="opened">{race.opened} unlocked</p>}
       <div className="actions">
         <button type="button" className="cta" onClick={onNext ?? onPlay}>
@@ -101,6 +106,7 @@ export function RaceOverScreen({ ranking, result, race, onPlay, onMenu, onNext, 
             Race again
           </button>
         )}
+        {race.shareable && <ShareRunButton key={race.time} onShare={onShare} answer={!!race.vs} />}
         {onWatch && (
           <button type="button" className="text-btn" onClick={onWatch}>
             Watch the rest

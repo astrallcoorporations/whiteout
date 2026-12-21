@@ -11,6 +11,7 @@ import { GLIDE, TODAY, TRACKS, clock, hoursLeft, starsOf, trackById, unlocked, t
 import { RIVALS } from '../Rival';
 import { Face, Stars } from './Medal';
 import { Settings, type SettingsProps } from './Settings';
+import { ChallengeBanner } from './Challenge';
 
 const RIDES: [Ride, string][] = [
   ['skis', 'Skis'],
@@ -76,6 +77,8 @@ interface HomeProps extends SettingsProps {
   onWardrobe: (w: Wardrobe) => void;
   career: Career;
   selected: string;
+  /** A friend's challenge link brought you to this track. */
+  rival?: { name: string; time: number } | null;
   onSelect: (id: string) => void;
   onStep: (by: 1 | -1) => void;
   onPlay: () => void;
@@ -86,7 +89,7 @@ interface HomeProps extends SettingsProps {
 }
 
 /** One race at a time over the live mountain: its name, its shape, and a big button. */
-export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrobe, career, selected, onSelect, onStep, onPlay, onOnline, jobs, ranking, ...settings }: HomeProps) {
+export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrobe, career, selected, onSelect, onStep, onPlay, onOnline, jobs, ranking, rival, ...settings }: HomeProps) {
   const [open, setOpen] = useState(false);
   const [dressing, setDressing] = useState(false);
   const track = trackById(selected);
@@ -96,7 +99,7 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrob
   const result = career.results[selected];
   const index = TRACKS.findIndex((t) => t.id === selected);
   const gliding = selected === GLIDE.id;
-  const kind = index >= 0 ? 'Race' : gliding ? 'Gliding' : daily ? 'Daily race' : 'Endless';
+  const kind = index >= 0 ? 'Race' : gliding ? 'Gliding' : selected.startsWith('daily-') ? 'Daily race' : 'Endless';
   const won = (id: string) => Math.max(0, 4 - (career.results[id]?.place ?? 4));
   return (
     <div className="screen home">
@@ -162,6 +165,7 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrob
                   <h2>{track?.name ?? 'Outrun'}</h2>
                   <p className="about">{track?.about ?? 'No finish line. The avalanche is right behind you'}</p>
                 </div>
+                {rival && <ChallengeBanner name={rival.name} time={rival.time} />}
                 <div className="match-best">
                   {index >= 0 && <Stars count={won(selected)} size={34} />}
                   {daily && <p>New track in {hoursLeft()} h</p>}
