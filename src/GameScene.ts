@@ -2542,7 +2542,8 @@ export class GameScene {
     const ease = (rate: number) => 1 - Math.exp(-rate * dt);
     const riding = this.state === 'playing' && !p.dead;
     const fast = Math.min(1, p.speed / 56);
-    const rumble = riding ? (p.grounded ? fast * (p.sled ? 0.04 : 0.022) : 0) + this.danger * this.danger * 0.11 + (p.surf > 0 ? 0.04 : 0) + (p.rageTime > 0 ? 0.02 : 0) : 0;
+    // Snow talks through the skis: ice chatters hard, a tuck rides it smoother.
+    const rumble = riding ? (p.grounded ? fast * (p.sled ? 0.04 : 0.022) * (p.icy ? 2.2 : 1) * (p.tuck ? 0.8 : 1) : 0) + this.danger * this.danger * 0.11 + (p.surf > 0 ? 0.04 : 0) + (p.rageTime > 0 ? 0.02 : 0) : 0;
     const jitter = () => (Math.random() - 0.5) * (this.shake + rumble) * 1.4;
     const cam = this.camera;
 

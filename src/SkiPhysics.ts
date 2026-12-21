@@ -71,7 +71,7 @@ const PERFECT_ANGLE = 0.22;
 /** Hands off the stick, the skis drift to within this of the slope: safe, but never perfect. */
 const ASSIST_ANGLE = 0.3;
 
-export const ROCKET_TIME = 12; // seconds to recharge the mid-air boost
+export const ROCKET_TIME = 15; // seconds to recharge the mid-air boost
 export const SHIELD_TIME = 17; // seconds for the shield to grow back
 export const HOVER_TIME = 18; // seconds to refuel the wings
 export const HOVER_LAST = 1.7; // seconds of jet
@@ -87,6 +87,13 @@ const DRIFT_MIN = 0.28;
 const OVERDRIVE = 24; // m/s added to the top speed by a rocket or a turbo
 const STUMBLE_GRACE = 1.6; // seconds you cannot be hit again
 const RATED_AIR = 1.1; // shorter hops are just hops
+/** Seconds of riding the snow between hops before a hop pays in full. Bunny-hopping down a slope is not a line. */
+const HOP_REST = 0.9;
+/** Ice holds an edge this much less than packed snow: carve it gently or wash out wide. */
+const ICE_HOLD = 0.6;
+/** Landing flat from a big drop, the legs soak up this much speed per m/s of impact above SOFT_IMPACT. */
+const SOFT_IMPACT = 13;
+const HARD_LANDING = 0.009;
 
 export const RAGE_TIME = 4.5;
 
@@ -240,6 +247,10 @@ export class SkiPhysics {
   private jumpBuffer = 0;
   private sinceGround = 0;
   private jumped = false;
+  /** Seconds on the snow since the last landing. */
+  private snowTime = 0;
+  /** 0..1: how much a hop has earned, from the riding done before it. Ramps and lips always earn 1. */
+  private hopRest = 1;
   private gateChain = 0;
   private passed = new Set<string>();
 
@@ -257,6 +268,8 @@ export class SkiPhysics {
     this.vy = speed * Math.sin(this.pitch);
     this.vz = -speed * Math.cos(this.pitch);
     this.dead = this.braking = this.tuck = this.jumped = false;
+    this.snowTime = 1;
+    this.hopRest = 1;
     this.airTime = this.peak = this.clearance = this.frost = this.boost = 0;
     this.rage = this.rageTime = this.jumpBuffer = this.sinceGround = this.gateChain = 0;
     this.goldChain = this.goldMissed = this.drift = 0;
@@ -575,19 +588,21 @@ export class SkiPhysics {
       // Second jump in the air: a rocket kick upward and onward.
       this.rocketWait = ROCKET_TIME;
       // Fired downhill it is mostly speed: less lift the more the hill falls away.
-      this.vy = Math.max(this.vy, 0) + 6;
-      this.surge(26);
+      this.vy = Math.max(this.vy, 0) + 4.5;
+      this.surge(15);
       events.push({ type: 'rocket' });
       input = { ...input, jump: false };
     }
     this.jumpBuffer = input.jump ? JUMP_BUFFER : Math.max(0, this.jumpBuffer - dt);
     this.sinceGround = this.grounded ? 0 : this.sinceGround + dt;
+    if (this.grounded) this.snowTime += dt;
     if (this.jumpBuffer > 0 && (this.grounded || (this.sinceGround < COYOTE && !this.jumped))) {
       this.jumpBuffer = 0;
       this.vy += JUMP;
       this.y += 0.2;
       this.leaveGround(events);
       this.jumped = true;
+      this.hopRest = Math.min(1, this.snowTime / HOP_REST);
       events.push({ type: 'jump' });
     }
 
@@ -605,7 +620,7 @@ export class SkiPhysics {
       // Edges bite: swing the velocity toward where the skis point.
       const flat = Math.hypot(this.vx, this.vz);
       const heading = Math.atan2(-this.vx, -this.vz);
-      const hold = ((this.drifting ? GRIP_DRIFT : GRIP) / Math.max(8, flat)) * dt;
+      const hold = ((this.drifting ? GRIP_DRIFT : GRIP) / Math.max(8, flat)) * (this.icy ? ICE_HOLD : 1) * dt;
       const want = wrapAngle(this.yaw - heading) * Math.min(1, (this.drifting ? (this.sled ? 3.4 : 4.6) : (this.sled ? 6.5 : 10) + this.carve * 3) * (this.icy ? 0.3 : 1) * dt);
       const turned = heading + Math.max(-hold, Math.min(hold, want));
       this.vx = -Math.sin(turned) * flat;
@@ -875,6 +890,7 @@ export class SkiPhysics {
   private leaveGround(_events: SkiEvent[]) {
     this.grounded = false;
     this.drift = this.vx;
+    this.hopRest = 1;
     this.airTime = this.peak = this.airRotation = this.pitchVel = 0;
     this.clearMoves();
   }
@@ -999,6 +1015,7 @@ export class SkiPhysics {
       }
       this.grounded = true;
       this.jumped = false;
+      this.snowTime = 0;
       if (onCrest && this.surf <= 0) {
         this.surf = SURF_TIME;
         this.surfPoints = 0;
@@ -1041,18 +1058,25 @@ export class SkiPhysics {
     const tier = Math.min(3, (air > 3 ? 3 : air > 2.2 ? 2 : air > 1.5 ? 1 : 0) + flips + (trick.points > 350 ? 1 : 0));
 
     let points = 0;
+    // Real legs: a big drop onto flat snow is soaked up, and the speed goes with it. Landing on a downslope keeps it.
+    const flatness = Math.max(0, 1 - Math.abs(this.slopeAngle()) / 0.45);
+    const soak = Math.min(0.14, Math.max(0, impact - SOFT_IMPACT) * HARD_LANDING * flatness);
+    if (soak > 0) this.scaleVelocity(1 - soak);
     if (quality === 'sloppy') {
       this.combo = 1;
       this.scaleVelocity(0.82);
     } else {
-      const mult = quality === 'perfect' ? 1.5 : 1;
+      // Perfect is the reward. Clean only means you stayed up.
+      const mult = quality === 'perfect' ? 1.4 : 0.55;
+      // A hop straight out of the last landing earns little: speed comes from riding the line, not pogoing down it.
+      const earned = 0.3 + 0.7 * this.hopRest;
       // Time in the air pays more the longer it lasts.
-      points = Math.round((air * air * 90 + Math.min(40, this.peak) * 8 + trick.points) * mult * this.combo);
-      this.combo = Math.min(9, this.combo + 1);
-      this.push((1.6 + tier * 1.2 + Math.min(4, air) * 0.8 + Math.min(9, count * 3)) * mult);
+      points = Math.round((air * air * 90 + Math.min(40, this.peak) * 8 + trick.points) * (quality === 'perfect' ? 1.5 : 1) * this.combo * earned);
+      if (earned > 0.6) this.combo = Math.min(9, this.combo + 1);
+      this.push((1 + tier * 0.7 + Math.min(3, air) * 0.5 + Math.min(4.5, count * 1.5)) * mult * earned);
       // Tricks pay in speed, so they are worth doing in a race.
-      if (count) this.overdrive = Math.max(this.overdrive, 0.8 + count * 0.5);
-      this.boost = Math.max(this.boost, (0.5 + tier * 0.35) * mult);
+      if (count) this.overdrive = Math.max(this.overdrive, (0.5 + count * 0.35) * earned);
+      this.boost = Math.max(this.boost, (0.4 + tier * 0.25) * mult * earned);
       this.frost = Math.max(0, this.frost - (quality === 'perfect' ? 0.45 : 0.2));
       this.addRage((0.1 + tier * 0.06 + trick.points * 0.0004) * mult);
       if (trick.name && points > this.bestTrickPoints) {
