@@ -1966,12 +1966,6 @@ export class GameScene {
       const place = 1 + this.finishTimes.slice(0, this.rivals.length).filter((x) => x !== null).length;
       this.finishTimes[this.rivals.length] = this.runTime;
       this.sinceFinish = 0;
-      // The hidden top time: never shown until it is beaten.
-      const talon = trackById(course.id)?.talon;
-      if (talon && !this.racingOnline && this.runTime <= talon) {
-        this.audio.rating(4);
-        this.events.emit('rating', { title: 'Talon time', detail: 'Faster than the mountain allows', level: 4, tone: 'insane' });
-      }
       this.hitStop = 0.12;
       this.relish = 0.9;
       this.punch = 16;
