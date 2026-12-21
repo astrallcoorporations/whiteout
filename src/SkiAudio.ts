@@ -26,6 +26,8 @@ export interface AudioState {
   eyes: boolean;
   /** On the reindeer sleigh: the harness bells ring with the gallop. */
   bells?: boolean;
+  /** Whole strides the team has run: the bells shake once on each. */
+  beat?: number;
   /** What the skis are on: corduroy hisses, powder whumps, ice rattles. */
   snow?: 'groomed' | 'powder' | 'ice';
   /** 0..1: an overloaded edge juddering on the snow. */
@@ -172,6 +174,7 @@ export class SkiAudio {
   private targets = new Map<AudioParam, number>();
   private lastWhoosh = 0;
   private nextJingle = 0;
+  private lastBeat = -1;
 
   /** Must be called from a user gesture. */
   private levels = { music: 1, effects: 1 };
@@ -298,13 +301,30 @@ export class SkiAudio {
       this.aim(rig.slow.frequency, 380 * Math.pow(20000 / 380, slow), 0.05);
 
       this.music(rig, s.active && !this.loops.race, k, danger, s.raging || surf > 0, slow);
-      if (s.bells && s.active) this.jingle(rig, Math.max(0, s.speed || 0), s.grounded);
+      if (s.bells && s.active) this.jingle(rig, Math.max(0, s.speed || 0), s.grounded, s.beat);
     });
   }
 
   /** Sleigh bells: a shake of little bells on every stride, quicker the faster the reindeer run. */
-  private jingle(rig: Rig, speed: number, grounded: boolean) {
+  private jingle(rig: Rig, speed: number, grounded: boolean, beat?: number) {
     const now = rig.ctx.currentTime;
+    if (grounded && beat !== undefined) {
+      // In time with the reindeer: one shake of the harness as each stride lands.
+      if (beat === this.lastBeat) return;
+      this.lastBeat = beat;
+      const loud = 0.045 + Math.min(1, speed / 40) * 0.025;
+      for (let i = 0; i < 5; i++)
+        this.bell(
+          3000 + Math.random() * 2200,
+          i * 0.014 + Math.random() * 0.01,
+          0.13 + Math.random() * 0.06,
+          loud * (1 - i * 0.13),
+        );
+      // The big collar bell, every other stride.
+      if (beat % 2 === 0) this.bell(1560 + Math.random() * 60, 0.01, 0.38, loud * 0.55);
+      this.nextJingle = now + 0.4;
+      return;
+    }
     if (now < this.nextJingle) return;
     const rate = grounded ? Math.min(7, 2.2 + speed / 14) : 1.6;
     this.nextJingle = now + (1 / rate) * (0.85 + Math.random() * 0.3);
@@ -312,6 +332,16 @@ export class SkiAudio {
     for (let i = 0; i < 3; i++) {
       this.bell(2500 + Math.random() * 1300, i * 0.018 + Math.random() * 0.012, 0.16, loud * (1 - i * 0.2));
     }
+  }
+
+  /** Reindeer hooves on the snow: a soft thump and a crunch for each one. `near` 0..1 by how close the hoof is. */
+  hoof(speed: number, near = 1): void {
+    const hard = Math.min(1, speed / 30) * near;
+    if (hard < 0.05) return;
+    this.safe(() => {
+      this.burst(0.07, 0.05 * hard, 320, { sweep: 120 });
+      this.burst(0.035, 0.018 * hard, 2600, { type: 'highpass' });
+    });
   }
 
   /** Two thuds in the chest. */
@@ -544,6 +574,36 @@ export class SkiAudio {
           slide: 0.7,
         });
       }
+    });
+  }
+
+  /** The nosedive save window opening: a rising tick that says now. */
+  saveCue(): void {
+    this.safe(() => {
+      this.tone(midi(84), 0, 0.08, 0.1, { type: 'square', slide: 1.5, cutoff: 3000 });
+      this.tone(midi(91), 0.07, 0.12, 0.09, { type: 'square', slide: 1.2, cutoff: 3000 });
+    });
+  }
+
+  /** A saved nosedive turning into 400 km/h: a deep boom, then the air tearing. */
+  sonic(): void {
+    this.safe(() => {
+      this.duck(0.5, 0.4);
+      this.tone(55, 0, 0.9, 0.6, { type: 'sine', slide: 0.4 });
+      this.burst(0.08, 0.4, 3000, { type: 'highpass' });
+      this.burst(1.2, 0.3, 900, { type: 'bandpass', sweep: 5200, attack: 0.04, q: 0.6 });
+      for (const m of [43, 50, 55, 62, 67]) this.tone(midi(m), 0.03, 0.9, 0.05, { type: 'sawtooth', cutoff: 2400 });
+    });
+  }
+
+  /** Through lake ice into the water, or back up out of it. */
+  splash(big = 1): void {
+    const k = clamp01(big);
+    this.safe(() => {
+      this.burst(0.5 + k * 0.3, 0.35 + k * 0.15, 700, { sweep: 220, attack: 0.01 });
+      this.burst(0.25, 0.22, 2400, { type: 'bandpass', sweep: 900, q: 0.8 });
+      this.tone(70, 0, 0.4, 0.3 + k * 0.2, { type: 'sine', slide: 0.5 });
+      for (let i = 0; i < 6; i++) this.tone(600 + Math.random() * 1400, 0.08 + i * 0.05, 0.06, 0.035, { pan: Math.random() * 1.6 - 0.8, slide: 1.6 });
     });
   }
 

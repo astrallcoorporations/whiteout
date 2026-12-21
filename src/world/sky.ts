@@ -58,7 +58,7 @@ export function skyMesh(uniforms: SkyUniforms, phone: boolean): THREE.Mesh {
           float h = max(v.y, 0.0);
           float a = max(dot(v, sun), 0.0);
           // Clear alpine sky: it leaves the pale horizon quickly and turns a deep, clean blue, as in Steep.
-          vec3 c = mix(haze, mid, smoothstep(0.0, 0.2, h));
+          vec3 c = mix(haze, mid, smoothstep(0.0, 0.25, h));
           c = mix(c, top, smoothstep(0.18, 0.85, h));
           vec3 sunCol = mix(vec3(1.0, 0.66, 0.36), vec3(0.6, 0.78, 1.0), aurora);
 
@@ -87,6 +87,8 @@ export function skyMesh(uniforms: SkyUniforms, phone: boolean): THREE.Mesh {
           float crystals = (1.0 - aurora) * (1.0 - embers * 0.7) * smoothstep(-0.05, 0.05, v.y);
           c += (halo * vec3(1.0, 0.95, 0.9) * 0.13 + dogCol * dogs * 0.55) * crystals;
 
+          // A low sun fills a wide part of the sky with warm, creamy light.
+          c += sunCol * pow(a, 3.0) * 0.2 * (1.0 - aurora);
           c += sunCol * (pow(a, 7.0) * 0.35 + pow(a, 60.0) * 0.5);
           c += mix(vec3(1.0, 0.93, 0.8), vec3(0.85, 0.93, 1.0), aurora) * smoothstep(0.9985, 0.9994, a) * 7.0;
 
@@ -101,7 +103,7 @@ export function skyMesh(uniforms: SkyUniforms, phone: boolean): THREE.Mesh {
             // Thin edges of cloud near the sun light up silver.
             lit += sunCol * (1.0 - thick) * pow(a, 3.0) * 0.9 * (1.0 - aurora);
             lit = mix(lit, mix(top * 2.2, glow * 0.7, 0.25 + 0.5 * (1.0 - h)), max(embers * 0.75, aurora * 0.85));
-            c = mix(c, lit, cloud * mix(0.62, 0.3, aurora));
+            c = mix(c, lit, cloud * mix(0.74, 0.3, aurora));
 
             // Curtains of light, folded by two slow waves.
             if (aurora > 0.01) {
@@ -132,9 +134,10 @@ export function skyMesh(uniforms: SkyUniforms, phone: boolean): THREE.Mesh {
 export function mountainRing(uniforms: SkyUniforms): THREE.Mesh {
   const b = new Build();
   const white = new THREE.Color(1, 1, 1);
-  const steps = 132;
-  const bands = 7;
-  for (const [radius, depth, peak, seed] of [[700, 120, 215, 5], [540, 110, 125, 0]] as const) {
+  const steps = 220;
+  const bands = 8;
+  // Three ranges, each further and taller, fading into the air one behind another.
+  for (const [radius, depth, peak, seed] of [[835, 45, 330, 11], [700, 110, 235, 5], [540, 110, 135, 0]] as const) {
     const point = (i: number, k: number) => {
       const t = ((i % steps) / steps) * Math.PI * 2;
       const u = k / bands;
@@ -142,7 +145,9 @@ export function mountainRing(uniforms: SkyUniforms): THREE.Mesh {
       const z = Math.sin(t) * 5;
       const ridge = 1 - Math.abs(wobble(x * 1.3 + seed, u * 1.2, z * 1.3 + seed));
       const jag = 1 - Math.abs(wobble(x * 4 + seed, u * 3, z * 4));
-      const tall = peak * (0.25 + 0.9 * Math.pow(Math.max(0, ridge), 1.6) + 0.28 * jag);
+      // Fine teeth along the ridgeline: spires and notches, not rounded hills.
+      const teeth = 1 - Math.abs(wobble(x * 9.5 + seed * 3, u * 5, z * 9.5));
+      const tall = peak * (0.2 + 0.95 * Math.pow(Math.max(0, ridge), 2.1) + 0.4 * Math.pow(jag, 1.5) + 0.2 * teeth * u);
       // The slope keeps climbing behind the rider, so the range is taller there.
       const behind = Math.max(0, Math.sin(t)) * 110;
       const r = radius + u * depth + wobble(x * 5, u * 7, z * 5) * 9;
@@ -218,4 +223,62 @@ export function mountainRing(uniforms: SkyUniforms): THREE.Mesh {
   mesh.frustumCulled = false;
   mesh.renderOrder = 40;
   return mesh;
+}
+
+/**
+ * Banks of mist lying in the valleys between the ranges, the thing that gives a big mountain its depth. Each is an
+ * open ring around the camera, drawn after the ground so hills in front still hide it. Lit warm toward the sun.
+ */
+export function mistRings(uniforms: SkyUniforms, phone: boolean): THREE.Group {
+  const group = new THREE.Group();
+  // The furthest bank is the thickest: a sea of cloud the far peaks rise out of.
+  const rings: [radius: number, bottom: number, top: number, seed: number, thick: number][] = phone
+    ? [[470, -230, -30, 1, 0.6], [690, -230, 10, 4, 0.85]]
+    : [[455, -230, -40, 1, 0.55], [615, -230, -5, 4, 0.7], [790, -230, 30, 7, 0.88]];
+  for (const [radius, bottom, top, seed, thick] of rings) {
+    const geo = new THREE.CylinderGeometry(radius, radius, top - bottom, phone ? 64 : 110, 1, true);
+    geo.translate(0, (top + bottom) / 2, 0);
+    const mesh = new THREE.Mesh(
+      geo,
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        uniforms: { ...uniforms, seed: { value: seed }, bottom: { value: bottom }, top: { value: top }, thick: { value: thick } },
+        defines: { OCTAVES: 3 },
+        vertexShader: `varying vec3 w; void main(){ w = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `
+          varying vec3 w;
+          uniform vec3 sun, haze, mid; uniform float aurora, embers, time, seed, bottom, top, thick;
+          float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+          float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+            return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
+          float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < OCTAVES; i++){ s += a * noise(p); p = p * 2.07 + 13.0; a *= 0.5; } return s; }
+          void main(){
+            vec3 dir = normalize(w);
+            // Two flat projections blended by direction, so the ring has no seam.
+            vec2 drift = vec2(time * 0.9, 0.0);
+            vec2 pa = vec2(w.x + drift.x, w.y * 2.2) * 0.011 + seed;
+            vec2 pb = vec2(w.z - drift.x, w.y * 2.2) * 0.011 - seed;
+            float wa = abs(dir.x) / (abs(dir.x) + abs(dir.z) + 1e-4);
+            float n = mix(fbm(pb), fbm(pa), wa);
+            float h = (w.y - bottom) / (top - bottom);
+            // Thick and flat-topped low down, wisps higher up.
+            float body = smoothstep(0.0, 0.18, h) * (1.0 - smoothstep(0.35 + n * 0.45, 0.95, h));
+            float a = body * smoothstep(0.26, 0.7, n) * thick;
+            if (a < 0.004) discard;
+            float toward = max(dot(dir, sun), 0.0);
+            vec3 warm = mix(vec3(1.25, 0.95, 0.72), vec3(0.45, 0.6, 1.0), aurora);
+            vec3 c = mix(haze * vec3(0.96, 0.99, 1.05), haze * vec3(1.06, 1.01, 0.94) + warm * 0.12 * (1.0 - aurora), pow(toward, 3.0));
+            // The top of each bank catches the light, the underside sits in shade.
+            c *= 0.9 + 0.2 * h;
+            gl_FragColor = vec4(c, a);
+          }`,
+      }),
+    );
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 45;
+    group.add(mesh);
+  }
+  return group;
 }

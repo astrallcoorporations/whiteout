@@ -378,6 +378,72 @@ const SLEIGH: Partial<Record<string, string[]>> = {
   Bjorn: ['A sleigh?! My sledge challenges it!', 'Your deer will tire. My sledge never does!'],
 };
 
+/** Small talk on each mountain, riding along: what they notice about where they are. */
+const TALK: Record<string, Partial<Record<string, string[]>>> = {
+  'first-light': {
+    Moose: ['Big jumps ahead. Moose loves big jumps.', 'Something is waiting down there. Moose can smell it.'],
+    Yuki: ['Hold your line off the kickers.', 'Wait for the surprise. You will scream. Seven out of ten.'],
+    Bjorn: ['Every jump, I see my whole life!', 'What is the big surprise? Tell me! TELL ME!'],
+  },
+  timberline: {
+    Moose: ['Over the trees or under? Moose goes through.', 'Mind the pylons. Moose did not.'],
+    Yuki: ['The high line is faster. If you are brave.', 'Trees are not soft. Ask Bjorn.'],
+    Bjorn: ['I hit that pine last year. It hit back!', 'Who builds a cable car over a race?!'],
+  },
+  'polar-night': {
+    Moose: ['Look up! Pretty lights! Moose is distracted.', 'Slippy. Very slippy. Moose is fine.'],
+    Yuki: ['Gentle on the edges. Gentle!', 'Nice lights. Eyes on the ice.'],
+    Bjorn: ['I cannot feel my face!', 'Is the sky supposed to be green?!'],
+  },
+  'deep-blue': {
+    Moose: ['Do not fall in the blue cracks.', 'Echo! ECHO! Moose likes canyons.'],
+    Yuki: ['Jump the cracks. Do not think, jump.', 'The walls are closer than they look.'],
+    Bjorn: ['I heard something fall down there!', 'Narrow! Narrow! NARROW!'],
+  },
+  'ember-descent': {
+    Moose: ['Long way down. Moose is not looking.', 'Warm in here. Why is it warm?'],
+    Yuki: ['Bridges are for people who cannot fly.', 'Big drop ahead. Commit or cry.'],
+    Bjorn: ['Why are the bridges so thin?!', 'I left my stomach at the top!'],
+  },
+  'the-collapse': {
+    Moose: ['Was that the mountain moving?', 'Everything is falling. Moose is not.'],
+    Yuki: ['Keep moving. It all comes down behind us.', 'Chaos suits me. Ten out of ten.'],
+    Bjorn: ['Everything is shaking! Is that me?!', 'This mountain has a grudge. Like me!'],
+  },
+  'glass-serpent': {
+    Moose: ['Brake early, little one.', 'Moose went off the edge here once. Fun.'],
+    Yuki: ['Hairpin. Brake. Now. Too late.', 'Ice like glass. Pretty. Rude.'],
+    Bjorn: ['Left! No, right! NO!', 'This snake wants me dead!'],
+  },
+  'eagles-nest': {
+    Moose: ['The eagles are watching Moose.', 'Straight down! Moose goes straight down!'],
+    Yuki: ['Longest run there is. Pace yourself. Or not.', 'Do not look the eagles in the eye.'],
+    Bjorn: ['My ears just popped!', 'How much further? HOW MUCH?!'],
+  },
+  'eagle-chase': {
+    Moose: ['Carve away when it dives!', 'Moose is too big to carry. Hopefully.'],
+    Yuki: ['Turn hard when its shadow drops.', 'It likes slow riders. Just saying.'],
+    Bjorn: ['Is it still behind us?!', 'It looked at me! It LOOKED at me!'],
+  },
+  glide: {
+    Moose: ['Fly through the rings! Moose believes!', 'Do not touch the ground!'],
+    Yuki: ['Thread the rings. Clean lines only.', 'Low and fast. Like me.'],
+    Bjorn: ['Flying is just falling with style!', 'Mind the cliffs! MIND THE CLIFFS!'],
+  },
+};
+/** Small talk on any other mountain: by its sky. */
+const ZONE_TALK: Partial<Record<string, string[]>>[] = [
+  { Moose: ['Moose packed snacks. Moose ate snacks.'], Yuki: ['Good snow today. Shame to waste it on you.'], Bjorn: ['Fresh snow! Fresh revenge!'] },
+  { Moose: ['So dark. Moose follows your jacket.'], Yuki: ['Night snow is faster. Keep up.'], Bjorn: ['I cannot see! Excellent!'] },
+  { Moose: ['The sun is in Moose eyes.'], Yuki: ['Golden light. Golden me.'], Bjorn: ['The sky is on fire! So is my sledge!'] },
+];
+/** Riding along beside the reindeer sleigh. */
+const SLEIGH_TALK: Partial<Record<string, string[]>> = {
+  Moose: ['Moose hears bells. Moose is happy.', 'The reindeer are running so pretty!'],
+  Yuki: ['Those bells are so loud.', 'The deer do all the work. Typical.'],
+  Bjorn: ['Your reindeer looked at me! Rude!', 'Sledge versus sleigh! Forever!'],
+};
+
 /** How much each moment matters: higher cuts in on lower, and is more likely to be said at all. */
 const WEIGHT: Record<Moment, { rank: number; chance: number }> = {
   start: { rank: 2, chance: 1 },
@@ -452,6 +518,12 @@ export function lineFor(name: string, moment: Moment, where?: Setting): string |
         `${name}:start:${where.sleigh ? 'sleigh' : where.daily ? 'daily' : where.course}`,
         special,
       );
+  }
+  if (moment === 'idle' && where) {
+    // Small talk mostly about the mountain you are on, now and then about the reindeer if you brought them.
+    if (where.sleigh && SLEIGH_TALK[name]?.length && Math.random() < 0.25) return draw(`${name}:idle:sleigh`, SLEIGH_TALK[name]!);
+    const local = where.daily ? ZONE_TALK[where.zone % ZONE_TALK.length]?.[name] : (TALK[where.course] ?? ZONE_TALK[where.zone % ZONE_TALK.length])?.[name];
+    if (local?.length && Math.random() < 0.6) return draw(`${name}:idle:${where.daily ? 'daily' : where.course}`, local);
   }
   const pool = own[moment];
   return pool?.length ? draw(`${name}:${moment}`, pool) : null;

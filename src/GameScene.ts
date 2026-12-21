@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import './atmosphere';
-import { readKeys, type Keys } from './keys';
+import { keyFor, keyName, readKeys, type Keys } from './keys';
 import RundotGameAPI from '@series-inc/rundot-game-sdk/api';
 import { Avalanche } from './Avalanche';
 import { AvalancheView } from './AvalancheView';
@@ -23,6 +23,7 @@ import { OUTFITS, packLook, unpackLook, type Outfit, type Ride } from './models'
 import { buildPodium, SPOTS, STAGE } from './podium';
 import { Post } from './Post';
 import { GhostRecorder, ghostAt, loadGhost, saveGhost, type GhostRun } from './ghost';
+import type { RiderStyle } from './RiderAnim';
 import { HEX_BY, fastestFair, hasHexGhost, hexGhost, isRecording, medalOf, medalTimes, recordHex, tierFor } from './medals';
 import { challengeTrack, myName, shareChallenge, type Challenge, type ShareResult } from './challenge';
 import { rankRun, timeToScore } from './ranking';
@@ -35,6 +36,8 @@ import { drive } from './bot';
 import { ROUTE_INFO, RouteRun, type RouteEvent } from './RouteRun';
 import { TalonRun, type TalonEvent } from './TalonRun';
 import { laneX } from './shortcuts';
+import { IceHoles } from './world/iceHoles';
+import { NO_DIVE, type DiveMoves } from './diveAnim';
 import {
   TUNNEL_ROOF,
   PEAK_RUN,
@@ -62,7 +65,11 @@ import {
   tunnelOf,
   zoneAt,
   inLane,
+  sectionAt,
+  curtainS,
+  CURTAIN_SPEED,
   type Obstacle,
+  bendSpeed,
 } from './terrain';
 import type { TrickWay } from './tricks';
 import { TODAY, TRACKS, clock, courseById, nextTrack, paceDistance, trackById, mercy, sleighOpen, unlocked, visit, type Career, type Track } from './tracks';
@@ -79,6 +86,7 @@ const FOCUS_TIME = 2.5; // real seconds in a full focus bar
 const FOCUS_REFILL = 9;
 const FOCUS_SPEED = 0.45;
 const PEAK_WARNING = 190; // metres before the mountain breaks through
+const styleOf = (name: string): RiderStyle => (name === 'Moose' ? 'moose' : name === 'Yuki' ? 'yuki' : name === 'Bjorn' ? 'bjorn' : null);
 const KNOCK_COST = 1.6; // race seconds a rival loses to a hit
 const HIT_POINTS = 300;
 const CRASH_TIME = 4.6;
@@ -117,7 +125,7 @@ const REASONS: Record<CrashReason, string> = {
 /** Shadow maps can kill the WebGL context in Android WebViews, so those devices get painted shadows. */
 const SHADOW_MAPS = !/Android/i.test(navigator.userAgent);
 
-export type Button = 'jump' | 'brake' | 'focus' | 'rage' | 'hit' | 'look';
+export type Button = 'jump' | 'brake' | 'focus' | 'rage' | 'hit' | 'look' | 'one' | 'dive';
 
 /** How much diamond dust hangs in the air of each world: clear daylight, aurora night, golden dusk. */
 const DUST = [1, 0.7, 0.9];
@@ -173,6 +181,9 @@ export class GameScene {
   private gold = new GoldView();
   private peakView = new PeakView();
   private shock = new Shockwave();
+  /** Holes punched through lake ice by dives, and when the last one came back up out of the water. */
+  private holes = new IceHoles();
+  private outAt = -9;
   private burner = new Afterburner();
   /** Widens the view on a hit of speed and springs back. Degrees. */
   private punch = 0;
@@ -253,6 +264,8 @@ export class GameScene {
   private sinceFinish = -1;
   private finishTimes: (number | null)[] = [];
   private models = [new Skier(PLAYER), ...RIVALS.map((r) => new Skier(r.outfit))];
+  /** The medal you crossed the line with, for the celebration: 0 none .. 4 Hex. */
+  private cheerTier = 0;
   private trails = this.models.map(() => new SkiTrail());
   private blobs = SHADOW_MAPS ? [] : this.models.map(() => blobShadow());
   private runTime = 0;
@@ -342,7 +355,7 @@ export class GameScene {
   constructor(private container: HTMLDivElement, private mode: Mode) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.9;
+    this.renderer.toneMappingExposure = 0.98;
     this.renderer.shadowMap.enabled = SHADOW_MAPS;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.info.autoReset = false;
@@ -356,8 +369,11 @@ export class GameScene {
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.08;
     this.scene.add(this.camera, this.hemi, this.sun, this.sun.target, this.snowfall.mesh, this.debris.mesh, this.gold.group, this.peakView.group, this.shock.group, this.burner.group, this.eagle.group, this.hunt.marker, this.podium, this.line.mesh, this.beacon.group);
+    this.scene.add(this.holes.group);
     this.podium.visible = false;
     this.models.forEach((m, i) => this.scene.add(m.group, this.trails[i]!.mesh));
+    // Each rival moves their own way: Moose all elbows, Yuki cool and still, Bjorn yelling with no brakes.
+    this.models.slice(1).forEach((m, i) => (m.style = styleOf(RIVALS[i]!.name)));
     this.ghostModel.group.visible = false;
     this.scene.add(this.ghostModel.group);
     void this.ghostModel.haunt().then((look) => (this.ghostLook = look));
@@ -654,6 +670,7 @@ export class GameScene {
     this.models.forEach((m) => m.reset());
     this.trails.forEach((t) => t.clear());
     this.powder.clear();
+    this.holes.clear();
     this.world.restore();
     this.lanesFound.clear();
     this.routes.reset();
@@ -1329,6 +1346,36 @@ export class GameScene {
   setKeys(keys: Keys): void {
     this.releaseInput();
     this.meaning = readKeys(keys);
+    this.keyChoice = keys;
+  }
+
+  private keyChoice: Keys = {};
+  /** Lessons on the dive key already given this session, by kind. */
+  private diveTaught = new Set<string>();
+
+  /** What the dive key is called on this device. */
+  private get diveKey(): string {
+    return this.mode === 'phone' ? 'Dive' : keyName(keyFor(this.keyChoice, 'KeyZ'));
+  }
+
+  /** The first couple of frozen lakes and cracked-ice panes each come with a word about the dive key. */
+  private teachDive() {
+    const me = this.skier;
+    if (!isRace() || me.dead || me.heavy || course.flying || this.watching !== null) return;
+    const count = (kind: string) => [...this.diveTaught].filter((k) => k.startsWith(kind)).length;
+    const lake = sectionAt('lake', me.distance, 90, 0);
+    if (lake && me.distance < lake.s && count('lake') < 2 && !this.diveTaught.has(`lake:${course.id}:${lake.s}`)) {
+      this.diveTaught.add(`lake:${course.id}:${lake.s}`);
+      this.events.emit('rating', { title: 'Frozen lake ahead', detail: `Hold ${this.diveKey} into the ice to dive through`, level: 1 });
+    }
+    const lane = inLane(me.x, me.distance, 0.5);
+    if (!lane || lane.w < 0.9) return;
+    const wall = curtainS(lane.plan);
+    const id = `ice:${course.id}:${lane.plan.start}`;
+    if (me.distance < wall && wall - me.distance < Math.max(25, me.speed * 1.4) && count('ice') < 2 && !this.diveTaught.has(id)) {
+      this.diveTaught.add(id);
+      this.events.emit('rating', { title: 'Cracked ice', detail: me.speed < CURTAIN_SPEED ? `Too slow to break it. Hold ${this.diveKey} to ram it` : `Hold ${this.diveKey} to ram it`, level: 1 });
+    }
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
@@ -1393,7 +1440,7 @@ export class GameScene {
       const side = action === 'hitL' ? -1 : 1;
       return down ? this.strikeDown(side) : this.strikeUp(side);
     }
-    if (action === 'look' || action === 'rage') return this.press(action, down);
+    if (action === 'look' || action === 'rage' || action === 'one' || action === 'dive') return this.press(action, down);
     if (!down) return;
     if (action === 'view') this.toggleView();
     else if (action === 'pause') this.togglePause();
@@ -1472,11 +1519,13 @@ export class GameScene {
       steer,
       pitch,
       brake: this.mouseBrake || held('brake', 'ShiftLeft', 'ShiftRight') === 1,
+      oneSki: held('one', 'KeyV') === 1,
       jump,
       tempo: this.tempo,
       trick: sky ? named : null,
       greedy: this.asked !== null,
       flip: !me.grounded && this.flipReady ? pitch : 0,
+      dive: held('dive', 'KeyZ') === 1,
     };
   }
 
@@ -1607,6 +1656,8 @@ export class GameScene {
     // Near stand-still, so a glance over the shoulder never costs you the race.
     if (this.cinematic > 0) return isRace() ? 0.14 : 0.35;
     if (this.hitStop > 0) return 0.06;
+    // The nosedive save window: time drags so the moment can be read, and caught.
+    if (this.skier.saveCue > 0 && !this.skier.dead) return 0.42;
     // Time to enjoy the view.
     if (this.lookingBack && this.eagle.hunting) return 0.4;
     if (this.bossCam.left > 0 && !this.skier.dead) {
@@ -1688,7 +1739,10 @@ export class GameScene {
     this.gold.eyes = this.firstPerson;
     this.gold.update(p.distance, this.time, gameDt, this.chest.set(p.x + p.vx * 0.03, p.y + 0.9, p.z + p.vz * 0.03));
     this.shock.update(gameDt);
-    this.burner.update(gameDt, this.time, p.dead ? 0 : p.hoverLeft > 0 ? 1 : p.drifting ? 0.3 + p.charge * 0.35 : p.overdrive > 0 || p.rageTime > 0 ? 1 : 0, p, p.drifting ? p.charge : -1);
+    this.holes.update(gameDt);
+    // At 400 km/h the skis trail white-hot sparks.
+    const flung = p.dead || p.plunge ? 0 : p.flingShare;
+    this.burner.update(gameDt, this.time, p.dead || (p.plunge && !p.sled) ? 0 : Math.max(flung, p.hoverLeft > 0 ? 1 : p.drifting ? 0.3 + p.charge * 0.35 : p.overdrive > 0 || p.rageTime > 0 ? 1 : 0), p, flung > 0.05 ? 1 : p.drifting ? p.charge : -1);
     this.beacon.update(p.distance, this.time, this.state === 'playing' && !p.dead && this.cine.left <= 0 && this.sinceFinish < 0);
     this.line.update(p.distance, p.speed, this.time, this.state === 'playing' && !p.dead ? this.focusShown : 0);
     const peak = peakNear(p.distance, PEAK_WARNING + 40, 60);
@@ -1715,6 +1769,7 @@ export class GameScene {
       surfing: p.surf > 0,
       eyes: this.firstPerson,
       bells: p.heavy,
+      beat: p.heavy ? this.models[0]!.gallops : undefined,
       sledge: p.sledge,
       heel: Math.abs(p.heel),
     });
@@ -1827,6 +1882,7 @@ export class GameScene {
       if (isRace() && !done) talon.push(...this.talons.step(me));
       for (const e of talon) this.reactTalon(e);
       this.spotLane();
+      this.teachDive();
       // Sparks change colour as the boost builds, with a note for each step.
       const tier = !me.drifting ? 0 : me.charge >= 1 ? 3 : me.charge > 0.6 ? 2 : me.charge > 0.28 ? 1 : 0;
       if (tier > this.driftTier) {
@@ -1914,8 +1970,9 @@ export class GameScene {
     const me = this.skier;
     const info = ROUTE_INFO[e.route.kind];
     if (e.type === 'hint') {
-      this.events.emit('rating', { title: info.hint, detail: info.how, level: 1 });
+      this.events.emit('rating', { title: info.hint, detail: e.route.kind === 'cave' ? `${info.how}, or hold ${this.diveKey}` : info.how, level: 1 });
     } else if (e.type === 'smash') {
+      if (me.ramming) for (const ev of me.ramThrough()) this.react(ev);
       const s = e.route.curtain + 0.6;
       const x = laneX(e.route, s);
       const at = new THREE.Vector3(x, me.y + 2, -s);
@@ -2219,6 +2276,9 @@ export class GameScene {
       const place = 1 + this.finishTimes.slice(0, this.rivals.length).filter((x) => x !== null).length;
       this.finishTimes[this.rivals.length] = this.runTime;
       this.sinceFinish = 0;
+      // How big the celebration is: the medal if this track has them, otherwise the place.
+      const times = medalTimes(trackById(course.id) ?? null);
+      this.cheerTier = times ? tierFor(times, this.runTime) : place <= 3 && !course.flying ? 4 - place : 0;
       this.hitStop = 0.12;
       this.relish = 0.9;
       this.punch = 16;
@@ -2266,6 +2326,7 @@ export class GameScene {
     this.eagle.release(me.speed);
     this.slide.fallBack(me.distance);
     this.models[0]!.reset();
+    this.models[0]!.play('rise');
     this.trails[0]!.clear();
     this.crashTimer = this.steer = this.dip = this.dipVel = 0;
     this.chaseYaw = me.yaw;
@@ -2426,6 +2487,7 @@ export class GameScene {
       else if (r.skier.dead) model.stepRagdoll(STEP);
       else if (model.ragdoll) {
         model.reset();
+        model.play('rise');
         this.trails[i + 1]!.clear();
       }
       if (me.dead || r.skier.dead || this.grip.target === i) return;
@@ -2609,6 +2671,8 @@ export class GameScene {
         this.punch = Math.max(this.punch, good ? 4 + weight * 9 : 0);
         buzz(this.mode, weight > 0.5 ? 'heavy' : 'medium');
         this.dipVel -= Math.min(5, 1.5 + e.impact * 0.14);
+        // The body acts it out: a stomp for a clean trick, a stumble for a sloppy one, a plain soak otherwise.
+        this.models[0]!.play(e.quality === 'sloppy' ? 'sloppy' : e.trick ? 'stomp' : 'land', Math.min(1, 0.45 + weight * 0.7));
         this.shake = Math.max(this.shake, 0.06 + e.impact * 0.007);
         this.puffAtFeet(34 + Math.round(weight * 46), 6 + e.impact * 0.2 + weight * 5);
         if (e.quality === 'sloppy') {
@@ -2691,6 +2755,7 @@ export class GameScene {
         buzz(this.mode, 'heavy');
         break;
       case 'rocket':
+        this.models[0]!.play('rocket');
         this.audio.rage();
         this.punch = 22;
         this.hitStop = 0.05;
@@ -2700,6 +2765,7 @@ export class GameScene {
         this.powder.burst(new THREE.Vector3(me.x, me.y, me.z), 60, 9, 0.5, new THREE.Vector3(me.vx * 0.55, -9, me.vz * 0.55));
         break;
       case 'padBoost': {
+        this.models[0]!.play('boost', Math.min(1, 0.5 + e.power * 0.4));
         this.audio.boost(0.7 + e.power * 0.3);
         this.audio.whoosh(0, 0.6);
         this.punch = Math.max(this.punch, 8 + e.power * 6);
@@ -2753,6 +2819,84 @@ export class GameScene {
         });
         if (e.clean) this.shoutNear('trick');
         break;
+      case 'saveWindow':
+        this.audio.saveCue();
+        buzz(this.mode, 'light');
+        this.flash = Math.max(this.flash, 0.08);
+        break;
+      case 'save': {
+        const big = e.burst > 0;
+        this.feet.set(me.x, me.y + 0.3, me.z);
+        this.shock.fire(this.feet, me.slopeAngle(), big ? 10 + e.timing * 6 : 5, e.perfect ? 0xffd23f : 0xbfe8ff);
+        this.powder.burst(this.feet, big ? 90 : 40, big ? 14 : 8, 0.7, new THREE.Vector3(me.vx * 0.25, 4, me.vz * 0.25));
+        this.audio.stomp(1);
+        if (big) this.audio.sonic();
+        this.hitStop = big ? 0.09 : 0.05;
+        this.punch = big ? 30 : 12;
+        this.shake = Math.max(this.shake, big ? 0.9 : 0.4);
+        this.flash = Math.max(this.flash, big ? 0.45 : 0.15);
+        buzz(this.mode, 'heavy');
+        this.events.emit('rating', {
+          title: e.perfect ? 'Perfect save' : 'Saved it',
+          detail: big ? `${Math.round(e.burst * 3.6)} km/h` : 'Fling still recharging',
+          level: big ? 3 : 1,
+          tone: big ? (e.perfect ? 'insane' : 'huge') : 'nice',
+        });
+        break;
+      }
+      case 'flingEnd':
+        if (e.hit) this.events.emit('rating', { title: 'Clipped it', detail: 'Fling over', level: 1, tone: 'sloppy' });
+        break;
+      case 'iceDive': {
+        // The sledge lands a few metres ahead of the rider, so that is where the ice goes.
+        const ahead = e.sled ? 3.2 : 0.6;
+        const at = new THREE.Vector3(e.x - Math.sin(me.yaw) * ahead, e.y, e.z - Math.cos(me.yaw) * ahead);
+        if (e.kind === 'lake') {
+          this.holes.punch(at, e.sled ? 2.8 : 2.3, me.yaw);
+          this.audio.splash(1);
+        }
+        at.y += e.kind === 'lake' ? 0.3 : 1.4;
+        this.debris.burst(at, new THREE.Vector3(me.vx * 0.5, 6, me.vz * 0.5), [0xbfefff, 0x7fe3ff, 0xffffff, 0x3d7bff], 54);
+        this.powder.burst(at, 46, 11, 0.8, new THREE.Vector3(me.vx * 0.4, 5, me.vz * 0.4));
+        this.shock.fire(at, me.slopeAngle(), 6, 0x9fdcff);
+        this.audio.smash();
+        this.hitStop = 0.06;
+        this.punch = Math.max(this.punch, 14);
+        this.shake = Math.max(this.shake, 0.6);
+        this.flash = Math.max(this.flash, 0.18);
+        buzz(this.mode, 'heavy');
+        this.events.emit('rating', {
+          title: e.sled ? 'Sled smash' : e.kind === 'lake' ? 'Ice dive' : 'Ice ram',
+          detail: 'Jump to boost up',
+          level: 2,
+          tone: 'huge',
+        });
+        break;
+      }
+      case 'diveOut': {
+        const at = new THREE.Vector3(e.x, e.y, e.z);
+        this.holes.punch(at, 2.1, me.yaw);
+        this.outAt = this.time;
+        this.audio.splash(0.7);
+        at.y += 0.4;
+        this.debris.burst(at, new THREE.Vector3(me.vx * 0.4, 7, me.vz * 0.4), [0xbfefff, 0xffffff, 0x9fd8ff], 34);
+        this.powder.burst(at, 40, 9, 0.7, new THREE.Vector3(me.vx * 0.3, 6, me.vz * 0.3));
+        this.shake = Math.max(this.shake, 0.4);
+        buzz(this.mode, 'medium');
+        break;
+      }
+      case 'diveBoost':
+        this.audio.boost(1);
+        this.audio.jump();
+        this.punch = Math.max(this.punch, 18);
+        this.flash = Math.max(this.flash, 0.12);
+        this.shake = Math.max(this.shake, 0.45);
+        this.feet.set(me.x, me.y, me.z);
+        this.shock.fire(this.feet, 0, 5, 0xbfe8ff);
+        this.powder.burst(this.feet, 40, 9, 0.6, new THREE.Vector3(me.vx * 0.4, -4, me.vz * 0.4));
+        buzz(this.mode, 'heavy');
+        this.events.emit('rating', { title: 'Boost up', detail: '', level: 2, tone: 'nice' });
+        break;
       case 'ring':
         this.audio.gate(e.count + 2);
         this.audio.boost(0.5);
@@ -2798,7 +2942,15 @@ export class GameScene {
         }
         break;
       }
+      case 'wobble':
+        // Balance gone: the lifted foot slaps down and the skis shudder for a moment.
+        this.shake = Math.max(this.shake, 0.18);
+        this.dipVel -= 2.2;
+        this.puffAtFeet(18, 5);
+        buzz(this.mode, 'medium');
+        break;
       case 'drift':
+        if (e.power > 0.3) this.models[0]!.play('boost', Math.min(1, e.power));
         this.audio.boost(e.power);
         this.punch = Math.max(this.punch, 6 + 12 * e.power);
         this.flash = Math.max(this.flash, 0.06 * e.power);
@@ -2914,12 +3066,45 @@ export class GameScene {
         dip: mine ? this.dip : 0,
         load: mine && p.grounded ? p.load : 0,
         unweight: mine && p.grounded ? p.release : 0,
+        lift: mine && p.oneSki ? p.lifted : 0,
+        shaky: mine ? Math.min(1, p.wobble / 0.55 + (p.oneSki ? Math.max(0, 0.3 - p.balance) * 2 : 0)) : 0,
         heel: p.heel,
         jolt: p.jolt,
+        cheer: this.cheerOf(index),
+        dive: mine ? this.diveMoves(p) : undefined,
         time: this.time + index * 1.7,
       },
       dt,
     );
+  }
+
+  /** Over the line: the medal to celebrate. Rivals celebrate their place. Below 0 still racing. */
+  private cheerOf(index: number): number {
+    if (index === 0) return this.sinceFinish >= 0 && this.watching === null ? this.cheerTier : -1;
+    const at = this.finishTimes[index - 1];
+    if (at == null || !isRace()) return -1;
+    const place = this.finishTimes.filter((x) => x !== null && x < at).length + 1;
+    return Math.max(0, 4 - place);
+  }
+
+  /** Where each nosedive and ice-dive animation is up to, for the rider rig. */
+  private diveMoves(p: SkiPhysics): DiveMoves {
+    if (p.dead) return NO_DIVE;
+    const air = !p.grounded && !p.cable && !p.plunge;
+    const err = air && !p.move && !p.pulling ? -p.landingError() : 0;
+    const under = p.plunge && p.plunge.kind === 'lake' && !p.plunge.sled;
+    const out = this.time - this.outAt;
+    return {
+      nose: air && p.airTime > 0.3 ? THREE.MathUtils.clamp((err - 0.35) / 0.5, 0, 1) : 0,
+      pulling: p.pulling,
+      saved: p.savedAgo,
+      fling: p.grounded ? p.flingShare : 0,
+      ram: (p.plunge && p.plunge.kind === 'curtain' && !p.plunge.sled) || (air && p.diveHeld && !p.sled) ? 1 : 0,
+      under: under ? Math.min(1, p.plunge!.t / p.plunge!.len) : -1,
+      out: out < 1 ? out : -1,
+      boost: p.boostedAgo,
+      thrown: p.thrownAgo,
+    };
   }
 
   private placeGhost(dt: number) {
@@ -3022,6 +3207,7 @@ export class GameScene {
   /** Rooster tails. Everyone leaves one, so the racers ahead kick snow back at you. */
   private spray(dt: number) {
     if (this.state !== 'playing' || dt === 0 || this.countdown > 0 || course.flying) return;
+    this.hooves();
     [this.skier, ...this.rivals.map((r) => r.skier)].forEach((p, i) => {
       if (p.dead || !p.grounded || p.speed < 6) return;
       if (i && Math.abs(p.distance - this.skier.distance) > 140) return;
@@ -3041,16 +3227,17 @@ export class GameScene {
         const sin = Math.sin(p.yaw);
         const back = 0.4 + Math.random() * 0.8;
         this.powder.spawn(
-          p.x + cos * side * 0.22 + sin * back,
+          p.x + cos * side * (p.heavy ? 0.38 : 0.22) + sin * back,
           p.y + 0.08,
-          p.z - sin * side * 0.22 + cos * back,
+          p.z - sin * side * (p.heavy ? 0.38 : 0.22) + cos * back,
           p.vx * 0.62 + cos * out,
           p.vy * 0.62 + 1.2 + Math.random() * (1.5 + carve * 6.5 + (p.drifting ? 4 : 0)),
           p.vz * 0.62 - sin * out,
-          0.16 + Math.random() * 0.3 + carve * 0.22,
-          0.4 + Math.random() * 0.7,
+          // Hard carves throw big clouds that billow and hang, as in the reference.
+          0.16 + Math.random() * 0.3 + carve * 0.45,
+          0.4 + Math.random() * 0.7 + carve * 0.5,
           0.55,
-          3.4,
+          3.4 + carve * 2.2,
           1.1,
         );
       }
@@ -3135,6 +3322,37 @@ export class GameScene {
     }
   }
 
+  /** The sleigh team kicks up a spurt of snow from every hoof that comes down, and you hear it land. */
+  private hooves() {
+    const me = this.skier;
+    const steps = this.models[0]!.hoofSteps();
+    if (!steps.length || me.dead) return;
+    const powder = me.snow === 'powder' ? 1.6 : me.snow === 'ice' ? 0.3 : 1;
+    const fast = Math.min(1, me.speed / 30);
+    steps.forEach((s, k) => {
+      const at = s.at;
+      // Thrown up and back off the hoof as it digs in.
+      const n = Math.round((3 + 6 * fast) * powder * this.powder.density);
+      for (let i = 0; i < n; i++) {
+        this.powder.spawn(
+          at.x + (Math.random() - 0.5) * 0.12,
+          at.y + 0.04,
+          at.z + (Math.random() - 0.5) * 0.12,
+          me.vx * (0.55 + Math.random() * 0.2) + (Math.random() - 0.5) * 2.5,
+          1.2 + Math.random() * (2 + 3 * fast),
+          me.vz * (0.55 + Math.random() * 0.2) + (Math.random() - 0.5) * 2.5,
+          0.12 + Math.random() * 0.2,
+          0.35 + Math.random() * 0.45,
+          0.7,
+          2.6,
+          1.4,
+        );
+      }
+      // A few footfalls a frame at most, or the drumming turns to mush.
+      if (k < 4) this.audio.hoof(me.speed, 0.8);
+    });
+  }
+
   /** Braking shoves the mountain aside: a wall of snow off each ski, a heap rolling ahead of the tips, and lumps flying. */
   private plough(p: SkiPhysics, dt: number, share: number) {
     const hard = Math.min(1, p.speed / 34);
@@ -3201,7 +3419,7 @@ export class GameScene {
     this.locked += (tucked - this.locked) * ease(tucked ? 4 : 7);
     const falling = riding && !p.grounded && !p.cable ? Math.min(1, p.airTime * 1.4) * Math.min(1, p.clearance / 5) : 0;
     this.float += (falling - this.float) * ease(falling > this.float ? 3 : 10);
-    const power = riding ? (p.overdrive > 0 ? 1 : 0) + (p.boost > 0 ? 0.35 : 0) + (p.rageTime > 0 ? 0.5 : 0) : 0;
+    const power = riding ? (p.overdrive > 0 ? 1 : 0) + (p.boost > 0 ? 0.35 : 0) + (p.rageTime > 0 ? 0.5 : 0) + p.flingShare * 1.4 : 0;
     this.thrust += (Math.min(1.4, power) - this.thrust) * ease(power > this.thrust ? 9 : 2.2);
     this.focusShown += ((this.focusing ? 1 : 0) - this.focusShown) * ease(9);
     const fov = this.baseFov + fast * fast * (this.firstPerson ? 26 : 15) + this.locked * 5 + (p.drifting ? 3 + p.charge * 5 : 0) + this.thrust * (this.firstPerson ? 11 : 8) + this.punch * (this.firstPerson ? 1 : 0.6) - this.focusShown * 15 - (this.firstPerson ? 0 : this.aloft * 8) + (p.rageTime > 0 ? 9 : 0) + (this.firstPerson ? 8 + this.float * 9 : 0) + this.hyper * this.hyper * (this.firstPerson ? 10 : 7);
@@ -3325,7 +3543,7 @@ export class GameScene {
       // The neck steadies the head: it follows the line of travel, looks into turns and over lips, and ducks on landings.
       this.models[0]!.eye(cam.position);
       const on = p.sled ? 0.3 : 0.2;
-      const head = new THREE.Vector3(p.x - Math.sin(p.yaw) * on, p.y + (p.sled ? 1.12 : 1.56) + this.dip * 0.95 - this.locked * (p.sled ? 0.3 : 0.2) + Math.sin(p.pitch) * on, p.z - Math.cos(p.yaw) * on);
+      const head = new THREE.Vector3(p.x - Math.sin(p.yaw) * on, p.y + (p.heavy ? 1.46 : p.sled ? 1.12 : 1.56) + this.dip * 0.95 - this.locked * (p.sled ? 0.3 : 0.2) + Math.sin(p.pitch) * on, p.z - Math.cos(p.yaw) * on);
       // In a trick or a hand flip the head goes round with the body. Eased in and out so it never snaps.
       const spinning = !p.grounded && !p.cable && (p.move !== null || p.turnedOver > 0.3) ? 1 : 0;
       this.spinView += (spinning - this.spinView) * ease(spinning ? 12 : 7);
@@ -3351,7 +3569,7 @@ export class GameScene {
     }
 
     // Chase camera follows the line of travel, not the skier's spin, so tricks stay readable.
-    const back = (p.sled ? 4.4 : 4.2) + (p.chute ? 4.2 : 0) + this.towView * 4.5 - (p.hoverLeft > 0 ? 0.5 : 0) + fast * 0.7 + (p.grounded ? 0 : p.move ? 1.9 : 1) + this.punch * 0.05 + this.thrust * 1.3 - this.locked * 2.1 - this.focusShown * 0.7;
+    const back = (p.heavy ? 5.6 : p.sled ? 4.4 : 4.2) + (p.chute ? 4.2 : 0) + this.towView * 4.5 - (p.hoverLeft > 0 ? 0.5 : 0) + fast * 0.7 + (p.grounded ? 0 : p.move ? 1.9 : 1) + this.punch * 0.05 + this.thrust * 1.3 - this.locked * 2.1 - this.focusShown * 0.7;
     const cos = Math.cos(this.chasePitch);
     const sin = Math.sin(this.chasePitch);
     const x = p.x - fx * cos * back;
@@ -3359,7 +3577,7 @@ export class GameScene {
     const ground = height(x, z);
     const floor = p.surf > 0 ? p.y - 1 : Math.max(ground, tunnelAt(-z) ? ground : surfaceHeight(x, z));
     // Sinks closer to the snow with speed, which makes the ground rush.
-    let y = Math.max(p.y - sin * back + 3.35 + (p.sled ? 0.45 : 0) - fast * 0.35 + (p.chute ? 1.6 : 0) - this.towView * 2.2 + this.soar * 2.3 - this.thrust * 0.3 - this.locked * 0.85 + this.dip * 0.95, floor + 0.9);
+    let y = Math.max(p.y - sin * back + 3.35 + (p.heavy ? 0.85 : p.sled ? 0.45 : 0) - fast * 0.35 + (p.chute ? 1.6 : 0) - this.towView * 2.2 + this.soar * 2.3 - this.thrust * 0.3 - this.locked * 0.85 + this.dip * 0.95, floor + 0.9);
     if (tunnelAt(-z)) y = Math.min(y, rimHeight(x, z) + TUNNEL_ROOF - 2);
     cam.position.set(x + jitter(), y + jitter(), z);
     // Snow close behind pushes the camera up onto the rider's shoulder and keeps it out in the open.
@@ -3502,7 +3720,11 @@ export class GameScene {
     }
     offer('tunnel', tunnelOf(this.zone).start);
     if (isRace()) for (const x of course.sections) {
-      if (x.type === 'bends') offer('bends', x.s);
+      if (x.type === 'bends') {
+        offer('bends', x.s);
+        const now = best as Callout | null;
+        if (now?.type === 'bends' && now.distance === x.s - s) now.limit = bendSpeed(x);
+      }
       if (x.type === 'routes') offer('cable', cableOf(x).from + 10);
     }
     return best;
@@ -3579,6 +3801,11 @@ export class GameScene {
       stick: this.stick(),
       avalanche: this.slide.active && p.surf <= 0 ? Math.max(0, p.distance - this.slide.distance) : null,
       surfing: p.surf / SURF_TIME,
+      dive: {
+        cue: p.dead ? 'none' : p.saveCue > 0 ? 'save' : (p.plunge && !p.plunge.boosted && p.plunge.kind === 'lake' && !p.plunge.sled) || p.spring > 0 ? 'jump' : 'none',
+        timing: p.saveCue,
+        fling: p.flingShare,
+      },
       race: isRace() ? { time: this.finishTimes[this.rivals.length] ?? this.runTime, left: Math.max(0, course.length - p.distance) } : null,
       next: p.dead ? null : this.nextFeature(),
       zone: this.zone,
@@ -3689,6 +3916,7 @@ export class GameScene {
     this.line.dispose();
     this.peakView.dispose();
     this.shock.dispose();
+    this.holes.dispose();
     this.burner.dispose();
     this.beacon.dispose();
     this.audio.dispose();

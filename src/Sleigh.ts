@@ -2,41 +2,52 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import sleighUrl from './assets/santa-sleigh.glb?url';
+import { Reindeer, type Footfall } from './Reindeer';
 
 /**
- * The reindeer sleigh: Santa's sleigh is a modelled mesh (src/assets/santa-sleigh.glb), the reindeer are built from plain shapes.
- * Faces -Z like the riders. The seat sits at the same height as the sledge's, so the sitting pose fits both.
+ * The reindeer sleigh: Santa's sleigh is a modelled mesh (src/assets/santa-sleigh.glb, cut out of the generated model,
+ * which came with two little reindeer of its own, and turned to face -Z like the riders). The two reindeer pulling it
+ * are built and animated in code (src/Reindeer.ts).
  *
- * `body` is the sleigh itself. `team` is the two reindeer and their harness, hung off the front of the
- * sleigh so it can swing into the turns ahead of it.
+ * `body` is the sleigh itself. `team` is the reindeer, the pole and the bars, hung off the front of the sleigh so it
+ * can swing into the turns ahead of it. `lines` holds the traces and reins, laid fresh every frame between the three.
  */
 export interface Sleigh {
   body: THREE.Group;
   team: THREE.Group;
-  /** Run the reindeer: `speed` in m/s, `air` 0..1. */
-  animate(dt: number, speed: number, air: number): void;
+  /** Traces and reins, in the rider's own space: they run between the sleigh, the team and the rider's hands. */
+  lines: THREE.Group;
+  /** Run the reindeer: `speed` in m/s, `air` 1 off the ground, `lean` -1..1 into the turn, `dip` the landing squash. */
+  animate(dt: number, speed: number, air: number, lean?: number, dip?: number): void;
+  /** Lay the traces from the girths to the sleigh, and the reins from the bits to the hands (rider space), or drop the reins. */
+  rig(rider: THREE.Object3D, hands: [THREE.Vector3, THREE.Vector3] | null): void;
+  /** Hooves that came down this frame, in world space. */
+  steps(): Footfall[];
+  /** Whole strides of the lead reindeer, for the bells. */
+  strides(): number;
 }
 
 const RED = 0xb3122e;
 const GOLD = 0xd9a63a;
 const VELVET = 0x1d5c3a;
 const DARK = 0x2a1a12;
-const COAT = 0x7a5232;
-const CREAM = 0xe6d6b8;
-const ANTLER = 0xcdb48a;
 
-const HITCH = -1.02; // where the harness meets the front of the sleigh
-const TEAM_Z = -1.75; // reindeer bodies, from the hitch
-const TEAM_X = 0.42;
-const UPPER = 0.42;
-const LOWER = 0.44;
+const TEAM_Z = -1.3; // reindeer, from the hitch
+const TEAM_X = 0.44;
+const BAR_Y = 0.46; // the swingletree across the nose, where the traces hook on
 
-/** The modelled sleigh, fitted to the ride: about 2 m long, runners on the snow, the seat where the rider sits. */
-const MODEL_SCALE = 1.2;
-const MODEL_LIFT = 0.353 * MODEL_SCALE; // the model's runners sit 0.353 below its middle
-const MODEL_SHIFT = -0.25; // back towards the rider so the backrest is behind the hips
-/** How much higher the rider sits in the modelled sleigh than on the sledge's cushion. */
-export const SLEIGH_SEAT_LIFT = 0.22;
+/**
+ * The modelled sleigh, fitted to the rider: 1.7 m long and 0.75 m wide, cushion 0.64 m off the snow, the backrest just
+ * behind the hips. The baked model has its runners on y = 0 and its middle at x = z = 0.
+ */
+const MODEL_SCALE = 2;
+const MODEL_SHIFT = -0.15;
+/** How much higher the rider sits in the sleigh than on the sledge's cushion. */
+export const SLEIGH_SEAT_LIFT = 0.34;
+/** Where the rider's boots rest, on the floor of the footwell behind the dash. */
+export const SLEIGH_FOOT = { y: 0.5, z: -0.42 };
+/** The nose of the sleigh, where the team is hitched. */
+export const SLEIGH_HITCH = -1.0;
 
 let loaded: Promise<THREE.Object3D> | null = null;
 
@@ -49,15 +60,24 @@ function loadModel(): Promise<THREE.Object3D> {
       if (!mesh.isMesh) return;
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.frustumCulled = false;
-      // The model comes with its colours baked into an unlit glow. Light it like the rest of the mountain instead.
+      // Lit like the rest of the mountain. Two-sided, since a generated mesh has the odd face turned the wrong way.
       const old = mesh.material as THREE.MeshStandardMaterial;
-      const map = old.emissiveMap ?? old.map;
-      if (map) map.colorSpace = THREE.SRGBColorSpace;
-      mesh.material = new THREE.MeshStandardMaterial({ map, roughness: 0.7, metalness: 0.05 });
+      const map = old.map ?? old.emissiveMap;
+      if (map) {
+        map.colorSpace = THREE.SRGBColorSpace;
+        map.anisotropy = 4;
+      }
+      mesh.material = new THREE.MeshStandardMaterial({
+        map,
+        roughness: 0.55,
+        metalness: 0.15,
+        side: THREE.DoubleSide,
+        envMapIntensity: 0.8,
+      });
       old.dispose();
     });
     model.scale.setScalar(MODEL_SCALE);
-    model.position.set(0, MODEL_LIFT, MODEL_SHIFT);
+    model.position.set(0, 0, MODEL_SHIFT);
     return model;
   });
   return loaded;
@@ -149,89 +169,49 @@ function buildBody(): THREE.Group {
   return body;
 }
 
-interface Leg {
-  hip: THREE.Group;
-  knee: THREE.Group;
-  /** Where in the stride this leg is. */
-  offset: number;
-  front: boolean;
-}
+const tmp = new THREE.Vector3();
+const tmpB = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
+const tmpQ = new THREE.Quaternion();
 
-interface Deer {
-  root: THREE.Group;
-  torso: THREE.Group;
-  legs: Leg[];
-}
-
-function buildDeer(coatMat: THREE.Material, creamMat: THREE.Material, antlerMat: THREE.Material, hoofMat: THREE.Material, beat: number): Deer {
-  const root = new THREE.Group();
-  const torso = new THREE.Group();
-  root.add(torso);
-  const coat: THREE.BufferGeometry[] = [];
-  const cream: THREE.BufferGeometry[] = [];
-  const antler: THREE.BufferGeometry[] = [];
-  const dark: THREE.BufferGeometry[] = [];
-
-  const trunk = new THREE.CapsuleGeometry(0.2, 0.55, 4, 10);
-  trunk.rotateX(Math.PI / 2);
-  trunk.scale(0.85, 1, 1);
-  trunk.translate(0, 0.95, 0);
-  coat.push(trunk);
-  coat.push(rod(v(0, 1.02, -0.32), v(0, 1.42, -0.52), 0.095, 8)); // neck
-  const head = new THREE.CapsuleGeometry(0.085, 0.2, 4, 8);
-  head.rotateX(Math.PI / 2 - 0.5);
-  head.translate(0, 1.47, -0.66);
-  coat.push(head);
-  for (const s of [-1, 1]) {
-    const ear = new THREE.ConeGeometry(0.035, 0.12, 5);
-    ear.rotateZ(-s * 1.1);
-    ear.translate(s * 0.1, 1.56, -0.58);
-    coat.push(ear);
-    // Antlers: a beam up and back, with a couple of tines.
-    const beam = new THREE.CatmullRomCurve3([v(s * 0.04, 1.56, -0.6), v(s * 0.12, 1.72, -0.58), v(s * 0.2, 1.86, -0.5), v(s * 0.26, 1.98, -0.4)]);
-    antler.push(new THREE.TubeGeometry(beam, 10, 0.018, 5, false));
-    antler.push(rod(v(s * 0.12, 1.72, -0.58), v(s * 0.15, 1.84, -0.7), 0.013, 4));
-    antler.push(rod(v(s * 0.2, 1.86, -0.5), v(s * 0.3, 1.94, -0.6), 0.012, 4));
-    dark.push(ball(0.018, s * 0.065, 1.53, -0.72)); // eyes
+/** Every strap is one stretched cylinder, all of them in one draw call. */
+class Straps {
+  readonly mesh: THREE.InstancedMesh;
+  private n = 0;
+  private m = new THREE.Matrix4();
+  private s = new THREE.Vector3();
+  constructor(count: number, color: number) {
+    const geo = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true);
+    geo.translate(0, 0.5, 0);
+    this.mesh = new THREE.InstancedMesh(geo, mat(color, 0.55, 0.1), count);
+    this.mesh.castShadow = true;
+    this.mesh.frustumCulled = false;
+    this.mesh.count = 0;
   }
-  dark.push(ball(0.035, 0, 1.39, -0.83)); // nose
-  cream.push(ball(0.15, 0, 1.0, -0.3, 0.9, 1.05, 0.8)); // ruff at the chest
-  cream.push(ball(0.06, 0, 1.06, 0.46)); // tail
-  torso.add(merged(coat, coatMat), merged(cream, creamMat), merged(antler, antlerMat), merged(dark, hoofMat));
-
-  // Each leg is a hip and a knee, so a stride can fold.
-  const legs: Leg[] = [];
-  const upperGeo = new THREE.CylinderGeometry(0.055, 0.04, UPPER, 6);
-  upperGeo.translate(0, -UPPER / 2, 0);
-  const lowerGeo = new THREE.CylinderGeometry(0.035, 0.03, LOWER, 6);
-  lowerGeo.translate(0, -LOWER / 2, 0);
-  const hoofGeo = new THREE.CylinderGeometry(0.04, 0.048, 0.06, 6);
-  hoofGeo.translate(0, -LOWER - 0.02, 0);
-  // A gallop: the hind pair lands, then the front pair, each foot a beat after its partner.
-  const spots: [number, number, boolean, number][] = [
-    [-0.12, -0.3, true, 0],
-    [0.12, -0.3, true, 0.5],
-    [-0.12, 0.3, false, Math.PI],
-    [0.12, 0.3, false, Math.PI + 0.5],
-  ];
-  for (const [x, z, front, offset] of spots) {
-    const hip = new THREE.Group();
-    hip.position.set(x, 0.92, z);
-    const upper = new THREE.Mesh(upperGeo, coatMat);
-    const knee = new THREE.Group();
-    knee.position.y = -UPPER;
-    const lower = new THREE.Mesh(lowerGeo, coatMat);
-    const hoof = new THREE.Mesh(hoofGeo, hoofMat);
-    for (const m of [upper, lower, hoof]) {
-      m.castShadow = true;
-      m.frustumCulled = false;
-    }
-    knee.add(lower, hoof);
-    hip.add(upper, knee);
-    torso.add(hip);
-    legs.push({ hip, knee, offset: offset + beat, front });
+  begin() {
+    this.n = 0;
   }
-  return { root, torso, legs };
+  add(a: THREE.Vector3, b: THREE.Vector3, r: number) {
+    if (this.n >= this.mesh.instanceMatrix.count) return;
+    const d = tmpB.copy(b).sub(a);
+    const len = d.length();
+    if (len < 1e-4) return;
+    tmpQ.setFromUnitVectors(UP, d.divideScalar(len));
+    this.m.compose(a, tmpQ, this.s.set(r, len, r));
+    this.mesh.setMatrixAt(this.n++, this.m);
+  }
+  /** A strap that sags in the middle by `sag`. */
+  hang(a: THREE.Vector3, b: THREE.Vector3, r: number, sag: number) {
+    const mid = tmp.copy(a).add(b).multiplyScalar(0.5);
+    mid.y -= sag;
+    const m = mid.clone();
+    this.add(a, m, r);
+    this.add(m, b, r);
+  }
+  end() {
+    this.mesh.count = this.n;
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
 }
 
 export function makeSleigh(): Sleigh {
@@ -241,68 +221,79 @@ export function makeSleigh(): Sleigh {
     (model) => body.add(model.clone()),
     (err) => {
       console.warn('Sleigh model failed to load, using the plain one', err);
-      body.add(...buildBody().children);
+      const plain = buildBody();
+      plain.scale.set(0.9, 1.6, 0.85);
+      plain.position.z = 0.1;
+      body.add(plain);
     },
   );
   const team = new THREE.Group();
-  team.position.set(0, 0, HITCH);
-  const coatMat = mat(COAT, 0.85);
-  const creamMat = mat(CREAM, 0.9);
-  const antlerMat = mat(ANTLER, 0.7);
-  const hoofMat = mat(DARK, 0.6);
+  team.position.set(0, 0, SLEIGH_HITCH);
   const deer = [-1, 1].map((side, i) => {
-    const d = buildDeer(coatMat, creamMat, antlerMat, hoofMat, i * 0.9);
-    d.root.position.set(side * TEAM_X, 0, TEAM_Z);
+    const d = new Reindeer(i * 1.7 + 0.4, i ? 1.03 : 0.98);
+    d.root.position.set(side * TEAM_X, 0, TEAM_Z + (i ? 0.04 : -0.03));
     team.add(d.root);
     return d;
   });
 
-  // Traces from each collar back to the dash, a yoke across the chests, and bells on everything.
-  const leather: THREE.BufferGeometry[] = [];
-  const bells: THREE.BufferGeometry[] = [];
-  for (const side of [-1, 1]) {
-    const x = side * TEAM_X;
-    const from = v(x, 1.0, TEAM_Z + 0.36);
-    const to = v(side * 0.36, 0.42, 0.02);
-    leather.push(rod(from, to, 0.016, 4));
-    for (let k = 1; k <= 4; k++) {
-      const at = from.clone().lerp(to, k / 5);
-      bells.push(ball(0.032, at.x, at.y - 0.03, at.z));
-    }
-    // Collar with its own ring of bells.
-    const collar = new THREE.TorusGeometry(0.13, 0.025, 5, 12);
-    collar.rotateX(Math.PI / 2 - 0.45);
-    collar.translate(x, 1.12, TEAM_Z - 0.38);
-    leather.push(collar);
-    for (const a of [-0.9, 0, 0.9]) bells.push(ball(0.03, x + Math.sin(a) * 0.13, 1.02, TEAM_Z - 0.38 - Math.cos(a) * 0.06));
+  // The pole runs out between the two from the nose of the sleigh, with a yoke across their chests,
+  // and a swingletree across the nose for the traces.
+  const wood: THREE.BufferGeometry[] = [];
+  const gold: THREE.BufferGeometry[] = [];
+  wood.push(rod(v(0, BAR_Y - 0.04, 0.08), v(0, 0.8, TEAM_Z - 0.5), 0.028, 6));
+  wood.push(
+    rod(v(-TEAM_X + 0.16, 0.8, TEAM_Z - 0.48), v(TEAM_X - 0.16, 0.8, TEAM_Z - 0.48), 0.022, 6),
+  );
+  wood.push(rod(v(-TEAM_X - 0.02, BAR_Y, 0.02), v(TEAM_X + 0.02, BAR_Y, 0.02), 0.026, 6));
+  for (const s of [-1, 1]) {
+    gold.push(ball(0.035, s * (TEAM_X + 0.03), BAR_Y, 0.02));
+    gold.push(ball(0.03, s * (TEAM_X - 0.15), 0.8, TEAM_Z - 0.48));
   }
-  leather.push(rod(v(-TEAM_X, 1.0, TEAM_Z - 0.3), v(TEAM_X, 1.0, TEAM_Z - 0.3), 0.022, 5));
-  team.add(merged(leather, mat(DARK, 0.65)), merged(bells, mat(GOLD, 0.25, 0.85)));
+  gold.push(ball(0.045, 0, 0.8, TEAM_Z - 0.5));
+  team.add(merged(wood, mat(DARK, 0.7)), merged(gold, mat(GOLD, 0.3, 0.8)));
 
-  let stride = 0;
-  let flight = 0;
+  const lines = new THREE.Group();
+  const straps = new Straps(24, 0x4a1612);
+  lines.add(straps.mesh);
+
+  const ends: THREE.Vector3[] = [new THREE.Vector3(), new THREE.Vector3()];
+  const steps: Footfall[] = [];
   return {
     body,
     team,
-    animate(dt, speed, air) {
-      stride += dt * Math.min(15, 4 + speed * 0.2);
-      flight += (air - flight) * (1 - Math.exp(-6 * dt));
+    lines,
+    animate(dt, speed, air, lean = 0, dip = 0) {
+      steps.length = 0;
       for (const d of deer) {
-        const s = stride + d.legs[0]!.offset;
-        const ground = 1 - flight;
-        d.torso.position.y = Math.abs(Math.sin(s)) * 0.06 * ground + flight * 0.08;
-        d.torso.rotation.x = Math.sin(s) * 0.06 * ground - flight * 0.12;
-        for (const leg of d.legs) {
-          const p = stride + leg.offset;
-          const swing = Math.sin(p) * (leg.front ? 0.5 : 0.45);
-          // Off the ground the reindeer stretch out and run on air.
-          const leap = leg.front ? 1.0 : -0.9;
-          leg.hip.rotation.x = swing * ground + (leap + Math.sin(p * 0.5) * 0.15) * flight;
-          // The knee folds as the foot comes forward, clear of the snow.
-          const fold = Math.max(0, Math.cos(p)) * (leg.front ? -0.85 : 0.7);
-          leg.knee.rotation.x = fold * ground + (leg.front ? -0.5 : 0.4) * flight;
-        }
+        d.animate(dt, speed, air, lean, dip);
+        steps.push(...d.steps);
       }
     },
+    rig(rider, hands) {
+      rider.updateMatrixWorld(true);
+      straps.begin();
+      for (let i = 0; i < 2; i++) {
+        const d = deer[i]!;
+        const side = i ? 1 : -1;
+        // Traces: both sides of each reindeer back to the swingletree on the nose.
+        for (const s of [-1, 1]) {
+          const ring = rider.worldToLocal(d.ring(s, tmp.set(0, 0, 0)).clone());
+          const hook = rider.worldToLocal(
+            team.localToWorld(ends[0]!.set(side * TEAM_X + s * 0.17, BAR_Y, 0.02)).clone(),
+          );
+          straps.hang(ring, hook, 0.011, 0.06);
+        }
+        // Reins: the bit on each side back to the hand on that side, slack enough to droop.
+        if (hands) {
+          for (const s of [-1, 1]) {
+            const bit = rider.worldToLocal(d.bit(s, tmp.set(0, 0, 0)).clone());
+            straps.hang(bit, hands[s < 0 ? 0 : 1], 0.007, 0.16);
+          }
+        }
+      }
+      straps.end();
+    },
+    steps: () => steps,
+    strides: () => deer[0]!.strides,
   };
 }

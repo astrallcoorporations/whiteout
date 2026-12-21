@@ -6,7 +6,7 @@ import { useState, type MouseEvent } from 'react';
 import { OUTFITS, type Ride } from '../models';
 import type { Ranking } from '../ranking';
 import { Board } from './Board';
-import { trackCenter, type Section } from '../terrain';
+import { swingOut, trackCenter, type Section } from '../terrain';
 import { GLIDE, HUNT, SLEIGH_WINS, TODAY, TRACKS, clock, hoursLeft, racesWon, sleighOpen, starsOf, trackById, unlocked, type Career, type Track } from '../tracks';
 import { RIVALS } from '../Rival';
 import { Face, Stars } from './Medal';
@@ -35,7 +35,7 @@ const MAP_H = 92;
 /** The course from above, start on the left, drawn from the same maths you ride on. */
 function TrackMap({ track }: { track: Track }) {
   const at = (s: number, side = 0) =>
-    [10 + (s / track.length) * (MAP_W - 20), MAP_H / 2 + (trackCenter(s, track) / 62) * (MAP_H / 2 - 12) + side * 7] as const;
+    [10 + (s / track.length) * (MAP_W - 20), MAP_H / 2 + (trackCenter(s, track) / Math.max(62, swingOut(track))) * (MAP_H / 2 - 12) + side * 7] as const;
   const line = (from: number, to: number, side = 0) => {
     const steps = Math.max(2, Math.round((to - from) / 14));
     // Both lanes of a split leave from and return to the middle.

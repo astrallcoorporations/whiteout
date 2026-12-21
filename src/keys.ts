@@ -1,5 +1,5 @@
 /** Which key does what. Every move is known by the key it starts out on. */
-export const MOVES = ['KeyA', 'KeyD', 'KeyW', 'KeyS', 'Space', 'ShiftLeft', 'KeyQ', 'KeyE', 'KeyG', 'KeyX', 'KeyR', 'KeyF', 'KeyB', 'KeyC'] as const;
+export const MOVES = ['KeyA', 'KeyD', 'KeyW', 'KeyS', 'Space', 'ShiftLeft', 'KeyQ', 'KeyE', 'KeyG', 'KeyX', 'KeyR', 'KeyF', 'KeyB', 'KeyC', 'KeyV', 'KeyZ'] as const;
 export type Move = (typeof MOVES)[number];
 
 /** Only the moves that have been given another key. */

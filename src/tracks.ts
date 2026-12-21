@@ -15,60 +15,74 @@ export interface Track extends Course {
 /** Eight races. Each one brings something new, then mixes it with what came before. A top-three finish opens the next. */
 export const TRACKS: Track[] = [
   {
-    id: 'first-light', name: 'First Light', about: 'Big jumps and one big surprise', seed: 1, zone: 0, bend: 0.7, hazard: 0, length: 1400,
-    slideAt: 850, slidePace: 29, peaks: [760], mix: ['ramp', 'bigRamp'], pace: [28.5, 31, 35],
-    sections: [{ type: 'routes', s: 400, len: 190, deep: 24, side: 1 }, { type: 'drop', s: 980, len: 90, deep: 42 }, { type: 'secret', s: 150, len: 170, side: -1, kind: 'pines' }],
-  },
-  {
-    id: 'timberline', name: 'Timberline', about: 'Over, under or by cable car. Then run', seed: 5, zone: 0, bend: 1.05, hazard: 1, length: 1600,
-    slideAt: 770, slidePace: 33, peaks: [1000], mix: ['ramp', 'logs'], pace: [42, 47, 54],
-    sections: [{ type: 'chicane', s: 260, len: 140 }, { type: 'routes', s: 600, len: 200, deep: 24, side: -1 }, { type: 'bends', s: 1240, len: 180, side: 1 }, { type: 'secret', s: 330, len: 170, side: -1, kind: 'pines' }],
-  },
-  {
-    id: 'polar-night', name: 'Polar Night', about: 'Sheet ice under the northern lights', seed: 9, zone: 1, bend: 1.2, hazard: 0.9, length: 1800,
-    slideAt: 780, slidePace: 35, peaks: [930], mix: ['ramp', 'gates', 'bigRamp', 'logs'], pace: [42, 46, 52],
-    sections: [{ type: 'ice', s: 330, len: 110 }, { type: 'routes', s: 590, len: 180, deep: 26, side: 1 }, { type: 'ice', s: 1250, len: 110 }, { type: 'bends', s: 1450, len: 180, side: -1 }, { type: 'secret', s: 900, len: 210, side: 1, kind: 'ice' }],
-  },
-  {
-    id: 'deep-blue', name: 'Deep Blue', about: 'Canyons and crevasses', seed: 14, zone: 1, bend: 1, hazard: 1.3, length: 2100,
-    slideAt: 830, slidePace: 36, peaks: [1300], mix: ['ramp', 'crevasse', 'gates', 'bigRamp'], pace: [47, 51, 58],
-    sections: [{ type: 'canyon', s: 340, len: 200 }, { type: 'routes', s: 700, len: 190, deep: 38, side: -1 }, { type: 'ice', s: 1000, len: 120 }, { type: 'canyon', s: 1500, len: 150 }, { type: 'bends', s: 1740, len: 200, side: 1 }, { type: 'secret', s: 1470, len: 210, side: 1, kind: 'ice' }],
-  },
-  {
-    id: 'ember-descent', name: 'Ember Descent', about: 'High bridges, long drops, no mercy', seed: 22, zone: 2, bend: 1.3, hazard: 1.3, length: 2400,
-    slideAt: 960, slidePace: 38, peaks: [880, 1800], mix: ['ramp', 'logs', 'bigRamp', 'gates'], pace: [58, 64, 73],
+    id: 'first-light', name: 'First Light', about: 'Big jumps and one big surprise', seed: 1, zone: 0, bend: 0.7, hazard: 0, length: 1500,
+    slideAt: 850, slidePace: 29, peaks: [940], mix: ['ramp', 'bigRamp'], pace: [33, 35.5, 40.5],
     sections: [
-      { type: 'drop', s: 280, len: 50, deep: 45 }, { type: 'routes', s: 520, len: 200, deep: 30, side: 1 }, { type: 'drop', s: 1060, len: 80, deep: 52 },
-      { type: 'bends', s: 1330, len: 240, side: -1 }, { type: 'split', s: 2060, len: 130, side: -1 },
-      { type: 'secret', s: 1620, len: 210, side: -1, kind: 'slot' },
+      { type: 'bends', s: 140, len: 400, wave: 400, swing: 48, side: 1 }, { type: 'secret', s: 150, len: 190, side: -1, kind: 'pines' },
+      { type: 'routes', s: 620, len: 190, deep: 24, side: 1 }, { type: 'drop', s: 1060, len: 80, deep: 46 },
     ],
   },
   {
-    id: 'the-collapse', name: 'The Collapse', about: 'Everything at once', seed: 31, zone: 2, bend: 1.15, hazard: 1.7, length: 2900,
-    slideAt: 920, slidePace: 39, peaks: [1080, 2030, 2620], mix: ['ramp', 'logs', 'crevasse', 'gates', 'bigRamp'], pace: [65, 71, 81],
+    id: 'timberline', name: 'Timberline', about: 'Over, under or by cable car. Then run', seed: 5, zone: 0, bend: 1.05, hazard: 1, length: 1900,
+    slideAt: 770, slidePace: 33, peaks: [1150], mix: ['ramp', 'logs'], pace: [51, 57, 65.5],
     sections: [
-      { type: 'canyon', s: 250, len: 170 }, { type: 'ice', s: 540, len: 110 }, { type: 'routes', s: 730, len: 190, deep: 30, side: 1 },
-      { type: 'drop', s: 1250, len: 80, deep: 50 }, { type: 'bends', s: 1500, len: 240, side: 1 }, { type: 'ice', s: 2180, len: 100 }, { type: 'canyon', s: 2360, len: 130 },
-      { type: 'secret', s: 300, len: 210, side: 1, kind: 'slot' },
+      { type: 'chicane', s: 200, len: 140 }, { type: 'bends', s: 380, len: 400, wave: 400, swing: 55, side: 1 }, { type: 'secret', s: 395, len: 195, side: -1, kind: 'pines' },
+      { type: 'routes', s: 830, len: 200, deep: 24, side: -1 }, { type: 'drop', s: 1260, len: 80, deep: 40 }, { type: 'bends', s: 1390, len: 240, side: 1 },
     ],
   },
   {
-    id: 'glass-serpent', name: 'Glass Serpent', about: 'Hairpins on ice. Brake or fly off', seed: 40, zone: 1, bend: 1.2, hazard: 1.4, length: 2600,
-    slideAt: 1000, slidePace: 38, peaks: [1650], mix: ['ramp', 'gates', 'bigRamp', 'crevasse'], pace: [68, 75, 86],
+    id: 'polar-night', name: 'Polar Night', about: 'Sheet ice under the northern lights', seed: 9, zone: 1, bend: 1.2, hazard: 0.9, length: 2120,
+    slideAt: 780, slidePace: 35, peaks: [1300], mix: ['ramp', 'gates', 'bigRamp', 'logs'], pace: [54.5, 59.5, 67.5],
     sections: [
-      { type: 'bends', s: 300, len: 200, side: 1 }, { type: 'ice', s: 620, len: 120 }, { type: 'routes', s: 840, len: 220, deep: 42, side: -1 },
-      { type: 'bends', s: 1240, len: 240, side: -1 }, { type: 'split', s: 1860, len: 120, side: 1 }, { type: 'bends', s: 2120, len: 240, side: 1 },
-      { type: 'secret', s: 540, len: 170, side: 1, kind: 'ice' },
+      { type: 'ice', s: 260, len: 110 }, { type: 'routes', s: 520, len: 180, deep: 26, side: 1 },
+      { type: 'bends', s: 820, len: 400, wave: 400, swing: 58, side: -1 }, { type: 'secret', s: 835, len: 195, side: 1, kind: 'ice' },
+      { type: 'drop', s: 1390, len: 90, deep: 50 }, { type: 'ice', s: 1530, len: 110 }, { type: 'bends', s: 1680, len: 150, side: 1 },
     ],
   },
   {
-    id: 'eagles-nest', name: "Eagle's Nest", about: 'From the summit, straight down', seed: 47, zone: 0, bend: 1.2, hazard: 1.7, length: 3200,
-    slideAt: 1080, slidePace: 40, peaks: [1600, 2650], mix: ['ramp', 'bigRamp', 'logs', 'crevasse', 'gates'], pace: [79, 87, 100],
+    id: 'deep-blue', name: 'Deep Blue', about: 'Canyons and crevasses', seed: 14, zone: 1, bend: 1, hazard: 1.3, length: 2300,
+    slideAt: 830, slidePace: 36, peaks: [], mix: ['ramp', 'crevasse', 'gates', 'bigRamp'], pace: [50.5, 55, 62.5],
     sections: [
-      { type: 'drop', s: 300, len: 55, deep: 80 }, { type: 'bends', s: 540, len: 220, side: -1 }, { type: 'canyon', s: 860, len: 150 },
-      { type: 'drop', s: 1230, len: 100, deep: 75 }, { type: 'bends', s: 1780, len: 240, side: 1 }, { type: 'ice', s: 2140, len: 110 },
-      { type: 'routes', s: 2330, len: 200, deep: 32, side: -1 }, { type: 'bends', s: 2810, len: 240, side: -1 },
-      { type: 'secret', s: 390, len: 170, side: 1, kind: 'pines' },
+      { type: 'canyon', s: 300, len: 200 }, { type: 'routes', s: 640, len: 190, deep: 38, side: -1 }, { type: 'drop', s: 950, len: 90, deep: 55 },
+      { type: 'ice', s: 1120, len: 120 }, { type: 'bends', s: 1320, len: 400, wave: 400, swing: 55, side: 1 }, { type: 'secret', s: 1335, len: 195, side: -1, kind: 'ice' },
+      { type: 'canyon', s: 1780, len: 150 },
+    ],
+  },
+  {
+    id: 'ember-descent', name: 'Ember Descent', about: 'High bridges, long drops, no mercy', seed: 22, zone: 2, bend: 1.3, hazard: 1.3, length: 2600,
+    slideAt: 960, slidePace: 38, peaks: [], mix: ['ramp', 'logs', 'bigRamp', 'gates'], pace: [62.5, 69, 78.5],
+    sections: [
+      { type: 'drop', s: 250, len: 70, deep: 50 }, { type: 'routes', s: 480, len: 200, deep: 30, side: 1 }, { type: 'drop', s: 860, len: 95, deep: 65 },
+      { type: 'bends', s: 1300, len: 300, side: -1 }, { type: 'bends', s: 1700, len: 400, wave: 400, swing: 55, side: 1 },
+      { type: 'secret', s: 1715, len: 195, side: -1, kind: 'slot' }, { type: 'drop', s: 2180, len: 80, deep: 55 }, { type: 'split', s: 2350, len: 120, side: -1 },
+    ],
+  },
+  {
+    id: 'the-collapse', name: 'The Collapse', about: 'Everything at once', seed: 31, zone: 2, bend: 1.15, hazard: 1.7, length: 3100,
+    slideAt: 920, slidePace: 39, peaks: [1080, 2130], mix: ['ramp', 'logs', 'crevasse', 'gates', 'bigRamp'], pace: [74, 81, 92.5],
+    sections: [
+      { type: 'canyon', s: 250, len: 170 }, { type: 'secret', s: 260, len: 210, side: 1, kind: 'slot' }, { type: 'ice', s: 560, len: 110 },
+      { type: 'routes', s: 760, len: 190, deep: 30, side: 1 }, { type: 'drop', s: 1210, len: 90, deep: 55 }, { type: 'bends', s: 1400, len: 400, wave: 400, swing: 58, side: -1 },
+      { type: 'drop', s: 2260, len: 80, deep: 45 }, { type: 'ice', s: 2420, len: 100 }, { type: 'canyon', s: 2600, len: 130 }, { type: 'bends', s: 2800, len: 150, side: 1 },
+    ],
+  },
+  {
+    id: 'glass-serpent', name: 'Glass Serpent', about: 'Hairpins on ice. Brake or fly off', seed: 40, zone: 1, bend: 1.2, hazard: 1.4, length: 2800,
+    slideAt: 1000, slidePace: 38, peaks: [1680], mix: ['ramp', 'gates', 'bigRamp', 'crevasse'], pace: [74, 82, 94],
+    sections: [
+      { type: 'bends', s: 260, len: 300, side: 1 }, { type: 'ice', s: 640, len: 120 }, { type: 'routes', s: 860, len: 220, deep: 42, side: -1 },
+      { type: 'bends', s: 1180, len: 400, wave: 400, swing: 60, side: -1 }, { type: 'secret', s: 1375, len: 195, side: -1, kind: 'ice' },
+      { type: 'bends', s: 1800, len: 300, side: -1 }, { type: 'drop', s: 2190, len: 80, deep: 45 }, { type: 'split', s: 2360, len: 120, side: 1 },
+    ],
+  },
+  {
+    id: 'eagles-nest', name: "Eagle's Nest", about: 'From the summit, straight down', seed: 47, zone: 0, bend: 1.2, hazard: 1.7, length: 3400,
+    slideAt: 1080, slidePace: 40, peaks: [1680], mix: ['ramp', 'bigRamp', 'logs', 'crevasse', 'gates'], pace: [84.5, 93, 106.5],
+    sections: [
+      { type: 'drop', s: 240, len: 110, deep: 85 }, { type: 'bends', s: 440, len: 400, wave: 400, swing: 60, side: 1 }, { type: 'secret', s: 415, len: 195, side: -1, kind: 'pines' },
+      { type: 'canyon', s: 940, len: 150 }, { type: 'drop', s: 1230, len: 120, deep: 80 }, { type: 'bends', s: 1800, len: 300, side: 1 },
+      { type: 'ice', s: 2200, len: 110 }, { type: 'routes', s: 2420, len: 200, deep: 32, side: -1 }, { type: 'drop', s: 2760, len: 90, deep: 60 },
+      { type: 'bends', s: 2950, len: 300, side: -1 },
     ],
   },
 ];
@@ -98,7 +112,7 @@ export function dailyTrack(day: number): Track {
     const j = Math.floor(roll() * (i + 1));
     [kinds[i], kinds[j]] = [kinds[j]!, kinds[i]!];
   }
-  const sections = [280, 590, 1130, 1420].map((s, i): Section => {
+  const sections = [260, 545, 1530, 1810].map((s, i): Section => {
     const type = kinds[i]!;
     const len = type === 'routes' ? 180 : type === 'canyon' ? 150 : 110 + Math.round(roll() * 20);
     return { type, s: s + Math.round(roll() * 20), len, side: roll() < 0.5 ? -1 : 1 };
@@ -111,17 +125,23 @@ export function dailyTrack(day: number): Track {
     zone: day % 3,
     bend: 0.85 + roll() * 0.4,
     hazard: 0.8 + roll() * 0.6,
-    length: 1800,
+    length: 2120,
     slideAt: 760,
     slidePace: 35,
-    peaks: [900],
+    peaks: [1320],
     mix: ['ramp', 'bigRamp', 'logs', 'gates'],
     sections,
-    pace: [39.5, 43, 49],
+    pace: [47, 51, 58.5],
   };
   const twist = TWISTS[twistIndex(day)]!;
   const today = twist.apply(base);
-  return { ...today, sections: placeSetPieces(today), twist: twist.name, about: twist.about };
+  // Every day snakes across the mountain once, then throws you off a cliff. Added after the twist so it keeps them.
+  const extra: Section[] = [
+    { type: 'bends', s: 840, len: 400, wave: 400, swing: 44 + Math.round(roll() * 14), side: roll() < 0.5 ? -1 : 1 },
+    { type: 'drop', s: 1410, len: 75, deep: 34 + Math.round(roll() * 14) },
+  ];
+  const all = [...today.sections, ...extra].sort((a, b) => a.s - b.s);
+  return { ...today, sections: placeSetPieces({ ...today, sections: all }), twist: twist.name, about: twist.about };
 }
 
 interface Twist {
@@ -158,10 +178,10 @@ const TWISTS: Twist[] = [
     about: 'Two and a half kilometres with no let up',
     apply: (t) => ({
       ...t,
-      length: 2400,
-      peaks: [900, 1700],
-      sections: [...t.sections, { type: 'chicane', s: 1830, len: 140 }],
-      pace: t.pace.map((p) => Math.round(p * 13.3) / 10) as Track['pace'],
+      length: 2500,
+      peaks: [1320],
+      sections: [...t.sections, { type: 'chicane', s: 2120, len: 140 }],
+      pace: t.pace.map((p) => Math.round(p * 12) / 10) as Track['pace'],
     }),
   },
   { name: 'Hairpins', about: 'Tight bends from top to bottom', apply: (t) => ({ ...t, bend: 1.35 }) },
@@ -191,9 +211,13 @@ export const visit = (track: Track | null): void => {
 
 /** Eagle chase: no rivals, no avalanche, just you and the eagle all the way down. */
 export const HUNT: Track = {
-  id: 'eagle-chase', name: 'Eagle Chase', about: 'It hunts you all the way down. Carve away when it dives', seed: 61, zone: 0, bend: 1.05, hazard: 0.9, length: 2400, hunt: true,
-  slideAt: null, slidePace: 0, peaks: [1500], mix: ['ramp', 'bigRamp', 'logs', 'gates'], pace: [60, 66, 75],
-  sections: [{ type: 'bends', s: 320, len: 200, side: 1 }, { type: 'canyon', s: 760, len: 150 }, { type: 'ice', s: 1120, len: 110 }, { type: 'bends', s: 1800, len: 220, side: -1 }, { type: 'secret', s: 2040, len: 170, side: 1, kind: 'pines' }],
+  id: 'eagle-chase', name: 'Eagle Chase', about: 'It hunts you all the way down. Carve away when it dives', seed: 61, zone: 0, bend: 1.05, hazard: 0.9, length: 2450, hunt: true,
+  slideAt: null, slidePace: 0, peaks: [1500], mix: ['ramp', 'bigRamp', 'logs', 'gates'], pace: [55, 60, 68.5],
+  sections: [
+    { type: 'bends', s: 250, len: 400, wave: 400, swing: 55, side: 1 }, { type: 'canyon', s: 760, len: 150 }, { type: 'drop', s: 1010, len: 90, deep: 50 },
+    { type: 'ice', s: 1220, len: 110 }, { type: 'bends', s: 1620, len: 150, side: -1 }, { type: 'bends', s: 1900, len: 400, wave: 400, swing: 55, side: -1 },
+    { type: 'secret', s: 2095, len: 195, side: -1, kind: 'pines' },
+  ],
 };
 HUNT.sections = placeSetPieces(HUNT);
 

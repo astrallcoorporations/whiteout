@@ -6,7 +6,7 @@ const TALL = 260;
 /** Places worth steering for, in order: each choice of ways, each cliff, each surprise, and the line. */
 const stops = (): number[] => {
   if (course.length === Infinity) return [];
-  const marks = course.sections.filter((x) => x.type === 'routes' || x.type === 'leap' || x.type === 'bends').map((x) => x.s);
+  const marks = course.sections.filter((x) => x.type === 'routes' || x.type === 'leap' || x.type === 'drop' || x.type === 'bends').map((x) => x.s);
   return [...marks, ...course.peaks.map((s) => s - 45), course.length].sort((a, b) => a - b);
 };
 

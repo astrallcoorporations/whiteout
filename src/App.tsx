@@ -36,6 +36,7 @@ import './ui/screens.css';
 import './ui/champion.css';
 import './ui/steep.css';
 import './ui/daily.css';
+import './ui/dive.css';
 
 type Button = Parameters<GameScene['press']>[0];
 
@@ -508,6 +509,14 @@ function App() {
             <div className="gauge-marker" data-hud="marker" />
           </div>
 
+          <div className="dive-cue" aria-hidden="true">
+            <i data-hud="diveRing" />
+            <b className="dive-save">{mode === 'phone' ? 'Dive' : <kbd>{keyName(keyFor(controls.keys, 'KeyZ'))}</kbd>}</b>
+            <b className="dive-jump">{mode === 'phone' ? 'Jump' : <kbd>{keyName(keyFor(controls.keys, 'Space'))}</kbd>}</b>
+            <span className="dive-save">Pull up</span>
+            <span className="dive-jump">Boost up</span>
+          </div>
+
           <div className="trick">
             <span data-hud="trick" />
             <b data-hud="trickPoints" />
@@ -576,6 +585,9 @@ function App() {
               </HoldButton>
               <HoldButton className="pad hit" label="Kick" onHold={(down) => press('hit', down)}>
                 Kick
+              </HoldButton>
+              <HoldButton className="pad dive" label="Dive" onHold={(down) => press('dive', down)}>
+                Dive
               </HoldButton>
               <HoldButton className="pad main" label="Jump" onHold={(down) => press('jump', down)}>
                 Jump

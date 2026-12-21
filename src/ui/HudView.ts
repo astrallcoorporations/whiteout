@@ -140,6 +140,13 @@ export class HudView {
       this.text('trickPoints', `+${Math.round(t.trickPoints).toLocaleString()}`);
     }
 
+    this.attr('dive', t.dive.cue);
+    this.attr('flung', t.dive.fling > 0.05 ? 'yes' : 'no');
+    if (t.dive.cue === 'save') {
+      // The ring closes in on the button as the snow comes up. Inside the last third is perfect.
+      this.style('diveRing', 'transform', `scale(${(2.2 - 1.2 * t.dive.timing).toFixed(3)})`);
+      this.attr('diveTiming', t.dive.timing > 0.67 ? 'perfect' : 'early');
+    }
     this.updateDanger(t);
     this.updateCallout(t);
     // One message at a time: what you must do, then what you did, then what you could try.
@@ -224,7 +231,7 @@ export class HudView {
     // Cue on time to impact, not distance, so it reads the same at any speed.
     const soon = next.distance < Math.max(18, t.speed * 0.8);
     // Said early enough to do something about it.
-    const hot = next.type === 'bends' && t.speed > BEND_SPEED + 2 && next.distance < t.speed * 2.2;
+    const hot = next.type === 'bends' && t.speed > (next.limit ?? BEND_SPEED) + 2 && next.distance < t.speed * 2.2;
     this.attr('cue', mustJump && soon ? 'jump' : hot ? 'slow' : 'none');
     const hop = next.type === 'cable' && next.distance < Math.max(14, t.speed * 0.6);
     this.text('nextDistance', hop ? 'Jump on' : hot ? 'Slow down' : mustJump && soon ? 'Jump' : `${Math.round(next.distance / 5) * 5}m`);

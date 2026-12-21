@@ -8,6 +8,8 @@ import {
   gatesOf,
   halfAt,
   inLane,
+  lakeAt,
+  lakeShore,
   curtainS,
   CURTAIN_SPEED,
   laneFloor,
@@ -44,6 +46,7 @@ import {
   TUNNEL_ROOF,
   type Obstacle,
   type Section,
+  dropLip,
 } from './terrain';
 import { CAVE_ROOF, inRockBand, LANE, laneX, offLedge, onLane, routeAt, routeRoom } from './shortcuts';
 import { pickMove, type Move, type TrickWay } from './tricks';
@@ -128,6 +131,21 @@ const SIDECUT = 15;
 export const MAX_EDGE = 1.228;
 /** Sideways hold of a ski laid right over on corduroy, m/s². A touch more than full lean asks, so a clean carve holds. */
 const CARVE_GRIP = 71;
+
+// --- One ski. Every bit of weight on the outside edge: it bites harder and answers quicker, but you are balancing. ---
+/** How much more the single loaded edge holds sideways, and how much harder it can be leaned on. */
+const ONE_GRIP = 1.2;
+const ONE_PULL = 1.14;
+/** Ice is where it pays most: one sharp edge cuts in where two skating edges skitter. */
+const ONE_ICE = 1.35;
+/** The legs roll one ski onto its edge this much quicker than two. */
+const ONE_ROLL = 1.45;
+/** Seconds of balance on one leg at an easy cruise. Speed, powder and judder all eat into it. */
+const ONE_HOLD = 4.5;
+/** In powder one ski just sinks: less hold, and the balance goes twice as fast. */
+const ONE_POWDER = 0.82;
+/** Seconds of shaky two-footed skiing after the balance gives out. */
+const WOBBLE = 0.55;
 /** Share of full lean a second the knees can roll the skis across. Letting an edge go is quicker than loading one. */
 const EDGE_ROLL = 10;
 const EDGE_RELEASE = 2.6;
@@ -173,6 +191,38 @@ const HARD_LANDING = 0.009;
 
 export const RAGE_TIME = 4.5;
 
+// --- Nosedive save and ice dive. ---
+/** Nose this far under the slope, in radians, and falling: a nosedive. */
+const NOSEDIVE = 0.6;
+/** Seconds before impact that the save window opens. The last third of it is the perfect bit. */
+export const SAVE_WINDOW = 0.55;
+/** A nosedive only counts off a real drop: metres of air and seconds of it. */
+const SAVE_DROP = 5;
+const SAVE_AIR = 0.6;
+/** Top speed a saved nosedive flings you to, m/s: 400 km/h, up to 500 for a perfect save off a big drop. */
+const FLING_MIN = 111;
+const FLING_MAX = 139;
+/** Seconds the fling lasts: held flat out for the first part, then bled back to normal. */
+export const FLING_TIME = 3.8;
+const FLING_HOLD = 0.8;
+/** Seconds after a fling before another save pays out. Saves still save you in between. */
+const SAVE_REST = 9;
+/** Holding the dive key, cracked ice gives way at this speed instead of its own. */
+export const RAM_SPEED = 16;
+/** Seconds under the lake ice, and how deep the dive goes. */
+const UNDER_TIME = 0.75;
+const UNDER_DEPTH = 1.9;
+/** Coming back up: a plain pop, or the boost-up if jump was pressed. */
+const POP_OUT = 6.5;
+const BOOST_UP = 12.5;
+const DIVE_PUSH = 9;
+/** Seconds after the ice gives to hit jump for the boost-up. */
+const SPRING_TIME = 0.55;
+/** Seconds before another dive can start. */
+const DIVE_REST = 1.6;
+/** The sledge flies ahead, smashes the ice, and the rider lands back on it: seconds of that hop. */
+const THROW_HOP = 5.2;
+
 const CABLE_SPEED = 60; // m/s a cabin works up to with you on it
 
 const HANG = 2; // seconds of free flight before the air stops holding you up
@@ -196,7 +246,13 @@ export interface SkiInput {
   /** Air: turn over by hand, -1 forwards..1 backwards, for as long as it is held. */
   flip?: number;
   trick?: TrickWay | null; // air: throw the biggest trick this way that there is time for
+  /** Held: all the weight onto the outside ski, the other one lifted. */
+  oneSki?: boolean;
+  /** The dive key, held: save a nosedive, or shove the skis (or throw the sledge) through ice. */
+  dive?: boolean;
 }
+
+export type DiveKind = 'lake' | 'curtain';
 
 export type SkiEvent =
   | { type: 'takeoff' }
@@ -224,7 +280,14 @@ export type SkiEvent =
   | { type: 'ring'; count: number }
   | { type: 'boss'; phase: 'takeoff' | 'land'; air?: number; points?: number; clean?: boolean }
   | { type: 'drift'; power: number }
+  | { type: 'wobble' }
   | { type: 'stumble'; obstacle: Obstacle | null }
+  | { type: 'saveWindow' }
+  | { type: 'save'; timing: number; burst: number; perfect: boolean }
+  | { type: 'flingEnd'; hit: boolean }
+  | { type: 'iceDive'; kind: DiveKind; sled: boolean; x: number; y: number; z: number }
+  | { type: 'diveOut'; boosted: boolean; x: number; y: number; z: number }
+  | { type: 'diveBoost' }
   | { type: 'crash'; reason: CrashReason; obstacle?: Obstacle };
 
 export const wrapAngle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
@@ -345,6 +408,16 @@ export class SkiPhysics {
   chatter = 0;
   /** The snow under the skis right now. */
   snow: Snow = 'groomed';
+  /** All the weight on one ski right now. */
+  oneSki = false;
+  /** Which ski is up, same sign as steer (positive is the right ski). 0 with both down. */
+  lifted = 0;
+  /** 0..1 of balance left for skiing on one leg. Comes back with both skis down. */
+  balance = 1;
+  /** Seconds of shaky skiing left after the balance ran out. */
+  wobble = 0;
+  /** Balance ran out while the button was held: let go before trying again. */
+  private spent = false;
 
   /** -1..1: how far into the turn the edges really are, on the same scale as steer. Lags the stick by the weight transfer. */
   get lean(): number {
@@ -369,6 +442,33 @@ export class SkiPhysics {
   private passed = new Set<string>();
   /** Boost streaks already paid out this run. */
   private padsTaken = new Set<string>();
+
+  // --- Nosedive save and ice dive (see the block at the end of the class). ---
+  /** 0..1 while the nosedive save window is open, peaking at the perfect moment. 0 when it is shut. */
+  saveCue = 0;
+  /** Timing (0..1) of a save that is waiting for the snow, or -1. */
+  private saving = -1;
+  private savingFor = 0;
+  private saveRest = 0;
+  /** Seconds since the last save landed, for the pull-up animation. -1 before any. */
+  savedAgo = -1;
+  /** Seconds of the 400-500 km/h fling left, and the speed it started at. */
+  fling = 0;
+  private flingTop = 0;
+  /** An ice dive in progress. Under lake ice on skis the normal physics stops until you come back up. */
+  plunge: { kind: DiveKind; t: number; len: number; boosted: boolean; sled: boolean; lake: number } | null = null;
+  /** The dive key is down this step. */
+  diveHeld = false;
+  private diveWas = false;
+  private pitchWas = 0;
+  private diveRest = 0;
+  /** Seconds left to press jump for the boost-up after the ice gives, and since the boost-up fired (-1 before). */
+  spring = 0;
+  boostedAgo = -1;
+  private springLake = -1;
+  private boostedLakes = new Set<number>();
+  /** Seconds since the sledge was thrown (-1 when it is under you). */
+  thrownAgo = -1;
 
   constructor() {
     this.reset();
@@ -396,11 +496,16 @@ export class SkiPhysics {
     this.rings = this.ringsTaken = this.ringsPassed = 0;
     this.fallFrom = this.blown = this.reached = this.stalled = 0;
     this.padsTaken.clear();
+    this.clearDive();
     this.cable = null;
     this.cableRest = 0;
     this.talon = this.bossFlight = null;
     this.carve = this.carveSide = this.carveChain = 0;
     this.edgeAngle = this.edgeAsk = this.load = this.release = this.chatter = 0;
+    this.oneSki = false;
+    this.lifted = this.wobble = 0;
+    this.balance = 1;
+    this.spent = false;
     this.snow = 'groomed';
     this.sinceCarve = 9;
     this.surf = this.surfPoints = this.bestTrickPoints = 0;
@@ -587,6 +692,44 @@ export class SkiPhysics {
     return off > 0 ? Math.min(1, off / 4) : 0;
   }
 
+  /** Sideways hold from how the weight is spread: one loaded edge bites, a wobble after losing balance does not. */
+  private footing(): number {
+    if (this.sled) return 1;
+    if (this.wobble > 0) return 0.72;
+    if (!this.oneSki) return 1;
+    return this.snow === 'powder' ? ONE_POWDER : this.snow === 'ice' ? ONE_ICE : ONE_GRIP;
+  }
+
+  /**
+   * Standing on one ski. The ski that stays down is the outside one of the turn, and the inside one comes up. It holds
+   * for a few seconds; fast running, powder and a juddering edge use the balance up quicker. Run out and both feet come
+   * down with a wobble. Two feet back on the snow, it comes back.
+   */
+  private balanceStep(dt: number, held: boolean, steer: number, speed: number, events: SkiEvent[]) {
+    this.wobble = Math.max(0, this.wobble - dt);
+    if (!held) this.spent = false;
+    const can = this.grounded && !this.sled && !this.drifting && !this.braking && this.surf <= 0 && this.wobble <= 0;
+    if (held && can && !this.spent && (this.oneSki || this.balance > 0.25)) {
+      const turning = Math.abs(this.edgeAngle) > 0.08 ? Math.sign(this.edgeAngle) : Math.abs(steer) > 0.1 ? Math.sign(steer) : 0;
+      this.lifted = turning || this.lifted || 1;
+      this.oneSki = true;
+      const strain = 1 + Math.max(0, speed - 20) / 50 + this.chatter * 1.5 + (this.snow === 'powder' ? 1.2 : 0);
+      this.balance = Math.max(0, this.balance - (dt / ONE_HOLD) * strain);
+      if (this.balance <= 0) {
+        this.oneSki = false;
+        this.spent = true;
+        this.wobble = WOBBLE;
+        events.push({ type: 'wobble' });
+      }
+      return;
+    }
+    // In the air the lifted ski stays up until the landing; the landing decides whether you stuck it.
+    if (this.oneSki && !this.grounded && held) return;
+    this.oneSki = false;
+    this.lifted = 0;
+    if (this.grounded) this.balance = Math.min(1, this.balance + dt * 0.5);
+  }
+
   /**
    * Weight transfer. The skis roll from edge to edge at the speed knees can manage, and passing through flat they go
    * light for a moment: that is when a turn can be redirected, and when the old edge lets go.
@@ -598,7 +741,7 @@ export class SkiPhysics {
     const want = steer * (this.tuck ? 0.6 : 1) * (this.drifting || this.braking ? 0.5 : 1);
     const before = this.edgeAsk;
     const letting = Math.abs(want) < Math.abs(before) || want * before < 0;
-    const rate = EDGE_ROLL * s.roll * (letting ? EDGE_RELEASE : 1) * (this.sledge ? SLED_SHIFT : 1);
+    const rate = EDGE_ROLL * s.roll * (letting ? EDGE_RELEASE : 1) * (this.sledge ? SLED_SHIFT : 1) * (this.oneSki ? ONE_ROLL : 1) * (this.wobble > 0 ? 0.6 : 1);
     this.edgeAsk += Math.max(-rate * dt, Math.min(rate * dt, want - before));
     this.edgeAngle = Math.sign(this.edgeAsk) * Math.atan(Math.abs(this.edgeAsk) * Math.tan(MAX_EDGE));
     // Crossed from one edge to the other with real weight on the old one: a moment of float.
@@ -696,6 +839,11 @@ export class SkiPhysics {
   step(dt: number, input: SkiInput): SkiEvent[] {
     const events: SkiEvent[] = [];
     if (this.dead) return events;
+    if (this.plunge && this.plunge.kind === 'lake' && !this.plunge.sled && !this.cable) {
+      this.underStep(dt, input, events);
+      return events;
+    }
+    if (!this.cable) input = this.diveStep(dt, input, events);
     const { steer } = input;
     // Off the ground the skis look after the landing. Holding a key can never tip you onto your face.
     const pitchIn = this.grounded ? input.pitch : course.flying ? 0 : (input.flip ?? 0);
@@ -714,6 +862,7 @@ export class SkiPhysics {
     // The mountain gets faster the deeper you go: less drag, higher top speed.
     const pace = 1 + Math.min(0.9, this.distance / 6000);
     this.breakLoose(dt, !!input.brake, steer, speed, events);
+    this.balanceStep(dt, !!input.oneSki && !input.brake, steer, speed, events);
     // The same button held in a straight line is a brake.
     this.braking = !!input.brake && this.grounded && !this.drifting && Math.abs(steer) < 0.3;
     const bite = this.braking && speed > MIN_BRAKE_SPEED ? BRAKE : 0;
@@ -721,7 +870,7 @@ export class SkiPhysics {
     this.tuck = this.grounded && pitchIn < -0.35 && speed >= PUSH_LIMIT - 3 && !(((input.tempo ?? 0) > 0.66) && speed < HARD_PUSH) && !this.braking && this.pushPhase < 0;
 
     this.icy = this.grounded && onIce(this.x, before);
-    const drag = (DRAG / pace) * (this.tuck ? 0.64 - 0.1 * (1 - Math.abs(steer)) : 1) * (this.heavy ? 0.86 : this.sled ? 0.9 * SLED_SNOW[this.icy ? 'ice' : this.snow].drag : 1) * (this.icy ? 0.7 : 1);
+    const drag = (DRAG / pace) * (this.tuck ? 0.64 - 0.1 * (1 - Math.abs(steer)) : 1) * (this.heavy ? 0.86 : this.sled ? 0.9 * SLED_SNOW[this.icy ? 'ice' : this.snow].drag : 1) * (this.icy ? 0.7 : 1) * (1 - 0.85 * this.flingShare);
     const slow = (drag * speed * speed + (this.grounded && !this.icy ? FRICTION : 0) + this.deep(speed) + bite) * dt;
     this.scaleVelocity(Math.max(0, 1 - slow / speed));
     this.vy -= this.gravityAt(this.grounded ? 0 : this.airTime) * dt;
@@ -806,8 +955,10 @@ export class SkiPhysics {
         // A carve: lean in and the snow pushes back with g x tan(lean). The faster you go, the longer the arc for the same
         // lean, and the sidecut sets the tightest arc the ski can bend into. That is why speed has to be bought back
         // before a hairpin, not wished away.
-        const pull = GRAVITY * Math.tan(lean);
-        const carving = lean < 0.03 ? 0 : Math.min(pull / Math.max(4, flat), flat / (SIDECUT * Math.cos(lean)), 2.7);
+        // On one ski the whole body is over a single edge: it leans further and bends tighter.
+        // Flung at 400 km/h the legs dig in like never before, or nobody could steer it.
+        const pull = GRAVITY * Math.tan(lean) * (this.oneSki ? ONE_PULL : 1) * (1 + 1.4 * this.flingShare);
+        const carving = lean < 0.03 ? 0 : Math.min(pull / Math.max(4, flat), flat / (SIDECUT * (this.oneSki ? 0.85 : 1) * Math.cos(lean)), this.oneSki ? 3 : 2.7);
         // A pivot: flat skis twisted under you. All there is at walking pace, and the trick for redirecting through the
         // light moment between turns. It always costs speed, because the skis are no longer pointing where you go.
         const slowShare = Math.max(0, Math.min(1, 1.25 - flat / 16));
@@ -829,10 +980,10 @@ export class SkiPhysics {
       const bite = this.drifting || this.braking || this.sled ? 1 : 0.55 + 0.45 * Math.min(1, Math.max(lean / 0.45, 1 - Math.abs(steer)));
       const grip = this.sledge && !this.drifting && !this.braking
         ? SLED_GRIP * runners.grip
-        : (this.drifting ? GRIP_DRIFT : this.braking || this.sled ? GRIP : CARVE_GRIP) * snow.grip * bite * (1 - this.release * 0.3);
+        : (this.drifting ? GRIP_DRIFT : this.braking || this.sled ? GRIP : CARVE_GRIP) * snow.grip * bite * (1 - this.release * 0.3) * this.footing() * (1 + 1.4 * this.flingShare);
       const hold = (grip / Math.max(8, flat)) * dt;
       // A sledge follows its nose loosely, and on ice it hardly follows at all: the tail steps out and you ride it.
-      const track = this.drifting ? (this.sled ? 3.4 : 4.6) : (this.heavy ? 4.6 : this.sled ? 7.5 / runners.slide + Math.abs(this.heel) * 2 : 28) + this.carve * 3;
+      const track = this.drifting ? (this.sled ? 3.4 : 4.6) : (this.heavy ? 6 : this.sled ? 7.5 / runners.slide + Math.abs(this.heel) * 2 : 28) + this.carve * 3;
       const loose = this.sledge ? (this.drifting && this.icy ? 0.45 : 1) : this.icy ? 0.3 : 1;
       const want = wrapAngle(this.yaw - heading) * Math.min(1, track * (this.drifting || this.sled ? loose : snow.track) * dt);
       const turned = heading + Math.max(-hold, Math.min(hold, want));
@@ -847,7 +998,7 @@ export class SkiPhysics {
       const felt = (Math.abs(wrapAngle(turned - heading)) / Math.max(dt, 1e-4)) * flat;
       this.load += (felt / GRAVITY - this.load) * Math.min(1, 10 * dt);
       const over = demand > 0 ? Math.max(0, demand / grip - 1) : 0;
-      const judder = Math.min(1, over * 3 + (this.icy ? this.skid * 0.8 : 0)) * Math.min(1, flat / 18);
+      const judder = Math.min(1, over * 3 + (this.icy ? this.skid * 0.8 : 0)) * Math.min(1, flat / 18) * (this.oneSki ? 0.45 : 1);
       this.chatter += (judder - this.chatter) * Math.min(1, 12 * dt);
     } else {
       this.skid = 0;
@@ -971,7 +1122,9 @@ export class SkiPhysics {
     this.curtainTest(before, events);
     this.ringTest(before, events);
 
-    const cap = Math.min(84, MAX_SPEED + this.distance / 350) + (this.rageTime > 0 ? 12 : 0) + (this.overdrive > 0 ? OVERDRIVE : 0) + (this.heavy ? SLEIGH_TOP : 0);
+    let cap = Math.min(84, MAX_SPEED + this.distance / 350) + (this.rageTime > 0 ? 12 : 0) + (this.overdrive > 0 ? OVERDRIVE : 0) + (this.heavy ? SLEIGH_TOP : 0);
+    const flung = this.flingShare;
+    if (flung > 0) cap = Math.max(cap, this.flingTop * flung + cap * (1 - flung));
     // Extra speed bleeds off when the boost ends instead of hitting a wall.
     if (this.speed > cap) this.scaleVelocity(Math.max(cap / this.speed, 1 - 0.6 * dt));
     return events;
@@ -1145,7 +1298,7 @@ export class SkiPhysics {
   private lipBehind(): boolean {
     const s = -this.z;
     const back = Math.max(1.5, -this.vz * 0.03);
-    return rampHeight(this.x - this.vx * 0.03, this.z + back) > 0.6 || (deckAt(this.x, s - back) !== null && deckAt(this.x, s) === null) || sectionAt('leap', s, 5, 0) !== null || offLedge(this.x, s);
+    return rampHeight(this.x - this.vx * 0.03, this.z + back) > 0.6 || (deckAt(this.x, s - back) !== null && deckAt(this.x, s) === null) || sectionAt('leap', s, 5, 0) !== null || dropLip(s) || offLedge(this.x, s);
   }
 
   /** Wedged on a bank with nowhere to go: the hill takes you by the skis and leads you back onto the run. */
@@ -1411,6 +1564,13 @@ export class SkiPhysics {
         this.surfPoints = 0;
         events.push({ type: 'surf' });
       }
+      if (this.saving >= 0 && this.saveLand(air, events)) return;
+      if (this.diveIntoLake(impact, events)) return;
+      if (this.thrownAgo >= 0) {
+        // Back on the sledge you threw: not a jump, nothing lost.
+        events.push({ type: 'touch', impact: Math.min(impact, 4) });
+        return;
+      }
       // A bad landing costs speed. Only a trick you never finished puts you on your back.
       const boss = this.bossFlight;
       if (air > RATED_AIR) this.land(error, air, impact, events);
@@ -1424,6 +1584,15 @@ export class SkiPhysics {
   /** Let the shield take a hit. Returns false if it is down. */
   private absorb(obstacle: Obstacle | null, events: SkiEvent[]): boolean {
     if (this.grace > 0) return true;
+    if (this.fling > 0) {
+      // Clipping something at 400 km/h ends the fling, not the run.
+      this.fling = 0;
+      this.grace = STUMBLE_GRACE;
+      this.combo = 1;
+      this.scaleVelocity(0.55);
+      events.push({ type: 'flingEnd', hit: true }, { type: 'stumble', obstacle });
+      return true;
+    }
     if (this.shieldWait > 0) return false;
     this.shieldWait = SHIELD_TIME;
     this.grace = STUMBLE_GRACE;
@@ -1445,7 +1614,14 @@ export class SkiPhysics {
     }
     const count = this.moves.length;
     const before = this.speed;
-    const quality: Quality = messy || error >= CLEAN_ANGLE ? 'sloppy' : error < PERFECT_ANGLE ? 'perfect' : 'clean';
+    // Stomped on one ski it has to be dead on, or the other foot comes down to catch you.
+    const fine = this.oneSki ? 0.6 : 1;
+    const quality: Quality = messy || error >= CLEAN_ANGLE * fine ? 'sloppy' : error < PERFECT_ANGLE * fine ? 'perfect' : 'clean';
+    if (this.oneSki && quality === 'sloppy') {
+      this.oneSki = false;
+      this.lifted = 0;
+      this.wobble = WOBBLE;
+    }
     const flips = this.fullFlips;
     const trick = this.trick;
     const tier = Math.min(3, (air > 3 ? 3 : air > 2.2 ? 2 : air > 1.5 ? 1 : 0) + flips + (trick.points > 350 ? 1 : 0));
@@ -1567,6 +1743,12 @@ export class SkiPhysics {
     if (!lane) return;
     const s = curtainS(lane.plan);
     if (before >= s || this.distance < s || Math.abs(this.x - lane.x) > SECRET_HALF + 0.6 || this.y > laneFloor(lane) + 3.6) return;
+    if (this.ramming) {
+      // Skis shoved out in front, or the sledge thrown ahead: through, and nothing lost.
+      events.push({ type: 'curtain', s: lane.plan.start, broke: true });
+      events.push(...this.ramThrough());
+      return;
+    }
     if (this.speed >= CURTAIN_SPEED || this.rageTime > 0) {
       this.scaleVelocity(0.96);
       events.push({ type: 'curtain', s: lane.plan.start, broke: true });
@@ -1633,5 +1815,246 @@ export class SkiPhysics {
         } else this.gateChain = 0;
       }
     }
+  }
+
+  // --- Nosedive save and ice dive ------------------------------------------------------------------------------------
+
+  /** 0..1 of the fling still pushing the top speed up: flat out at first, then easing back to normal. */
+  get flingShare(): number {
+    if (this.fling <= 0) return 0;
+    const u = Math.min(1, this.fling / (FLING_TIME - FLING_HOLD));
+    return u * u * (3 - 2 * u);
+  }
+
+  /** Pulling out of a nosedive, waiting for the snow. */
+  get pulling(): boolean {
+    return this.saving >= 0;
+  }
+
+  /** The dive key is down and there is the speed to put the skis (or the sledge) through cracked ice. */
+  get ramming(): boolean {
+    return this.diveHeld && this.speed >= RAM_SPEED && this.diveRest <= 0 && !this.plunge;
+  }
+
+  /** On a frozen lake, far enough from the shore for there to be water under the ice. */
+  private onLake(x: number, s: number): boolean {
+    return lakeAt(s) > 0.25 && Math.abs(x - trackCenter(s)) < lakeShore(s) - 1.2;
+  }
+
+  private cueShown = false;
+  private savingDepth = 0;
+
+  private clearDive() {
+    this.saveCue = this.saveRest = this.savingFor = this.savingDepth = 0;
+    this.saving = this.savedAgo = this.boostedAgo = this.thrownAgo = this.springLake = -1;
+    this.fling = this.flingTop = this.diveRest = this.spring = this.pitchWas = 0;
+    this.plunge = null;
+    this.diveHeld = this.diveWas = this.cueShown = false;
+    this.boostedLakes.clear();
+  }
+
+  /** Runs every step before the rest: the save window, the boost-up, a stomp into lake ice and the timers. */
+  private diveStep(dt: number, input: SkiInput, events: SkiEvent[]): SkiInput {
+    const able = this.daring && !this.heavy && !course.flying;
+    const held = !!input.dive && able;
+    const pressed = held && !this.diveWas;
+    this.diveWas = !!input.dive;
+    this.diveHeld = held;
+    const pulled = able && input.pitch > 0.5 && this.pitchWas <= 0.5;
+    this.pitchWas = input.pitch;
+    this.saveRest = Math.max(0, this.saveRest - dt);
+    this.diveRest = Math.max(0, this.diveRest - dt);
+    if (this.savedAgo >= 0) this.savedAgo += dt;
+    if (this.boostedAgo >= 0) this.boostedAgo += dt;
+    if (this.fling > 0) {
+      this.fling = Math.max(0, this.fling - dt);
+      if (this.fling === 0) events.push({ type: 'flingEnd', hit: false });
+    }
+    if (this.plunge) {
+      this.plunge.t += dt;
+      if (this.plunge.t >= this.plunge.len && (this.grounded || this.plunge.t > 1.4)) this.plunge = null;
+    }
+    if (this.thrownAgo >= 0) {
+      this.thrownAgo += dt;
+      if ((this.grounded && this.thrownAgo > 0.15) || this.thrownAgo > 1.6) this.thrownAgo = -1;
+    }
+
+    // Hit jump as the ice gives and you spring back up out of it.
+    if (this.spring > 0) {
+      this.spring = Math.max(0, this.spring - dt);
+      if (input.jump) {
+        input = { ...input, jump: false };
+        this.boostUp(events);
+      }
+    }
+
+    // Holding the key on lake ice at speed: stamp the skis through it, or throw the sledge.
+    if (pressed && this.grounded && !this.plunge && this.diveRest <= 0 && this.speed >= RAM_SPEED && this.onLake(this.x, this.distance)) {
+      this.startLakeDive(events);
+      return input;
+    }
+
+    if (this.grounded) this.cueShown = false;
+    this.saveCue = 0;
+    if (this.saving >= 0) {
+      // Pulling out of it: the nose comes up to meet the snow, and the stick is ignored until it does.
+      this.savingFor += dt;
+      this.pitch += (this.slopeAngle() - this.pitch) * Math.min(1, 16 * dt);
+      this.pitchVel = 0;
+      if (this.savingFor > 0.9) this.saving = -1;
+      return { ...input, pitch: 0, flip: 0 };
+    }
+    if (!able || this.grounded || this.move || this.chute || this.hoverLeft > 0 || this.surf > 0) return input;
+    const fall = -this.vy;
+    if (this.landingError() > -NOSEDIVE || fall < 6 || this.airTime < SAVE_AIR || this.fallFrom < SAVE_DROP) return input;
+    const tti = this.clearance / fall;
+    if (tti > SAVE_WINDOW) return input;
+    // 0 as the window opens, 1 at the snow. The last third is perfect.
+    const timing = 1 - tti / SAVE_WINDOW;
+    this.saveCue = Math.max(0.05, timing);
+    if (!this.cueShown) {
+      this.cueShown = true;
+      events.push({ type: 'saveWindow' });
+    }
+    // Over lake ice with the key down, the key means dive, and the landing decides.
+    const lake = this.onLake(this.x, this.distance);
+    if ((pressed && !lake) || pulled) {
+      this.saving = Math.min(1, timing / 0.67);
+      this.savingFor = 0;
+      this.savingDepth = Math.min(1, Math.max(0, (this.fallFrom - SAVE_DROP) / 14));
+      this.saveCue = 0;
+      return { ...input, pitch: 0, flip: 0 };
+    }
+    return input;
+  }
+
+  /** A saved nosedive meets the snow: on your feet, and flung down the hill. */
+  private saveLand(_air: number, events: SkiEvent[]): boolean {
+    const timing = this.saving;
+    this.saving = -1;
+    this.pitch = this.slopeAngle();
+    this.clearMoves();
+    this.savedAgo = 0;
+    this.combo = Math.min(9, this.combo + 1);
+    this.points += Math.round((400 + 600 * timing) * this.combo);
+    let burst = 0;
+    if (this.saveRest <= 0) {
+      burst = FLING_MIN + (FLING_MAX - FLING_MIN) * Math.min(1, 0.6 * timing + 0.4 * this.savingDepth);
+      // Straight down the line you are facing, along the snow.
+      const c = Math.cos(this.pitch);
+      this.vx = -Math.sin(this.yaw) * c * burst;
+      this.vy = Math.sin(this.pitch) * burst;
+      this.vz = -Math.cos(this.yaw) * c * burst;
+      this.fling = FLING_TIME;
+      this.flingTop = burst;
+      this.saveRest = SAVE_REST;
+      this.addRage(0.25);
+    }
+    events.push({ type: 'save', timing, burst, perfect: timing >= 0.999 });
+    return true;
+  }
+
+  /** Landing on lake ice with the key down: through it. */
+  private diveIntoLake(impact: number, events: SkiEvent[]): boolean {
+    if (!this.diveHeld || this.diveRest > 0 || this.plunge || (impact < 3 && this.airTime < 0.4)) return false;
+    if (!this.onLake(this.x, this.distance)) return false;
+    this.startLakeDive(events);
+    return true;
+  }
+
+  private startLakeDive(events: SkiEvent[]) {
+    this.diveRest = DIVE_REST;
+    this.springLake = sectionAt('lake', this.distance)?.s ?? -1;
+    if (this.sled) {
+      this.startThrow('lake', events);
+      return;
+    }
+    this.clearMoves();
+    this.plunge = { kind: 'lake', t: 0, len: UNDER_TIME, boosted: false, sled: false, lake: this.springLake };
+    this.grounded = false;
+    this.spring = 0;
+    events.push({ type: 'iceDive', kind: 'lake', sled: false, x: this.x, y: this.y, z: this.z });
+  }
+
+  /** Through a cracked-ice pane with the key down. Public so the endless run's caves can call it too. */
+  ramThrough(): SkiEvent[] {
+    const events: SkiEvent[] = [];
+    this.diveRest = DIVE_REST;
+    this.springLake = -1;
+    if (this.sled) this.startThrow('curtain', events);
+    else {
+      this.plunge = { kind: 'curtain', t: 0, len: 0.45, boosted: false, sled: false, lake: -1 };
+      this.spring = SPRING_TIME;
+      events.push({ type: 'iceDive', kind: 'curtain', sled: false, x: this.x, y: this.y, z: this.z });
+    }
+    return events;
+  }
+
+  /** The sledge goes on ahead and breaks the ice; the rider hops after it and lands back on, at full speed. */
+  private startThrow(kind: DiveKind, events: SkiEvent[]) {
+    this.thrownAgo = 0;
+    this.plunge = { kind, t: 0, len: 0.5, boosted: false, sled: true, lake: this.springLake };
+    if (this.grounded) this.y += 0.2;
+    this.leaveGround(events);
+    this.jumped = true;
+    this.vy = Math.max(this.vy, 0) + THROW_HOP;
+    this.spring = SPRING_TIME + 0.5;
+    events.push({ type: 'iceDive', kind, sled: true, x: this.x, y: this.y, z: this.z });
+  }
+
+  /** Jump as the ice gives: up and out with a shove, once per lake. */
+  private boostUp(events: SkiEvent[]) {
+    this.spring = 0;
+    this.boostedAgo = 0;
+    if (this.grounded) {
+      this.y += 0.2;
+      this.leaveGround(events);
+      this.jumped = true;
+    }
+    this.vy = Math.max(this.vy + BOOST_UP - POP_OUT, BOOST_UP * 0.9);
+    if (this.springLake < 0 || !this.boostedLakes.has(this.springLake)) {
+      if (this.springLake >= 0) this.boostedLakes.add(this.springLake);
+      this.push(DIVE_PUSH);
+      this.overdrive = Math.max(this.overdrive, 1.5);
+      this.addRage(0.15);
+    }
+    events.push({ type: 'diveBoost' });
+  }
+
+  /** Under the lake ice: carried on by the speed you went in with, down and back up again. */
+  private underStep(dt: number, input: SkiInput, events: SkiEvent[]) {
+    const p = this.plunge!;
+    p.t += dt;
+    if (input.jump && p.t > 0.12) p.boosted = true;
+    this.diveWas = !!input.dive;
+    const flat = Math.max(12, Math.hypot(this.vx, this.vz));
+    this.yaw -= input.steer * 0.9 * dt;
+    const keep = flat * (1 - 0.05 * dt);
+    this.vx = -Math.sin(this.yaw) * keep;
+    this.vz = -Math.cos(this.yaw) * keep;
+    this.vy = 0;
+    this.x += this.vx * dt;
+    this.z += this.vz * dt;
+    const u = Math.min(1, p.t / p.len);
+    this.y = this.floor(this.x, this.z) - UNDER_DEPTH * Math.sin(Math.PI * u);
+    // Nose down going in, nose up coming out.
+    this.pitch = this.slopeAngle() - 0.55 + 1.05 * u;
+    this.grounded = false;
+    this.clearance = 0;
+    this.fling = Math.max(0, this.fling - dt);
+    if (u >= 1 || !this.onLake(this.x + this.vx * 0.15, this.distance + flat * 0.15)) this.surface(events);
+  }
+
+  private surface(events: SkiEvent[]) {
+    const p = this.plunge!;
+    this.plunge = null;
+    this.y = this.floor(this.x, this.z) + 0.1;
+    this.leaveGround(events);
+    this.jumped = true;
+    this.vy = POP_OUT;
+    this.pitch = this.slopeAngle() + 0.25;
+    this.spring = SPRING_TIME * 0.6;
+    events.push({ type: 'diveOut', boosted: p.boosted, x: this.x, y: this.y, z: this.z });
+    if (p.boosted) this.boostUp(events);
   }
 }

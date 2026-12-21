@@ -25,6 +25,11 @@ THREE.ShaderChunk.fog_fragment = /* glsl */ `
     airColor = mix( fogColor * vec3( 0.93, 0.97, 1.05 ), fogColor * vec3( 1.04, 1.0, 0.94 ) + sunLight * vec3( 1.0, 0.84, 0.62 ) * 0.42, clamp( glow, 0.0, 1.0 ) * lit );
     // Thin air high up the view: far peaks fade into the sky, near snow stays crisp.
     fogFactor *= 0.82 + 0.18 * smoothstep( 0.0, 0.35, fogFactor );
+    // Mist settles in the valleys: ground far below you sinks into it, ground near your own height stays clear.
+    vec3 fromEye = ( vec4( - vViewPosition, 0.0 ) * viewMatrix ).xyz;
+    float below = smoothstep( -15.0, -95.0, fromEye.y );
+    float reach = smoothstep( 110.0, 380.0, vFogDepth );
+    fogFactor = max( fogFactor, below * reach * 0.5 * lit );
   #endif
   gl_FragColor.rgb = mix( gl_FragColor.rgb, airColor, fogFactor );
 #endif

@@ -120,7 +120,10 @@ export function buildSection(x: Section, mats: Materials): THREE.Group | null {
   else if (x.type === 'split') addRidge(x, l);
   else if (x.type === 'ice') addIce(x, l);
   else if (x.type === 'lake') addLake(x, l);
-  else if (x.type === 'drop' || x.type === 'canyon') addWarning(x, l);
+  else if (x.type === 'drop') {
+    addWarning(x, l);
+    addCliffEdge(x, l);
+  } else if (x.type === 'canyon') addWarning(x, l);
   else if (x.type === 'bends') addCorners(x, l);
   else if (x.type === 'secret') addSecret(x, l);
   else if (x.type === 'chasm') addBridge(chasmOf(x), l);
@@ -533,6 +536,44 @@ function addWarning(x: Section, l: Layers) {
         l.glow.beam(v3(ix, y + 2.2, -s), v3(ix - side * 0.6, y + 2.8, -s), 0.17, tint, 1.6);
       }
     }
+  }
+}
+
+/**
+ * A cliff reads from far off: a second set of chevrons well before it, orange poles with flags down both edges of the
+ * run as it crests, and a glowing line across the lip itself, so you know exactly where the snow ends.
+ */
+function addCliffEdge(x: Section, l: Layers) {
+  const tint = glowAt(x.s);
+  const early = x.s - 70;
+  for (const side of [-1, 1]) {
+    const px = trackCenter(early) + side * (halfAt(early) - 1.2);
+    const y = rimHeight(px, -early);
+    l.solid.beam(v3(px, y - 0.5, -early), v3(px, y + 3.6, -early), 0.16, 0x27304a);
+    for (const k of [0, 1]) {
+      const top = y + 3.3 - k * 0.75;
+      l.glow.beam(v3(px - 0.7, top, -early), v3(px, top - 0.6, -early), 0.17, tint, 1.6);
+      l.glow.beam(v3(px + 0.7, top, -early), v3(px, top - 0.6, -early), 0.17, tint, 1.6);
+    }
+  }
+  // Flag poles down both edges over the crest, closer together toward the lip.
+  for (let d = 34; d >= 1; d -= d > 12 ? 6 : 3) {
+    const s = x.s - d;
+    for (const side of [-1, 1]) {
+      const px = trackCenter(s) + side * (halfAt(s) + 0.6);
+      const y = rimHeight(px, -s);
+      l.solid.beam(v3(px, y - 0.3, -s), v3(px, y + 2.1, -s), 0.05, 0xff6a1a);
+      l.solid.add(new THREE.BoxGeometry(0.03, 0.42, 0.62), (d / 3) % 2 < 1 ? 0xff6a1a : 0x1d2236, at(px, y + 1.86, -s - 0.33));
+    }
+  }
+  // The lip line, laid on the snow right across the run.
+  const s = x.s - 0.6;
+  const half = halfAt(s);
+  const mid = trackCenter(s);
+  for (let k = -half; k < half; k += 2) {
+    const a = mid + k;
+    const b = mid + Math.min(half, k + 2);
+    l.glow.beam(v3(a, rimHeight(a, -s) + 0.07, -s), v3(b, rimHeight(b, -s) + 0.07, -s), 0.09, tint, 1.4);
   }
 }
 

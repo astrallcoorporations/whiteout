@@ -48,22 +48,27 @@ const CONTROLS: Record<Exclude<Device, 'laptop'>, [string, ReactNode][]> = {
     ['Kick', 'Tap Kick'],
     ['Pull off', 'Hold Kick'],
     ['Tricks', 'Hold Jump in the air'],
+    ['Nosedive save', 'Tap Dive as you hit the snow'],
+    ['Ice smash', 'Hold Dive into cracked ice'],
     ['Adrenaline', 'Tap the bar when it is full'],
   ],
   controller: [
     ['Steer', 'Left stick'],
     ['Jump', <Key>A</Key>],
-    ['Drift', <><Key>B</Key>hold in a turn</>],
+    ['Drift', <><Key>B</Key><Key>RT</Key>hold in a turn</>],
+    ['One ski', <><Key>LT</Key>hold for a sharper, grippier carve</>],
     ['Gliding', 'Stick up dives, down climbs'],
     ['Kick', <><Key>LB</Key><Key>RB</Key>tap</>],
     ['Pull off', <><Key>LB</Key><Key>RB</Key>hold</>],
     ['Tricks', <><Key>A</Key>hold in the air</>],
+    ['Nosedive save', <><Key>D-pad ↓</Key>as you hit the snow</>],
+    ['Ice smash', <><Key>D-pad ↓</Key>hold into cracked ice</>],
   ],
 };
 
 const MORE: Record<Exclude<Device, 'laptop'>, string> = {
-  phone: 'Steer while you hold Jump to choose the trick. Press Jump again in the air for a rocket.',
-  controller: 'Steer while you hold A to choose the trick. Press A again in the air for a rocket. Right stick looks back, X slows time, Y changes camera, Start pauses.',
+  phone: 'Steer while you hold Jump to choose the trick. Press Jump again in the air for a rocket. Tap Dive as a nosedive meets the snow, or hold it into cracked ice.',
+  controller: 'Steer while you hold A to choose the trick. Press A again in the air for a rocket. D-pad down saves a nosedive and smashes through ice. Right stick looks back, X slows time, Y changes camera, Start pauses.',
 };
 
 /** What each key does, with a name for the screen reader when two share a row. */
@@ -73,8 +78,10 @@ const KEYBOARD: [string, [Move, string][], string][] = [
   ['Pull', [['KeyS', 'Pull back']], 'hold to backflip or climb'],
   ['Jump', [['Space', 'Jump']], 'again for a rocket'],
   ['Drift', [['ShiftLeft', 'Drift']], 'hold in a turn'],
+  ['One ski', [['KeyV', 'One ski']], 'hold: all your weight on the outside ski'],
   ['Kick', [['KeyQ', 'Kick left'], ['KeyE', 'Kick right']], 'hold to pull, spin in the air'],
   ['Style', [['KeyG', 'Grab'], ['KeyX', 'Special trick']], 'in the air'],
+  ['Dive', [['KeyZ', 'Dive']], 'save a nosedive, smash through ice'],
   ['Adrenaline', [['KeyR', 'Adrenaline']], 'when the bar is full'],
   ['Focus', [['KeyF', 'Focus']], 'slows time'],
   ['Look back', [['KeyB', 'Look back']], ''],

@@ -47,6 +47,8 @@ export interface TalkLine {
 export interface Callout {
   type: 'ramp' | 'bigRamp' | 'logs' | 'crevasse' | 'gates' | 'tunnel' | 'bends' | 'cable';
   distance: number; // metres away
+  /** Bends: the top speed that holds the line through them. */
+  limit?: number;
 }
 
 /** Sent every frame. The HUD writes this straight to the DOM, never to React state. */
@@ -95,6 +97,9 @@ export interface Tick {
   avalanche: number | null;
   /** 0..1 of the ride left while surfing the avalanche, else 0. */
   surfing: number;
+  /** Nosedive and ice dive: which button prompt is up (save the nosedive, or jump to boost up out of the ice), how close the
+   * save window is to the snow (0..1), and how much of the 400 km/h fling is left (0..1). */
+  dive: { cue: 'save' | 'jump' | 'none'; timing: number; fling: number };
   /** Race clock in seconds and metres to the line. Null on the endless run. */
   race: { time: number; left: number } | null;
   next: Callout | null;

@@ -19,6 +19,7 @@ export const CHASM_DROP = 12;
 /** Room kept clear of other sections before a chasm (the eagle's run in) and after it (the landing). */
 const CHASM_BEFORE = 55;
 const CHASM_AFTER = 35;
+const CHASM_APART = 400;
 /** Room kept clear before the boss kicker, and at least this far from its landing to the finish line. */
 const BOSS_BEFORE = 40;
 const BOSS_RUNOUT = 55;
@@ -42,10 +43,8 @@ export interface SetPieceCourse {
 /** Hand-placed pieces by course id. Empty: every course is placed by rule. */
 export const FIXED: Record<string, Section[]> = {};
 
-const clash = (sections: Section[], from: number, to: number, ignore: (x: Section) => boolean = () => false) =>
-  sections.some((x) => !ignore(x) && x.s < to && x.s + x.len > from);
 /** A peak throws riders high: keep set pieces off its face and out of where its flights come down. */
-const nearPeak = (peaks: number[], from: number, to: number) => peaks.some((p) => to > p - 60 && from < p + 110);
+const nearPeak = (peaks: number[], from: number, to: number) => peaks.some((p) => to > p - 60 && from < p + 80);
 
 /** Fall of the landing hill: eases in off the lip, holds steep, eases out onto the run out. Total fall for a hill `len` long. */
 export const bossDeep = (len: number) => BOSS_STEEP * (len - (BOSS_EASE_IN + BOSS_EASE_OUT) / 2);
@@ -77,25 +76,37 @@ function placeBoss(c: SetPieceCourse): { boss: Section; drop: Section[] } | null
   return best && { boss: best.boss, drop: best.drop };
 }
 
-/** Where the eagle glides go: one on a short course, two on a long one, spread down the middle. */
-function placeChasms(c: SetPieceCourse, sections: Section[], before: number): Section[] {
+/**
+ * Where the eagle glides go: one on a short course, two on a long one, spread down the middle and well apart. Where a
+ * course has no quiet stretch left, a chasm may take the place of a cliff drop.
+ */
+function placeChasms(c: SetPieceCourse, sections: Section[], before: number): { chasms: Section[]; drop: Section[] } {
   const want = c.length >= 2000 ? [0.38, 0.62] : [0.48];
   const out: Section[] = [];
+  const drop: Section[] = [];
   for (const share of want) {
     const target = c.length * share;
-    let best: number | null = null;
-    for (let s = 260; s + CHASM_LEN + CHASM_AFTER < before; s += 10) {
-      const all = [...sections, ...out];
-      // Sheet ice is the one section a chasm can share: it only takes the grip.
-      if (clash(all, s - CHASM_BEFORE, s + CHASM_LEN + CHASM_AFTER, (x) => x.type === 'ice') || nearPeak(c.peaks, s - CHASM_BEFORE, s + CHASM_LEN)) continue;
-      if (best === null || Math.abs(s - target) < Math.abs(best - target)) best = s;
+    for (const swap of [false, true]) {
+      let best: { s: number; drop: Section | null } | null = null;
+      for (let s = 260; s + CHASM_LEN + CHASM_AFTER < before; s += 5) {
+        // Two chasms close together read as one. Keep them well apart.
+        if (out.some((k) => Math.abs(k.s - s) < CHASM_APART)) continue;
+        if (nearPeak(c.peaks, s - CHASM_BEFORE, s + CHASM_LEN)) continue;
+        const from = s - CHASM_BEFORE;
+        const to = s + CHASM_LEN + CHASM_AFTER;
+        // Sheet ice is the one section a chasm can share: it only takes the grip.
+        const hit = [...sections, ...out].filter((x) => x.type !== 'ice' && !drop.includes(x) && x.s < to && x.s + x.len > from);
+        if (hit.length > (swap ? 1 : 0) || (swap && hit[0]!.type !== 'drop')) continue;
+        if (!best || Math.abs(s - target) < Math.abs(best.s - target)) best = { s, drop: hit[0] ?? null };
+      }
+      if (!best) continue;
+      const s = Math.round(best.s / 2.5) * 2.5;
+      out.push({ type: 'chasm', s, len: CHASM_LEN, deep: CHASM_DROP, side: out.length % 2 ? 1 : -1 });
+      if (best.drop) drop.push(best.drop);
+      break;
     }
-    if (best === null) continue;
-    const s = Math.round(best / 2.5) * 2.5;
-    // The bridge takes the side away from the gold line's last lean, alternating down the course.
-    out.push({ type: 'chasm', s, len: CHASM_LEN, deep: CHASM_DROP, side: out.length % 2 ? 1 : -1 });
   }
-  return out;
+  return { chasms: out, drop };
 }
 
 /** The course's sections with its chasms and boss jump added, in order down the mountain. */
@@ -106,6 +117,6 @@ export function placeSetPieces(c: SetPieceCourse): Section[] {
   if (fixed) return [...c.sections, ...fixed].sort((a, b) => a.s - b.s);
   const placed = placeBoss(c);
   const sections = placed ? c.sections.filter((x) => !placed.drop.includes(x)) : [...c.sections];
-  const chasms = placeChasms(c, placed ? [...sections, placed.boss] : sections, placed ? placed.boss.s - BOSS_BEFORE : c.length - 200);
-  return [...sections, ...chasms, ...(placed ? [placed.boss] : [])].sort((a, b) => a.s - b.s);
+  const { chasms, drop } = placeChasms(c, placed ? [...sections, placed.boss] : sections, placed ? placed.boss.s - BOSS_BEFORE : c.length - 200);
+  return [...sections.filter((x) => !drop.includes(x)), ...chasms, ...(placed ? [placed.boss] : [])].sort((a, b) => a.s - b.s);
 }

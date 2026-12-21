@@ -49,7 +49,7 @@ import {
   type Kind,
 } from './world/resort';
 import { ROCK_GLSL, blankTexture, firGeometry, firMaterial, loadSurfaces, stoneMaterial } from './world/realism';
-import { mountainRing, skyMesh, skyUniforms } from './world/sky';
+import { mistRings, mountainRing, skyMesh, skyUniforms } from './world/sky';
 
 import { Range } from './world/range';
 
@@ -452,7 +452,7 @@ export class World {
     this.group.add(this.tower);
 
     this.sky = skyMesh(this.uniforms, phone);
-    this.backdrop.add(this.sky, mountainRing(this.uniforms));
+    this.backdrop.add(this.sky, mountainRing(this.uniforms), mistRings(this.uniforms, phone));
     this.group.add(this.backdrop, this.range.mesh);
     this.look(0);
     void loadSurfaces()
@@ -569,8 +569,8 @@ export class World {
     l.hemiSky.lerpColors(a.hemiSky, b.hemiSky, k).lerp(cave, dark);
     l.hemiGround.lerpColors(a.hemiGround, b.hemiGround, k).lerp(cave, dark * 0.8);
     l.hemiPower = lerp(lerp(a.zone.hemiPower, b.zone.hemiPower, k), 1.5, dark);
-    l.fogNear = lerp(90, 25, dark);
-    l.fogFar = lerp(460, 330, dark);
+    l.fogNear = lerp(75, 25, dark);
+    l.fogFar = lerp(430, 330, dark);
     return l;
   }
 
@@ -935,7 +935,10 @@ export class World {
       mesh.geometry?.dispose();
       if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();
     });
-    for (const mesh of this.backdrop.children) ((mesh as THREE.Mesh).material as THREE.Material).dispose();
+    this.backdrop.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+      m?.dispose();
+    });
     this.snow.dispose();
     this.snowMat.dispose();
     this.propMat.dispose();
