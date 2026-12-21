@@ -4,6 +4,7 @@ import type { FriendList, Ping } from './Friends';
 import type { Lobby } from './Online';
 import type { Ranking } from './ranking';
 import type { Career } from './tracks';
+import type { MedalTimes, Tier } from './medals';
 
 export type GameState = 'loading' | 'ready' | 'playing' | 'paused' | 'gameover';
 /** Laptop: full effects and keyboard. Phone: lighter effects and on-screen buttons. */
@@ -42,7 +43,7 @@ export interface Tick {
   /** One thing to try right now, shown until it is done. */
   /** Whoever you are watching, or empty when you are the one racing. */
   watching: string;
-  hint: 'steer' | 'jump' | 'rocket' | 'drift' | 'trick' | 'look' | 'hit' | 'ghost' | 'rival' | 'fly' | null;
+  hint: 'steer' | 'jump' | 'rocket' | 'drift' | 'trick' | 'look' | 'hit' | 'ghost' | 'rival' | 'hex' | 'fly' | null;
   /** The eagle has someone behind you. Worth a look back. */
   eagle: boolean;
   /** Eagle chase: how close the next strike is (0..1) and how many you have dodged. Null on every other course. */
@@ -128,6 +129,10 @@ export interface RaceResult {
   hunt?: { escaped: boolean; dodged: number; close: number; distance: number; length: number };
   /** This win was the one that earned the reindeer sleigh. */
   sleigh?: boolean;
+  /** Time medal this run earned, the best you held before it, and the times for each. Not on gliding or the eagle chase. */
+  medal?: { tier: Tier; was: Tier; times: MedalTimes };
+  /** Recording the Hex times, and this run was kept as the new record here. */
+  hexSaved?: boolean;
   /** Today's track finished: the daily streak, and whether this run added to it. */
   streak?: { days: number; extended: boolean };
 }

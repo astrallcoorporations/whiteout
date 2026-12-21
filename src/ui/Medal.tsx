@@ -53,3 +53,21 @@ export function Face({ outfit }: { outfit: { jacket: number; trim: number } }) {
     </svg>
   );
 }
+
+/** The secret medal above gold: a dark hexagon with three talon slashes. */
+export function HexMedal({ size = 30 }: { size?: number }) {
+  return (
+    <svg className="medal hex-medal" viewBox="0 0 40 52" width={size * 0.77} height={size} role="img" aria-label="Hex medal">
+      <path d="M8 0h10l6 17-9 5z" fill="#2a0d45" />
+      <path d="M32 0H22l-6 17 9 5z" fill="#14061f" />
+      <path d="M20 17.500l14.300 8.250v16.500L20 50.500 5.700 42.250V25.750z" fill="#1b0930" stroke="#d58bff" strokeWidth="2.5" strokeLinejoin="round" />
+      <path d="M20 22.500l9.950 5.750v11.500L20 45.500l-9.950-5.750V28.250z" fill="none" stroke="#d58bff" strokeOpacity="0.5" strokeWidth="1.1" />
+      <path d="M14.500 41l5-13.500M19 42.500l5.500-15M23.800 41.500l3.700-10" stroke="#f3d2ff" strokeWidth="2.2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** A time medal: 1 bronze, 2 silver, 3 gold, 4 hex, 0 an empty socket. */
+export function TimeMedal({ tier, size = 30 }: { tier: number; size?: number }) {
+  return tier >= 4 ? <HexMedal size={size} /> : <Medal place={tier > 0 ? 4 - tier : 0} size={size} />;
+}

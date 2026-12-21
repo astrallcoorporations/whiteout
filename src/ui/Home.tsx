@@ -12,6 +12,8 @@ import { RIVALS } from '../Rival';
 import { Face, Stars } from './Medal';
 import { Settings, type SettingsProps } from './Settings';
 import { ChallengeBanner } from './Challenge';
+import { HEX_BY, medalOf, medalTimes } from '../medals';
+import { HexRecPanel, MedalLadder } from './Medals';
 import { DailyCard } from './DailyCard';
 import type { DailyState } from '../daily';
 
@@ -89,6 +91,9 @@ interface HomeProps extends SettingsProps {
   jobs: DailyJobs | null;
   /** Today's leaders, for the events ranked against everyone. */
   ranking: Ranking | null;
+  /** The Hex record run's ghost can race you here, and whether it is the one you race. */
+  hexGhost: { open: boolean; on: boolean };
+  onHexGhost: (on: boolean) => void;
   /** The daily challenge streak. */
   daily: DailyState | null;
   /** Today's track board, for the daily card. */
@@ -101,7 +106,7 @@ interface HomeProps extends SettingsProps {
 }
 
 /** One race at a time over the live mountain: its name, its shape, and a big button. */
-export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrobe, career, selected, onSelect, onStep, onPlay, onOnline, jobs, ranking, rival, daily: streak, todayBoard, boardReady, name, onName, ...settings }: HomeProps) {
+export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrobe, career, selected, onSelect, onStep, onPlay, onOnline, jobs, ranking, rival, daily: streak, todayBoard, boardReady, name, onName, hexGhost, onHexGhost, ...settings }: HomeProps) {
   const [open, setOpen] = useState(false);
   const [dressing, setDressing] = useState(false);
   const track = trackById(selected);
@@ -114,6 +119,8 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrob
   const hunted = selected === HUNT.id;
   const kind = index >= 0 ? 'Race' : gliding ? 'Gliding' : hunted ? 'Eagle chase' : selected.startsWith('daily-') ? 'Daily race' : 'Endless';
   const won = (id: string) => Math.max(0, 4 - (career.results[id]?.place ?? 4));
+  const times = medalTimes(track);
+  const medal = medalOf(track, result?.time);
   return (
     <div className="screen home">
       <header>
@@ -207,6 +214,13 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrob
                     </p>
                   )}
                 </div>
+                {times && <MedalLadder times={times} best={medal} />}
+                {times && medal === 3 && <p className="medal-hint">Something is faster than gold</p>}
+                {hexGhost.open && (
+                  <button type="button" className="text-btn race-toggle" aria-pressed={hexGhost.on} onClick={pick(() => onHexGhost(!hexGhost.on))}>
+                    {hexGhost.on ? `Racing ${HEX_BY}'s Hex ghost` : `Race ${HEX_BY}'s Hex ghost`}
+                  </button>
+                )}
                 {track && <TrackMap track={track} />}
                 {gliding && result && <p>Best medal {['Gold', 'Silver', 'Bronze', 'None yet'][result.place - 1]}</p>}
                 {hunted && result && <p>{result.place === 1 ? 'Got away' : 'Best medal'} {['Gold', 'Silver', 'Bronze', 'None yet'][result.place - 1]}</p>}
@@ -238,7 +252,7 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrob
 
           <div className="tiles" role="group" aria-label="Races">
             {TRACKS.map((t, i) => (
-              <button key={t.id} type="button" disabled={!unlocked(career, i)} aria-pressed={t.id === selected} aria-label={`${t.name}, ${won(t.id)} stars`} onClick={pick(() => onSelect(t.id))}>
+              <button key={t.id} type="button" disabled={!unlocked(career, i)} aria-pressed={t.id === selected} data-hex={medalOf(t, career.results[t.id]?.time) === 4 || undefined} aria-label={`${t.name}, ${won(t.id)} stars`} onClick={pick(() => onSelect(t.id))}>
                 {i + 1}
                 <Stars count={won(t.id)} size={11} />
               </button>
@@ -256,6 +270,8 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrob
               Endless
             </button>
           </div>
+
+          <HexRecPanel />
 
           {jobs && (
             <ul className="jobs" aria-label="Today's jobs">
