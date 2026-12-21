@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import sleighUrl from './assets/santa-sleigh.glb?url';
 
 /**
- * The reindeer sleigh, built from plain shapes so it needs nothing from the asset pack.
+ * The reindeer sleigh: Santa's sleigh is a modelled mesh (src/assets/santa-sleigh.glb), the reindeer are built from plain shapes.
  * Faces -Z like the riders. The seat sits at the same height as the sledge's, so the sitting pose fits both.
  *
  * `body` is the sleigh itself. `team` is the two reindeer and their harness, hung off the front of the
@@ -28,6 +30,38 @@ const TEAM_Z = -1.75; // reindeer bodies, from the hitch
 const TEAM_X = 0.42;
 const UPPER = 0.42;
 const LOWER = 0.44;
+
+/** The modelled sleigh, fitted to the ride: about 2 m long, runners on the snow, the seat where the rider sits. */
+const MODEL_SCALE = 1.2;
+const MODEL_LIFT = 0.353 * MODEL_SCALE; // the model's runners sit 0.353 below its middle
+const MODEL_SHIFT = -0.25; // back towards the rider so the backrest is behind the hips
+/** How much higher the rider sits in the modelled sleigh than on the sledge's cushion. */
+export const SLEIGH_SEAT_LIFT = 0.22;
+
+let loaded: Promise<THREE.Object3D> | null = null;
+
+/** Load the sleigh model once and share it between every sleigh in the scene. */
+function loadModel(): Promise<THREE.Object3D> {
+  loaded ??= new GLTFLoader().loadAsync(sleighUrl).then((gltf) => {
+    const model = gltf.scene;
+    model.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      // The model comes with its colours baked into an unlit glow. Light it like the rest of the mountain instead.
+      const old = mesh.material as THREE.MeshStandardMaterial;
+      const map = old.emissiveMap ?? old.map;
+      if (map) map.colorSpace = THREE.SRGBColorSpace;
+      mesh.material = new THREE.MeshStandardMaterial({ map, roughness: 0.7, metalness: 0.05 });
+      old.dispose();
+    });
+    model.scale.setScalar(MODEL_SCALE);
+    model.position.set(0, MODEL_LIFT, MODEL_SHIFT);
+    return model;
+  });
+  return loaded;
+}
 
 const mat = (color: number, roughness = 0.6, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
 
@@ -201,7 +235,15 @@ function buildDeer(coatMat: THREE.Material, creamMat: THREE.Material, antlerMat:
 }
 
 export function makeSleigh(): Sleigh {
-  const body = buildBody();
+  const body = new THREE.Group();
+  // The model faces -Z like the riders. If it fails to load, the old plain-shape sleigh stands in.
+  loadModel().then(
+    (model) => body.add(model.clone()),
+    (err) => {
+      console.warn('Sleigh model failed to load, using the plain one', err);
+      body.add(...buildBody().children);
+    },
+  );
   const team = new THREE.Group();
   team.position.set(0, 0, HITCH);
   const coatMat = mat(COAT, 0.85);
