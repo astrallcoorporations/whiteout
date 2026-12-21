@@ -44,6 +44,7 @@ import {
   TUNNEL_ROOF,
   type Obstacle,
 } from './terrain';
+import { CAVE_ROOF, inRockBand, LANE, laneX, offLedge, onLane, routeAt, routeRoom } from './shortcuts';
 import { pickMove, type Move, type TrickWay } from './tricks';
 
 const GRAVITY = 24;
@@ -535,6 +536,9 @@ export class SkiPhysics {
 
   /** 0 on the corduroy, 1 a few metres out into the untracked stuff. */
   private offPiste(): number {
+    // A hidden lane is groomed; the boulders in a kicker lane's mouth are not.
+    if (inRockBand(this.x, this.distance)) return 1;
+    if (onLane(this.x, this.distance)) return 0;
     const off = offGroomed(this.x, this.distance) - 1;
     return off > 0 ? Math.min(1, off / 4) : 0;
   }
@@ -725,7 +729,10 @@ export class SkiPhysics {
       const flat = Math.hypot(this.vx, this.vz);
       const lean = Math.abs(this.edgeAngle);
       // Let go and the skis swing back down the run, following its bends rather than a compass.
-      const run = Math.atan2(trackCenter(before) - trackCenter(before + 8), 8);
+      // On a hidden lane they follow the lane instead.
+      const lane = onLane(this.x, before);
+      const guide = (s: number) => (lane ? laneX(lane, s) : trackCenter(s));
+      const run = Math.atan2(guide(before) - guide(before + 8), 8);
       let demand = 0;
       if (this.drifting || this.braking || this.sled) {
         // Thrown sideways on purpose, or on a sledge: the old swivel. Turns tighten as the edges load up.
@@ -801,7 +808,7 @@ export class SkiPhysics {
     this.z += this.vz * dt;
 
     // Too slow to hold a line up on a bank: slip back down to the run instead of hanging there.
-    if (this.grounded && this.speed < 20 && this.surf <= 0) {
+    if (this.grounded && this.speed < 20 && this.surf <= 0 && !onLane(this.x, -this.z)) {
       const lane = inLane(this.x, -this.z, SECRET_WALL + 2);
       const side = this.x - (lane ? lane.x : trackCenter(-this.z));
       const over = Math.abs(side) - (lane ? SECRET_HALF * 0.5 : halfAt(-this.z) * 0.4);
@@ -831,7 +838,7 @@ export class SkiPhysics {
     // The valley walls turn you back long before you leave the mountain.
     const mid = trackCenter(-this.z);
     const out = this.x - mid;
-    const valley = strayAt(-this.z, VALLEY);
+    const valley = Math.max(strayAt(-this.z, VALLEY), routeRoom(-this.z));
     if (Math.abs(out) > valley) {
       this.x = mid + Math.sign(out) * valley;
       if (this.vx * out > 0) this.vx *= -0.25;
@@ -868,6 +875,7 @@ export class SkiPhysics {
     if (this.dead) return events;
     this.surfStep(dt, events);
     this.tunnelWalls();
+    this.laneWalls();
     if (this.grounded) this.pitch = this.slopeAngle();
     else this.peak = Math.max(this.peak, this.clearance);
     this.clearance = Math.max(0, this.clearance);
@@ -956,7 +964,7 @@ export class SkiPhysics {
   private lipBehind(): boolean {
     const s = -this.z;
     const back = Math.max(1.5, -this.vz * 0.03);
-    return rampHeight(this.x - this.vx * 0.03, this.z + back) > 0.6 || (deckAt(this.x, s - back) !== null && deckAt(this.x, s) === null) || sectionAt('leap', s, 5, 0) !== null;
+    return rampHeight(this.x - this.vx * 0.03, this.z + back) > 0.6 || (deckAt(this.x, s - back) !== null && deckAt(this.x, s) === null) || sectionAt('leap', s, 5, 0) !== null || offLedge(this.x, s);
   }
 
   /** Wedged on a bank with nowhere to go: the hill takes you by the skis and leads you back onto the run. */
@@ -968,9 +976,10 @@ export class SkiPhysics {
     } else this.stalled += dt;
     if (!this.grounded || this.stalled < 1.3) return;
     const ahead = s + 12;
+    const lane = onLane(this.x, s);
     // Stuck in a secret lane's mouth with the ice still whole: back out onto the run, not into the pane again.
-    const lane = secretAt(ahead);
-    const dx = (lane && ahead < curtainS(lane.plan) + 4 ? trackCenter(ahead) : laneCenter(this.x, ahead)) - this.x;
+    const secret = secretAt(ahead);
+    const dx = (lane ? laneX(lane, ahead) : secret && ahead < curtainS(secret.plan) + 4 ? trackCenter(ahead) : laneCenter(this.x, ahead)) - this.x;
     const len = Math.hypot(dx, 12);
     this.vx = (dx / len) * 15;
     this.vz = (-12 / len) * 15;
@@ -1128,6 +1137,34 @@ export class SkiPhysics {
       this.boost = Math.max(this.boost, 1.2);
       this.leaveGround(events);
       events.push({ type: 'surfEnd', points: Math.round(this.surfPoints) });
+    }
+  }
+
+  /** Down in a hidden lane's ice tube or cliff gully, its walls hold you like a tunnel's. */
+  private laneWalls() {
+    const s = -this.z;
+    const r = routeAt(s);
+    if (!r) return;
+    const cave = r.kind === 'cave' && s > r.curtain && s < r.caveEnd;
+    const gully = r.kind === 'cliff' && s > r.ledge + 3 && s < r.exit - 8;
+    if (!cave && !gully) return;
+    const mid = laneX(r, s);
+    const off = this.x - mid;
+    if (Math.abs(off) > LANE + 3) return;
+    const floor = rimHeight(mid, this.z);
+    // Flying over a gully you are free; down in it, the rock is solid.
+    if (gully && this.y > floor + r.deep * 0.6) return;
+    const limit = LANE - 0.8;
+    if (Math.abs(off) > limit) {
+      this.x = mid + Math.sign(off) * limit;
+      if (this.vx * off > 0) this.vx *= -0.2;
+    }
+    if (cave) {
+      const roof = floor + CAVE_ROOF - 1.8;
+      if (this.y > roof) {
+        this.y = roof;
+        this.vy = Math.min(this.vy, 0);
+      }
     }
   }
 

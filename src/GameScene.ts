@@ -32,6 +32,8 @@ import { MAX_EDGE, RAGE_TIME, SHIELD_TIME, ROCKET_TIME, HOVER_TIME, HOVER_LAST, 
 import { Skier, type Act } from './Skier';
 import { SUN_DIR, World } from './World';
 import { drive } from './bot';
+import { ROUTE_INFO, RouteRun, type RouteEvent } from './RouteRun';
+import { laneX } from './shortcuts';
 import {
   TUNNEL_ROOF,
   PEAK_RUN,
@@ -215,6 +217,8 @@ export class GameScene {
   private ease = 1;
   private song: Song | null = null;
   private buzzed = false;
+  /** The hidden lanes on this endless run. */
+  private routes = new RouteRun();
   private arch = new THREE.Vector3();
   /** The kick button is down: which side, for how long, who it has hold of and for how long. */
   private grip = { side: 0, held: 0, target: -1, pull: 0 };
@@ -643,6 +647,7 @@ export class GameScene {
     this.powder.clear();
     this.world.restore();
     this.lanesFound.clear();
+    this.routes.reset();
     this.gold.reset();
     this.peakView.clear();
     risen.clear();
@@ -1753,6 +1758,7 @@ export class GameScene {
         this.audio.screech();
       }
       this.stepPeak();
+      for (const e of this.routes.step(me)) this.reactRoute(e);
       const zone = zoneAt(me.distance);
       if (zone !== this.zone) {
         this.zone = zone;
@@ -1765,6 +1771,44 @@ export class GameScene {
     if (this.online?.racing) this.online.report(STEP, me, this.steer);
     this.stepRivals();
     if (isRace()) this.stepLine();
+  }
+
+  /** A hidden lane: pointed out, smashed into, bounced off, ridden or missed. */
+  private reactRoute(e: RouteEvent) {
+    const me = this.skier;
+    const info = ROUTE_INFO[e.route.kind];
+    if (e.type === 'hint') {
+      this.events.emit('rating', { title: info.hint, detail: info.how, level: 1 });
+    } else if (e.type === 'smash') {
+      const s = e.route.curtain + 0.6;
+      const x = laneX(e.route, s);
+      const at = new THREE.Vector3(x, me.y + 2, -s);
+      this.world.smash(e.route.id);
+      this.debris.burst(at, new THREE.Vector3(me.vx * 0.6, 5, me.vz * 0.6), [0xbfeaff, 0x9fd8ff, 0x3d7bff, 0xffffff], 40);
+      this.powder.burst(at, 30, 10, 1.1, new THREE.Vector3(me.vx * 0.5, 3, me.vz * 0.5));
+      this.audio.smash();
+      buzz(this.mode, 'heavy');
+      this.shake = Math.max(this.shake, 0.45);
+      this.events.emit('rating', { title: 'Smashed through', detail: '', level: 1, tone: 'huge' });
+    } else if (e.type === 'bounce') {
+      this.audio.knock();
+      buzz(this.mode, 'heavy');
+      this.shake = Math.max(this.shake, 0.5);
+      this.events.emit('rating', { title: 'Too slow', detail: 'Carry more speed into the ice', level: -1, tone: 'sloppy' });
+    } else if (e.type === 'taken') {
+      me.points += e.points;
+      me.surge(6 + 2 * Math.min(3, e.streak));
+      me.addRage(0.2);
+      this.audio.boost(1);
+      this.audio.rating(3);
+      buzz(this.mode, 'light');
+      this.events.emit('rating', {
+        title: info.name,
+        detail: e.streak > 1 ? `+${e.points.toLocaleString()}  Line x${e.streak}` : `+${e.points.toLocaleString()}`,
+        level: 3,
+        tone: e.streak > 2 ? 'perfect' : 'insane',
+      });
+    }
   }
 
   /** Wedged somewhere for a few seconds: put them back on the run. */
