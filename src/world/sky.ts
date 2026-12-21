@@ -198,7 +198,7 @@ export function mountainRing(uniforms: SkyUniforms): THREE.Mesh {
           vec3 warm = mix(vec3(1.25, 0.92, 0.7), vec3(0.4, 0.6, 1.0), aurora);
           c *= mid * 0.62 + 0.1 + warm * lit * 0.85;
           // Snow in shade on the far faces turns sky blue; faces turned to the sun catch a warm glow.
-          c = mix(c, c * vec3(0.7, 0.9, 1.32), (1.0 - smoothstep(0.0, 0.35, lit)) * cap * 0.85);
+          c = mix(c, c * vec3(0.86, 0.96, 1.12), (1.0 - smoothstep(0.0, 0.35, lit)) * cap * 0.6);
           c += warm * snow * pow(lit, 4.0) * cap * 0.3 * (1.0 - aurora);
           c += glow * embers * smoothstep(0.35, 0.0, abs(m.y)) * 0.06;
           // Distance haze, thick in the valley and thin at the summits.

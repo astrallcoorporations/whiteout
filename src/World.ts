@@ -221,21 +221,24 @@ function snowMaterial(map: THREE.Texture, phone: boolean, rich: boolean, time: {
         // Grazing light skims the snow and picks up the sky: a cool sheen toward the horizon, like real powder.
         float facing = max(dot(normal, normalize(vViewPosition)), 0.0);
         // Clamped: a hair over 1 would hand pow a negative number, which makes NaN, which the bloom smears into black boxes.
-        outgoingLight += vec3(0.13, 0.2, 0.36) * pow(clamp(1.0 - facing, 0.0, 1.0), 2.5) * (1.0 - bareRock);
+        outgoingLight += vec3(0.1, 0.13, 0.19) * pow(clamp(1.0 - facing, 0.0, 1.0), 2.5) * (1.0 - bareRock);
         float sunOn = 1.0;
         #if NUM_DIR_LIGHTS > 0
           // Light and shade the way snow really takes them. directLight still holds the sun after its shadow test.
           float sunSeen = clamp(dot(directLight.color, vec3(0.333)) / max(dot(directionalLights[0].color, vec3(0.333)), 1e-3), 0.0, 1.0);
           sunOn = sunSeen * clamp(dot(normal, sunView), 0.0, 1.0);
           float onSnow = 1.0 - bareRock;
-          // Shade is lit by the whole blue sky, so it turns cool and clear instead of grey.
+          // Shade is lit by the whole bright sky, so in Steep it is a light, clear blue, never heavy navy.
+          // Take the shade's brightness, lift it, and give it a softer blue than the sky light alone paints.
           float inShade = 1.0 - smoothstep(0.0, 0.14, sunOn);
-          outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.66, 0.88, 1.38) + diffuseColor.rgb * vec3(0.0, 0.03, 0.1), inShade * 0.95 * onSnow);
+          float shadeLum = dot(outgoingLight, vec3(0.3, 0.59, 0.11));
+          vec3 softShade = shadeLum * vec3(0.8, 0.93, 1.13) * 1.5 + vec3(0.01, 0.015, 0.025);
+          outgoingLight = mix(outgoingLight, softShade, inShade * 0.75 * onSnow);
           // Light bleeds a little way into snow, so the soft edge of every shadow glows warm. A painted touch.
           float edgeGlow = smoothstep(0.08, 0.4, sunSeen) * (1.0 - smoothstep(0.45, 0.95, sunSeen)) * smoothstep(0.03, 0.12, dot(normal, sunView));
           outgoingLight += sunTint * vec3(1.0, 0.58, 0.34) * edgeGlow * 0.16 * onSnow;
           // Sunlit snow is the brightest thing on the mountain: push it to a clean, slightly warm white.
-          outgoingLight *= mix(vec3(1.0), vec3(1.2, 1.14, 1.04), smoothstep(0.08, 0.4, sunOn) * onSnow);
+          outgoingLight *= mix(vec3(1.0), vec3(1.1, 1.07, 1.02), smoothstep(0.08, 0.4, sunOn) * onSnow);
         #endif
         // Single ice grains that flash as the view angle changes. Near the camera only.
         #ifdef RICH_SNOW

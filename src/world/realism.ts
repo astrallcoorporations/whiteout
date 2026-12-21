@@ -166,5 +166,15 @@ export function firGeometry(zone: Zone, near: boolean): THREE.BufferGeometry {
 }
 
 export function firMaterial(map: THREE.Texture): THREE.MeshLambertMaterial {
-  return new THREE.MeshLambertMaterial({ map, vertexColors: true, alphaTest: 0.32, side: THREE.DoubleSide });
+  // A little light of their own, from the bright snow and sky all round, so firs in shade keep their green and their
+  // snow instead of going black. Scaled by the bough texture, so the detail stays.
+  return new THREE.MeshLambertMaterial({
+    map,
+    vertexColors: true,
+    alphaTest: 0.32,
+    side: THREE.DoubleSide,
+    emissive: new THREE.Color(0x5a6e78),
+    emissiveMap: map,
+    emissiveIntensity: 0.75,
+  });
 }
