@@ -8,6 +8,8 @@
  *   surfaceHeight rim plus ramps (used for slopes and height above the run)
  *   height        everything solid, including bridges (used for contact)
  */
+import { inRockBand, kickerHeight, laneMask, laneX, LANE as LANE_HALF, routeAt, routesBetween, routeFall, routeIce, routeRelief, routeSections, routeSwing } from './shortcuts';
+
 export const CHUNK_LEN = 60;
 export const TRACK_HALF = 16;
 
@@ -127,6 +129,10 @@ export interface Section {
   side?: 1 | -1;
   /** Metres a drop falls. */
   deep?: number;
+  /** Bends: how far each one swings, if not the usual. */
+  swing?: number;
+  /** Bends: banked gently, so a lane can cut straight through them. */
+  soft?: boolean;
 }
 
 const EVERYTHING: FeatureType[] = ['ramp', 'bigRamp', 'logs', 'crevasse', 'gates'];
@@ -204,6 +210,11 @@ export function sectionAt(type: Section['type'], s: number, before = 0, after = 
     const at = x.s + act * ACT_LEN;
     if (s > at - before && s < at + x.len + after) return { ...x, s: at };
   }
+  // The hairpins of a treeline lane.
+  if (type === 'bends') {
+    const act = Math.floor(s / ACT_LEN);
+    for (let k = act - 1; k <= act + 1; k++) for (const x of routeSections(k)) if (s > x.s - before && s < x.s + x.len + after) return x;
+  }
   return null;
 }
 
@@ -216,6 +227,7 @@ export function sectionsBetween(from: number, to: number): Section[] {
       const s = x.s + act * ACT_LEN;
       if (s + x.len > from && s < to) out.push({ ...x, s });
     }
+    for (const x of routeSections(act)) if (x.s + x.len > from && x.s < to) out.push(x);
   }
   return out;
 }
@@ -239,7 +251,7 @@ function fallen(s: number): number {
   }
   const d = ACT_SECTIONS[0]!;
   const act = Math.floor((s - d.s) / ACT_LEN);
-  return act < 0 ? 0 : (d.deep ?? DROP) * (act + fallBy(d, s - act * ACT_LEN));
+  return (act < 0 ? 0 : (d.deep ?? DROP) * (act + fallBy(d, s - act * ACT_LEN))) + routeFall(s);
 }
 
 /** 0..1: how far the canyon walls have closed in. */
@@ -265,7 +277,7 @@ export const bendsNear = (s: number, ahead = 0): Section | null => sectionAt('be
 export const ICE_HALF = 12;
 
 export function onIce(x: number, s: number): boolean {
-  return sectionAt('ice', s) !== null && Math.abs(x - trackCenter(s)) < ICE_HALF;
+  return (sectionAt('ice', s) !== null && Math.abs(x - trackCenter(s)) < ICE_HALF) || routeIce(x, s);
 }
 
 export const RIDGE_HALF = 4.6;
@@ -287,14 +299,19 @@ export function trackCenter(s: number, on: Course = course): number {
   const c = sectionAt('chicane', s, 0, 0, on);
   if (c) x += 5.5 * Math.sin(((s - c.s) / 70) * Math.PI * 2) * within(c, s, 25);
   const b = sectionAt('bends', s, 0, 0, on);
-  if (b) x += (b.side ?? 1) * BEND_SWING * Math.sin(((s - b.s) / BEND_WAVE) * Math.PI * 2) * within(b, s, 30);
+  if (b) x += (b.side ?? 1) * (b.swing ?? BEND_SWING) * Math.sin(((s - b.s) / BEND_WAVE) * Math.PI * 2) * within(b, s, 30);
+  // The run swings away from a hidden lane, which holds the straight line.
+  if (on === course) x += routeSwing(s);
   return x;
 }
 
 /** Bends are banked toward the inside, like a bobsleigh run. */
 function banking(s: number): number {
-  const k = trackCenter(s + 12) - 2 * trackCenter(s) + trackCenter(s - 12);
-  const most = sectionAt('bends', s) ? 0.3 : 0.16;
+  // Banked for the run's own bends, not for the swings around a hidden lane, so the lane rides flat across.
+  const base = (at: number) => trackCenter(at) - routeSwing(at);
+  const k = base(s + 12) - 2 * base(s) + base(s - 12);
+  const bends = sectionAt('bends', s);
+  const most = bends ? (bends.soft ? 0.18 : 0.3) : 0.16;
   return Math.max(-most, Math.min(most, (-k / 144) * 34));
 }
 
@@ -310,7 +327,11 @@ export function featureType(id: number): FeatureType {
   for (const type of ['split', 'ice', 'canyon', 'drop', 'chicane', 'bends'] as const) if (sectionAt(type, start + 35, 65, type === 'drop' ? 110 : 70)) return 'none';
   for (const s of [start - 30, start + 50, start + FEATURE_SPACING]) if (tunnelAt(s, 25)) return 'none';
   const type = PATTERN[(id + course.seed) % PATTERN.length]!;
-  return course.mix.includes(type) ? type : course.mix[(id + course.seed) % course.mix.length]!;
+  const pick = course.mix.includes(type) ? type : course.mix[(id + course.seed) % course.mix.length]!;
+  // Where a hidden lane forks off, the run keeps clear. Out on the swing of a cliff or cave lane it may still hold gates.
+  const lane = routeAt(start + 40, 70, 40);
+  if (lane) return (lane.kind === 'cliff' || lane.kind === 'cave') && pick === 'gates' && start > lane.s0 + 20 ? 'gates' : 'none';
+  return pick;
 }
 const featureAt = (s: number) => Math.floor((s - FIRST_FEATURE) / FEATURE_SPACING);
 
@@ -407,11 +428,16 @@ export function rimHeight(x: number, z: number): number {
   let y = -0.34 * s - fallen(s) + (1.4 * Math.sin(s / 19) + 6 * Math.sin(s / 70)) * ease;
   y += banking(s) * Math.max(-26, Math.min(26, off)) * ease;
   const e = Math.max(0, Math.abs(off) - halfAt(s));
-  y += e < 14 ? e * e * 0.035 : 6.86 + (e - 14) * 0.98;
+  // A hidden lane is groomed flat through the bank, and brings its own walls, rocks and drops.
+  const lane = routeAt(s);
+  const keep = lane ? 1 - laneMask(x, s, lane) : 1;
+  let bank = e < 14 ? e * e * 0.035 : 6.86 + (e - 14) * 0.98;
   if (e > 6) {
     const cliff = cliffAt(s, off > 0 ? 1 : -1);
-    if (cliff > 0) y += cliff * (17 * smooth(6, 13, e) + 3 * smooth(8, 18, e) * Math.sin(s / 7) * Math.sin(x / 5));
+    if (cliff > 0) bank += cliff * (17 * smooth(6, 13, e) + 3 * smooth(8, 18, e) * Math.sin(s / 7) * Math.sin(x / 5));
   }
+  y += bank * keep;
+  if (lane) y += routeRelief(x, s, lane);
   return y;
 }
 
@@ -439,7 +465,7 @@ export function rampHeight(x: number, z: number): number {
     const side = 1 - smooth(4.5, 6, Math.abs(x - r.x));
     if (side > 0) return r.height * u * u * side;
   }
-  return 0;
+  return kickerHeight(x, s);
 }
 
 export function surfaceHeight(x: number, z: number): number {
@@ -655,12 +681,50 @@ export function obstaclesIn(chunk: number): Obstacle[] {
       return c !== null && s > c.start - before && s < c.end + after;
     });
 
+  // Hidden lanes: trees wall them in where they leave the run, and hide them behind the hump between.
+  const lanes = routesBetween(chunk * CHUNK_LEN, (chunk + 1) * CHUNK_LEN);
+  let planted = 0;
+  for (const r of lanes) {
+    for (let s = Math.ceil((chunk * CHUNK_LEN) / 7) * 7; s < (chunk + 1) * CHUNK_LEN; s += 7) {
+      if (s < r.s0 + 4 || s > r.s1 - 4) continue;
+      if (r.kind === 'cave' && s > r.curtain - 8 && s < r.caveEnd + 4) continue;
+      const lx = laneX(r, s);
+      const mid = trackCenter(s);
+      const half = halfAt(s);
+      const clear = Math.abs(lx - mid) > half + 2;
+      for (const side of !clear || (r.kind === 'cliff' && s > r.ledge - 2 && s < r.exit) ? [] : [-1, 1]) {
+        const n = s * 7.31 + side * 3.3 + 0.5;
+        const x = lx + side * (LANE_HALF + 3 + hash(n) * 1.6);
+        if (Math.abs(x - mid) < half + 3 || inRockBand(x, s)) continue;
+        // Below a kicker the run side stays open, so a flight that drifts lands on snow, not in a tree.
+        if (r.kind === 'kicker' && s < r.lip + 70 && side * (mid - lx) > 0) continue;
+        add(n, x, s, 'tree');
+        planted++;
+      }
+      // A line of firs on the hump between lane and run.
+      const toward = lx > mid ? 1 : -1;
+      const gap = Math.abs(lx - mid) - LANE_HALF - half;
+      if (r.kind !== 'cave' && r.kind !== 'treeline' && gap > 5 && Math.floor(s / 7) % 2 === 0 && !(r.kind === 'kicker' && s < r.lip + 70)) {
+        add(s * 3.9 + 1, mid + toward * (half + 3.5 + (gap - 3.5) * (0.3 + hash(s * 1.7) * 0.3)), s, 'tree');
+        planted++;
+      }
+    }
+  }
+
   // Forest on the banks.
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 30 - Math.min(18, planted); i++) {
     const n = chunk * 101 + i * 3.7;
     const s = (chunk + hash(n)) * CHUNK_LEN;
     const side = hash(n + 1.1) < 0.5 ? -1 : 1;
     const out = TRACK_HALF + 2 + hash(n + 2.2) * 34;
+    const r = lanes.length ? routeAt(s) : null;
+    // A hidden lane runs clear of trees, and a cave's spine is bare rock.
+    if (r && Math.abs(trackCenter(s) + side * out - laneX(r, s)) < LANE_HALF + 2.4) continue;
+    if (r && r.kind === 'cave' && s > r.curtain - 10 && s < r.caveEnd + 6 && side * (laneX(r, s) - trackCenter(s)) > 0) continue;
+    // Under a kicker's flight path the ground between run and lane is open snow.
+    if (r && r.kind === 'kicker' && s > r.lip - 5 && s < r.lip + 70 && side * (laneX(r, s) - trackCenter(s)) > 0 && out < Math.abs(laneX(r, s) - trackCenter(s)) + 2) continue;
+    // Where the run swings wide round a lane, the outside of the swing keeps a little more room.
+    if (r && r.kind !== 'treeline' && out < TRACK_HALF + 9 && side * (laneX(r, s) - trackCenter(s)) < 0) continue;
     // Nothing grows out of the rock face, or over thin air.
     if (out > TRACK_HALF + 4 && out < TRACK_HALF + 16 && cliffAt(s, side) > 0.1) continue;
     if (nearCrevasse(s, 3, 3) || tunnelAt(s, 8)) continue;
@@ -698,8 +762,10 @@ export function obstaclesIn(chunk: number): Obstacle[] {
     const nearLog = featuresNear(s).some(
       (id) => featureType(id) === 'logs' && logRows(id).some((row) => s > row - 24 && s < row + 50),
     );
-    // The gold line is a promise: nothing solid ever stands on it.
+    // The gold line is a promise: nothing solid ever stands on it. Nor on a hidden lane.
     if (Math.abs(x - lineX(s)) < 4.6) continue;
+    const lane = routeAt(s);
+    if (lane && Math.abs(x - laneX(lane, s)) < LANE_HALF + 3) continue;
     if (onLine || nearGate || nearLog || nearCrevasse(s, 45, 45)) continue;
     if (tunnelAt(s, 40) && !tunnelAt(s, -30)) continue;
     const ways = sectionAt('routes', s, 12, 110);

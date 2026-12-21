@@ -321,7 +321,7 @@ function addWarning(x: Section, l: Layers) {
   }
 }
 
-function addRamp(r: Ramp, l: Layers) {
+export function addRamp(r: Ramp, l: Layers) {
   const accent = r.big ? 0xffb81f : 0xff5a1f;
   const top = (x: number, s: number, lift: number) => v3(x, rimHeight(x, -s) + rampHeight(x, -s) + lift, -s);
 

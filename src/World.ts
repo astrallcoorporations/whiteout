@@ -21,6 +21,8 @@ import {
   zoneAt,
 } from './terrain';
 import { ZONES, zoneOf, type Zone } from './zones';
+import { laneMask, routeAt, routesBetween } from './shortcuts';
+import { buildRoute, showCurtain } from './world/routes';
 import { LIFT_LENGTH, Materials, buildFeature, buildLift, buildArch, buildSection, buildTunnel, type Lift } from './world/features';
 import { cabinGeometry, gondolaGeometry, logGeometry, poleGeometry, rockGeometry, spireGeometry, treeGeometry } from './world/props';
 import { rnd } from './world/build';
@@ -320,6 +322,7 @@ export class World {
   private here = NaN;
   private dirty = true;
   private hidden = new Set<string>();
+  private smashed = new Set<string>();
 
   private snow: THREE.CanvasTexture;
   private snowMat: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial;
@@ -378,7 +381,7 @@ export class World {
   constructor(private phone: boolean, rich = !phone) {
     this.snow = snowTexture(phone ? 512 : 1024);
     this.snowMat = snowMaterial(this.snow, phone, rich, this.uniforms.time, this.cliffMap);
-    this.cols = phone ? 48 : 72;
+    this.cols = phone ? 60 : 96;
     this.heights = new Float32Array((ROWS + 3) * (this.cols + 3));
     this.buildSlots();
 
@@ -457,6 +460,13 @@ export class World {
   }
 
   /** Remove a smashed obstacle until `restore`. */
+  /** An ice curtain has been smashed: take it out of the lane until the next run. */
+  smash(routeId: string): void {
+    this.smashed.add(routeId);
+    const g = this.features.get(`r${routeId}`);
+    if (g) showCurtain(g, false);
+  }
+
   hide(obstacleId: string): void {
     this.hidden.add(obstacleId);
     this.dirty = true;
@@ -464,6 +474,8 @@ export class World {
 
   restore(): void {
     this.hidden.clear();
+    this.smashed.clear();
+    for (const [key, g] of this.features) if (key.startsWith('r')) showCurtain(g, true);
     this.dirty = true;
   }
 
@@ -522,11 +534,11 @@ export class World {
 
   // --- Terrain ---------------------------------------------------------------
 
-  /** Sideways offset of a column. Columns are packed tighter on and near the run. */
+  /** Sideways offset of a column. Columns are packed tighter on and near the run, out far enough for a hidden lane. */
   private offset(j: number): number {
     const t = (j / this.cols) * 2 - 1;
     const a = Math.abs(t);
-    return Math.sign(t) * (a < 0.45 ? (a / 0.45) * 20 : 20 + ((a - 0.45) / 0.55) * (HALF_WIDTH - 20));
+    return Math.sign(t) * (a < 0.6 ? (a / 0.6) * 40 : 40 + ((a - 0.6) / 0.4) * (HALF_WIDTH - 40));
   }
 
   private buildSlots() {
@@ -584,6 +596,7 @@ export class World {
       const c = crevasseNear(s);
       const cut = c ? Math.min(1, (s - c.start) / CREVASSE_WALL, (c.end - s) / CREVASSE_WALL) : 0;
       const cave = tunnelAt(s) ? 1 : 0;
+      const lane = routeAt(s);
       for (let j = 0; j <= cols; j++, k++) {
         const off = this.offset(j);
         const x = centre + off;
@@ -612,7 +625,7 @@ export class World {
           g = 0.38 * band;
           b = 0.78 * band;
         } else {
-          const run = Math.abs(off) < halfAt(s) ? 1 : 0;
+          const run = Math.abs(off) < halfAt(s) || (lane && laneMask(x, s, lane) > 0.6) ? 1 : 0;
           // The run itself keeps its snow however steep it gets. Only a sheer cliff shows rock.
           const bare = smoothstep((run ? 0.4 : 0.74) - n.y, 0, 0.14);
           const band = (0.8 + 0.2 * Math.sin(y * 1.3 + s * 0.12)) * (0.92 + 0.08 * Math.sin(y * 4.1 + x));
@@ -712,6 +725,13 @@ export class World {
       if (t.end < to) want(`t${act}c`, () => buildTunnel(t, 'exit', this.mats, this.phone));
     }
     for (const x of sectionsBetween(from, to)) want(`x${x.type}${x.s}`, () => buildSection(x, this.mats));
+    for (const r of routesBetween(from, to)) {
+      want(`r${r.id}`, () => {
+        const g = buildRoute(r, this.mats, this.phone);
+        showCurtain(g, !this.smashed.has(r.id));
+        return g;
+      });
+    }
     if (from < 20) want('start', () => buildArch(this.mats, 12));
     if (course.length > from && course.length < to) want('finish', () => buildArch(this.mats, course.length));
     for (const [key, g] of this.features) {
@@ -727,6 +747,8 @@ export class World {
         if (start > to || start + LIFT_LENGTH < from) continue;
         // Two sets of cables over one bridge would tangle.
         if (sectionsBetween(start - 20, start + LIFT_LENGTH + 20).some((x) => x.type === 'routes')) continue;
+        // Nor run a lift through the trees a hidden lane cuts.
+        if (routesBetween(start - 40, start + LIFT_LENGTH + 40).length) continue;
         live.add(start);
         if (this.lifts.has(start)) continue;
         const lift = buildLift(start, this.mats);
