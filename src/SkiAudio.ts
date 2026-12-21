@@ -270,9 +270,10 @@ export class SkiAudio {
       const slow = clamp01(s.slow);
       const surf = s.surfing ? on : 0;
 
-      this.aim(rig.wind.gain.gain, k * k * (s.grounded ? 0.17 : 0.3) * (s.eyes ? 1.7 : 1) * (1 - tunnel * 0.35), 0.09);
+      this.aim(rig.wind.gain.gain, k * k * (s.grounded ? 0.2 : 0.3) * (s.eyes ? 1.7 : 1) * (1 - tunnel * 0.35), 0.09);
       this.aim(rig.wind.filter.frequency, 260 + k * 1000 + (s.grounded ? 0 : 250), 0.1);
-      this.aim(rig.whistle.gain.gain, Math.max(0, k - 0.75) * (s.grounded ? 0.025 : 0.05), 0.15);
+      // The wind starts to sing earlier and louder, so a straight schuss sounds as fast as it is.
+      this.aim(rig.whistle.gain.gain, Math.max(0, k - 0.55) * (s.grounded ? 0.04 : 0.06), 0.15);
       this.aim(rig.whistle.filter.frequency, 1500 + k * 1300, 0.2);
 
       const skid = clamp01(s.skid ?? 0);

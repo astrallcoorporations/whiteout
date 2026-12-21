@@ -4,7 +4,7 @@ import { keyFor, keyName, readKeys, type Keys } from './keys';
 import RundotGameAPI from '@series-inc/rundot-game-sdk/api';
 import { Avalanche } from './Avalanche';
 import { AvalancheView } from './AvalancheView';
-import { Afterburner, Shockwave, Debris, DiamondDust, Powder, SkiTrail, Snowfall } from './Effects';
+import { Afterburner, Shockwave, Debris, DiamondDust, GroundRush, Powder, SkiTrail, Snowfall } from './Effects';
 import { Chatter, voiceOf, type ChatterLevel, type Moment } from './banter';
 import { Friends } from './Friends';
 import { Jobs } from './jobs';
@@ -180,6 +180,12 @@ export class GameScene {
   /** 1 deep in a tunnel, where there is no sunlit air. */
   private airDark = 0;
   private snowfall = new Snowfall();
+  private groundRush = new GroundRush();
+  /** Smoothed change of speed, m/s². The camera is shoved back when you surge and drawn in when you scrub. */
+  private accel = 0;
+  private lastSpeed = 0;
+  /** Sideways g being felt, eased: the camera rolls harder into a loaded carve. */
+  private gLoad = 0;
   private debris = new Debris();
   /** Secret lanes found this run, by where they start. Each says so once. */
   private lanesFound = new Set<number>();
@@ -379,7 +385,7 @@ export class GameScene {
     cam.far = 260;
     this.sun.shadow.bias = -0.0006;
     this.sun.shadow.normalBias = 0.08;
-    this.scene.add(this.camera, this.hemi, this.sun, this.sun.target, this.snowfall.mesh, this.debris.mesh, this.gold.group, this.peakView.group, this.shock.group, this.burner.group, this.eagle.group, this.hunt.marker, this.podium, this.line.mesh, this.beacon.group);
+    this.scene.add(this.camera, this.hemi, this.sun, this.sun.target, this.snowfall.mesh, this.groundRush.mesh, this.debris.mesh, this.gold.group, this.peakView.group, this.shock.group, this.burner.group, this.eagle.group, this.hunt.marker, this.podium, this.line.mesh, this.beacon.group);
     this.scene.add(this.holes.group);
     this.podium.visible = false;
     this.models.forEach((m, i) => this.scene.add(m.group, this.trails[i]!.mesh));
@@ -1855,6 +1861,9 @@ export class GameScene {
     const riding = this.state === 'playing' && !p.dead;
     const rush = riding ? Math.min(1, Math.max(0, p.speed - 24) / 36 + (p.overdrive > 0 ? 0.35 : 0)) : 0;
     this.snowfall.update(this.time, eye, p, riding ? 0.018 + rush * 0.07 : 0, rush);
+    // The snow surface streaming under you: from a brisk cruise up, brighter the faster you go.
+    const skim = riding && p.grounded && p.surf <= 0 && !course.flying && this.cine.left <= 0 ? THREE.MathUtils.clamp((p.speed - 18) / 40, 0, 1) : 0;
+    this.groundRush.update(p, skim * this.powder.density, (x, z) => groundUnder(x, z, p.y));
     this.dust?.update(eye, this.time % 1000, this.sun.color, (1 - this.airDark) * DUST[this.zone % ZONES.length]!);
 
     this.audio.update({
@@ -3003,10 +3012,12 @@ export class GameScene {
         break;
       case 'carve':
         this.audio.whoosh(this.steer > 0 ? -0.5 : 0.5, 0.5 + e.power * 0.5);
-        this.punch = Math.max(this.punch, 4 * e.power);
-        this.shake = Math.max(this.shake, 0.05 * e.power);
-        this.dipVel += 1.2 * e.power;
-        this.puffAtFeet(Math.round(26 * e.power), 5 + 5 * e.power);
+        // The skis spring out of the turn: a kick in the lens, a thump through the legs, and a fan of snow.
+        this.punch = Math.max(this.punch, 3 + 5 * e.power + e.chain * 0.6);
+        this.shake = Math.max(this.shake, 0.04 + 0.07 * e.power);
+        this.dipVel += 1.6 * e.power;
+        this.puffAtFeet(Math.round(20 + 34 * e.power), 6 + 6 * e.power);
+        if (e.power > 0.6) buzz(this.mode, 'light');
         break;
       case 'gold': {
         this.jobs.add('gold');
@@ -3447,6 +3458,14 @@ export class GameScene {
     const ease = (rate: number) => 1 - Math.exp(-rate * dt);
     const riding = this.state === 'playing' && !p.dead;
     const fast = Math.min(1, p.speed / 56);
+    // Surges and scrubs, felt as g: the camera is left behind by a burst of speed and catches up when you slow.
+    if (dt > 0) {
+      const change = riding ? THREE.MathUtils.clamp((p.speed - this.lastSpeed) / dt, -40, 40) : 0;
+      this.accel += (change - this.accel) * ease(6);
+    }
+    this.lastSpeed = p.speed;
+    this.gLoad += ((riding && p.grounded ? Math.min(2.5, p.load) : 0) - this.gLoad) * ease(5);
+    const surge = THREE.MathUtils.clamp(this.accel, -12, 24);
     // Snow talks through the skis: ice chatters hard, a tuck rides it smoother.
     // Past about 150 km/h the skis start to buck: the shake climbs steeply, in the air too, and big air buffets.
     this.hyper += ((riding ? THREE.MathUtils.clamp((p.speed - 42) / 30, 0, 1) : 0) - this.hyper) * ease(3);
@@ -3466,13 +3485,14 @@ export class GameScene {
     const power = riding ? (p.overdrive > 0 ? 1 : 0) + (p.boost > 0 ? 0.35 : 0) + (p.rageTime > 0 ? 0.5 : 0) + p.flingShare * 1.4 : 0;
     this.thrust += (Math.min(1.4, power) - this.thrust) * ease(power > this.thrust ? 9 : 2.2);
     this.focusShown += ((this.focusing ? 1 : 0) - this.focusShown) * ease(9);
-    const fov = this.baseFov + fast * fast * (this.firstPerson ? 26 : 15) + this.locked * 5 + (p.drifting ? 3 + p.charge * 5 : 0) + this.thrust * (this.firstPerson ? 11 : 8) + this.punch * (this.firstPerson ? 1 : 0.6) - this.focusShown * 15 - (this.firstPerson ? 0 : this.aloft * 8) + (p.rageTime > 0 ? 9 : 0) + (this.firstPerson ? 8 + this.float * 9 : 0) + this.hyper * this.hyper * (this.firstPerson ? 10 : 7);
+    const fov = this.baseFov + fast * fast * (this.firstPerson ? 26 : 19) + surge * (this.firstPerson ? 0.32 : 0.26) + this.locked * 5 + (p.drifting ? 3 + p.charge * 5 : 0) + this.thrust * (this.firstPerson ? 11 : 8) + this.punch * (this.firstPerson ? 1 : 0.6) - this.focusShown * 15 - (this.firstPerson ? 0 : this.aloft * 8) + (p.rageTime > 0 ? 9 : 0) + (this.firstPerson ? 8 + this.float * 9 : 0) + this.hyper * this.hyper * (this.firstPerson ? 10 : 7);
     // Up there a longer lens: the rider big, the mountains close behind.
     this.aloft += ((riding && (p.chute || p.hoverLeft > 0) ? 1 : 0) - this.aloft) * ease(2.5);
     this.soar += ((riding && p.hoverLeft > 0 ? 1 : 0) - this.soar) * ease(3);
     const staged = this.intro > 0 || this.sinceFinish >= 0;
     // A long lens for whatever is being carried off back there.
-    const lens = prey ? THREE.MathUtils.clamp(52 - prey.distanceTo(cam.position) * 0.4, 20, 50) : fov;
+    // Wide enough to feel the wind, never so wide the world turns into a fishbowl.
+    const lens = prey ? THREE.MathUtils.clamp(52 - prey.distanceTo(cam.position) * 0.4, 20, 50) : Math.min(fov, this.baseFov + (this.firstPerson ? 50 : 40));
     cam.fov += ((p.dead || staged ? this.baseFov - 6 : lens) - cam.fov) * ease(this.punch > 1 ? 14 : 6);
     cam.updateProjectionMatrix();
 
@@ -3605,7 +3625,7 @@ export class GameScene {
       this.gazeYaw += (p.yaw - this.steer * (p.grounded ? 0.2 : 0.08) - this.gazeYaw) * ease(9);
       cam.rotation.order = 'YXZ';
       // Through your own eyes the whole world goes round.
-      cam.rotation.set(this.gazePitch + (p.sled ? 0.05 : -0.19 + fast * 0.04 - this.float * 0.06) + this.dip * 0.34, this.gazeYaw - (this.eyesOn ? this.glance.x * 0.6 : 0), this.roll * 0.85);
+      cam.rotation.set(this.gazePitch + (p.sled ? 0.05 : -0.19 + fast * 0.04 - this.float * 0.06) + this.dip * 0.34, this.gazeYaw - (this.eyesOn ? this.glance.x * 0.6 : 0), this.roll * (0.85 + Math.min(1.5, this.gLoad) * 0.1));
       // Always somewhere down the hill. Only the mouse can make you stare at your boots.
       cam.rotation.x = THREE.MathUtils.clamp(cam.rotation.x, -0.78, 0.6) - (this.eyesOn ? this.glance.y * 0.5 : 0);
       if (spin) cam.quaternion.slerp(this.models[0]!.group.quaternion, this.spinView);
@@ -3613,7 +3633,7 @@ export class GameScene {
     }
 
     // Chase camera follows the line of travel, not the skier's spin, so tricks stay readable.
-    const back = (p.heavy ? 5.6 : p.sled ? 4.4 : 4.2) + (p.chute ? 4.2 : 0) - (p.hoverLeft > 0 ? 0.5 : 0) + fast * 0.7 + (p.grounded ? 0 : p.move ? 1.9 : 1) + this.punch * 0.05 + this.thrust * 1.3 - this.locked * 2.1 - this.focusShown * 0.7;
+    const back = (p.heavy ? 5.6 : p.sled ? 4.4 : 4.2) + (p.chute ? 4.2 : 0) - (p.hoverLeft > 0 ? 0.5 : 0) + fast * 0.7 + Math.max(0, surge) * 0.035 + (p.grounded ? 0 : p.move ? 1.9 : 1) + this.punch * 0.05 + this.thrust * 1.3 - this.locked * 2.1 - this.focusShown * 0.7;
     const cos = Math.cos(this.chasePitch);
     const sin = Math.sin(this.chasePitch);
     const x = p.x - fx * cos * back;
@@ -3621,7 +3641,7 @@ export class GameScene {
     const ground = height(x, z);
     const floor = p.surf > 0 ? p.y - 1 : Math.max(ground, tunnelAt(-z) ? ground : surfaceHeight(x, z));
     // Sinks closer to the snow with speed, which makes the ground rush.
-    let y = Math.max(p.y - sin * back + 3.35 + (p.heavy ? 0.85 : p.sled ? 0.45 : 0) - fast * 0.35 + (p.chute ? 1.6 : 0) + this.soar * 2.3 - this.thrust * 0.3 - this.locked * 0.85 + this.dip * 0.95, floor + 0.9);
+    let y = Math.max(p.y - sin * back + 3.35 + (p.heavy ? 0.85 : p.sled ? 0.45 : 0) - fast * fast * 0.8 + (p.chute ? 1.6 : 0) + this.soar * 2.3 - this.thrust * 0.3 - this.locked * 0.85 + this.dip * 0.95, floor + 0.9);
     if (tunnelAt(-z)) y = Math.min(y, rimHeight(x, z) + TUNNEL_ROOF - 2);
     cam.position.set(x + jitter(), y + jitter(), z);
     // Snow close behind pushes the camera up onto the rider's shoulder and keeps it out in the open.
@@ -3650,7 +3670,8 @@ export class GameScene {
       focus.sub(cam.position).lerp(aim, gaze).add(cam.position);
     }
     cam.lookAt(focus);
-    cam.rotateZ(this.roll * 0.42);
+    // A loaded carve leans the whole view with you.
+    cam.rotateZ(this.roll * (0.42 + Math.min(1.5, this.gLoad) * 0.12));
     this.golden = 0;
     if (this.cine.left > 0) this.swingRound(cam);
   }
@@ -3882,10 +3903,10 @@ export class GameScene {
     this.post.render({
       sun,
       sunColor: this.sun.color,
-      blur: riding && this.cinematic <= 0 ? fast * fast * 0.06 + (p.rageTime > 0 ? 0.05 : 0) + this.thrust * 0.05 + this.hyper * 0.02 : 0,
+      blur: riding && this.cinematic <= 0 ? fast * fast * 0.08 + Math.max(0, this.accel - 6) * 0.0025 + (p.rageTime > 0 ? 0.05 : 0) + this.thrust * 0.05 + this.hyper * 0.02 : 0,
       amber: this.zone % ZONES.length === 2 ? 1 : 0,
       golden: riding && this.cine.left > 0 ? this.golden : 0,
-      rush: riding && this.cine.left <= 0 && this.cinematic <= 0 ? THREE.MathUtils.clamp((p.speed - 38) / 40, 0, 0.55) + this.hyper * 0.35 + this.thrust * 0.5 + this.draft * 0.45 + (this.skier.move ? 0.35 : 0) : 0,
+      rush: riding && this.cine.left <= 0 && this.cinematic <= 0 ? THREE.MathUtils.clamp((p.speed - 28) / 40, 0, 0.7) + Math.max(0, this.accel - 8) * 0.012 + this.hyper * 0.35 + this.thrust * 0.5 + this.draft * 0.45 + (this.skier.move ? 0.35 : 0) : 0,
       frost: this.state === 'playing' ? p.frost : 0,
       rage: riding ? Math.min(1, p.rageTime * 2) : 0,
       danger: riding && this.slide.active ? this.danger : 0,
