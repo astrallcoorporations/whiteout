@@ -121,7 +121,7 @@ export function buildSection(x: Section, mats: Materials): THREE.Group | null {
   else if (x.type === 'drop') {
     addWarning(x, l);
     addCliffEdge(x, l);
-  } else if (x.type === 'canyon') addWarning(x, l);
+  } else if (x.type === 'canyon' || x.type === 'ravine') addWarning(x, l);
   else if (x.type === 'bends') addCorners(x, l);
   else if (x.type === 'secret') addSecret(x, l);
   else return null;

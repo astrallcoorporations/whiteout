@@ -218,7 +218,7 @@ const drift = (s: number) => (trackCenter(s + 1) - trackCenter(s - 1)) / 2;
 function quietBank(s: number, side: number): boolean {
   if (s < 0 || tunnelAt(s, 60) || crevasseNear(s - 12, 24) || canyonAt(s) > 0.02) return false;
   if (cliffAt(s, side) > 0.05) return false;
-  if (sectionAt('routes', s, 40, 70) || sectionAt('leap', s, 40, 40) || sectionAt('drop', s, 20, 30)) return false;
+  if (sectionAt('routes', s, 40, 70) || sectionAt('leap', s, 40, 40) || sectionAt('drop', s, 20, 30) || sectionAt('ravine', s, 20, 20)) return false;
   return !peakNear(s, 25, 25);
 }
 
