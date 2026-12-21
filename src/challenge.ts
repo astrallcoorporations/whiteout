@@ -1,5 +1,6 @@
 import RundotGameAPI from '@series-inc/rundot-game-sdk/api';
 import type { GhostRun } from './ghost';
+import { playerName } from './player';
 import type { Ride } from './models';
 import { TODAY, TRACKS, clock, dailyTrack, dayNumber, type Track } from './tracks';
 
@@ -133,6 +134,8 @@ export function challengeInAddress(): Challenge | null {
 
 /** Your name as friends will see it on the link. */
 export function myName(): string {
+  const picked = playerName();
+  if (picked) return picked;
   try {
     return RundotGameAPI.getProfile().username.slice(0, 24) || 'A friend';
   } catch {

@@ -6,6 +6,8 @@ export interface Track extends Course {
   about: string;
   /** Finish times in seconds that the three rivals ski to: first, second and third place. */
   pace: [number, number, number];
+  /** The daily track's condition for the day, like ice or an early avalanche. */
+  twist?: string;
 }
 
 /** Eight races. Each one brings something new, then mixes it with what came before. A top-three finish opens the next. */
@@ -92,7 +94,7 @@ export function dailyTrack(day: number): Track {
     const len = type === 'routes' ? 180 : type === 'canyon' ? 150 : 110 + Math.round(roll() * 20);
     return { type, s: s + Math.round(roll() * 20), len, side: roll() < 0.5 ? -1 : 1 };
   });
-  return {
+  const base: Track = {
     id: `daily-${day}`,
     name: `${pick(FIRST)} ${pick(SECOND)}`,
     about: 'A new track every day. Everyone gets the same one',
@@ -108,6 +110,58 @@ export function dailyTrack(day: number): Track {
     sections,
     pace: [39.5, 43, 49],
   };
+  const twist = TWISTS[twistIndex(day)]!;
+  return { ...twist.apply(base), twist: twist.name, about: twist.about };
+}
+
+interface Twist {
+  name: string;
+  about: string;
+  apply: (t: Track) => Track;
+}
+
+/** Each day's track also gets one condition, the same for everyone. */
+const TWISTS: Twist[] = [
+  { name: 'Fresh track', about: 'A new course today. Everyone races the same one', apply: (t) => t },
+  {
+    name: 'Avalanche day',
+    about: 'The slide breaks early and runs hot. Do not look back',
+    apply: (t) => ({ ...t, slideAt: 560, slidePace: 38 }),
+  },
+  {
+    name: 'Ice day',
+    about: 'Sheet ice all the way down. Brake before the bends',
+    apply: (t) => ({ ...t, zone: 1, sections: t.sections.map((x, i) => (i % 2 === 0 ? { ...x, type: 'ice', len: 120 } : x)) }),
+  },
+  {
+    name: 'Canyon day',
+    about: 'Canyon after canyon. Stay off the walls',
+    apply: (t) => ({ ...t, sections: t.sections.map((x, i) => (i % 2 === 1 ? { ...x, type: 'canyon', len: 150 } : x)) }),
+  },
+  {
+    name: 'Big air',
+    about: 'Bigger kickers everywhere. Land clean or lose it',
+    apply: (t) => ({ ...t, mix: ['bigRamp', 'bigRamp', 'ramp', 'logs'] }),
+  },
+  {
+    name: 'Long haul',
+    about: 'Two and a half kilometres with no let up',
+    apply: (t) => ({
+      ...t,
+      length: 2400,
+      peaks: [900, 1700],
+      sections: [...t.sections, { type: 'chicane', s: 1830, len: 140 }],
+      pace: t.pace.map((p) => Math.round(p * 13.3) / 10) as Track['pace'],
+    }),
+  },
+  { name: 'Hairpins', about: 'Tight bends from top to bottom', apply: (t) => ({ ...t, bend: 1.35 }) },
+];
+
+/** Never the same condition two days running. */
+function twistIndex(day: number): number {
+  const of = (d: number) => ((Math.imul(d, 2246822519) + 7) >>> 0) % TWISTS.length;
+  const i = of(day);
+  return i === of(day - 1) ? (i + 1) % TWISTS.length : i;
 }
 
 export const TODAY: Track = dailyTrack(dayNumber());

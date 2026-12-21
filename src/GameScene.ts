@@ -8,6 +8,7 @@ import { Afterburner, Shockwave, Debris, DiamondDust, Powder, SkiTrail, Snowfall
 import { lineFor, type Moment } from './banter';
 import { Friends } from './Friends';
 import { Jobs } from './jobs';
+import { Daily } from './daily';
 import { Online, type OnlineStart } from './Online';
 import { GameEventEmitter, type Callout, type GameState, type Mode, type RaceResult, type RacerInfo, type Tick } from './GameEvents';
 import { PadInput, type PadAction } from './Gamepad';
@@ -637,6 +638,9 @@ export class GameScene {
       this.events.emit('ping', ping);
     },
   });
+  /** Finish today's track every day to keep the streak. */
+  readonly daily = new Daily((state) => this.events.emit('daily', state));
+
   /** Three small jobs a day. */
   readonly jobs = new Jobs((state, finished, all) => {
     this.events.emit('jobs', state);
@@ -824,8 +828,12 @@ export class GameScene {
   }
 
   /** Start from the title, or drop straight back in after a crash. */
+  /** The name picker is up: keys and pads leave the menu alone until it is done. */
+  holdMenu = false;
+
   play(): void {
     if (this.state !== 'ready' && this.state !== 'gameover') return;
+    if (this.holdMenu && this.state === 'ready') return;
     if (this.online && !this.online.racing) return;
     this.audio.unlock();
     const fromMenu = this.state === 'ready';
@@ -1031,7 +1039,11 @@ export class GameScene {
     void this.saveCareer();
     const opened = after && !wasOpen && unlocked(this.career, index + 1) ? after.name : null;
     const sleigh = !hadSleigh && sleighOpen(this.career);
-    return { daily: track.id === TODAY.id, online: false, track: track.name, time, bestTime, newBest: !was || time < was.time, order, opened, shareable, vs, sleigh };
+    const daily = track.id === TODAY.id;
+    // Reaching the line on today's track keeps the daily streak going.
+    const extended = daily && shareable && this.daily.finished();
+    const streak = daily && shareable ? { days: this.daily.state.streak, extended } : undefined;
+    return { daily, online: false, track: track.name, time, bestTime, newBest: !was || time < was.time, order, opened, shareable, vs, sleigh, streak };
   }
 
   /** Eagle chase: a medal for how far you got before it caught you, gold for getting away. */
@@ -1062,6 +1074,7 @@ export class GameScene {
 
   private async loadCareer() {
     void this.jobs.load();
+    void this.daily.load();
     try {
       const raw = await RundotGameAPI.appStorage.getItem('career');
       const saved = raw ? (JSON.parse(raw) as Career) : null;
@@ -1195,6 +1208,7 @@ export class GameScene {
     if (/^(Arrow|Space)/.test(e.code) || (this.state === 'playing' && !e.ctrlKey && !e.metaKey && this.meaning.get(e.code))) e.preventDefault();
     if (e.repeat) return;
     if (code === 'Escape' || code === 'KeyP') return this.togglePause();
+    if (this.holdMenu && this.state === 'ready') return;
     if (this.state === 'ready' && /^(ArrowUp|KeyW)$/.test(code)) this.events.emit('menu', 'up');
     if (this.state === 'ready' && /^(ArrowDown|KeyS)$/.test(code)) this.events.emit('menu', 'down');
     if (this.state === 'ready' && /^(ArrowLeft|ArrowRight|KeyA|KeyD)$/.test(code)) this.events.emit('menu', 'ride');

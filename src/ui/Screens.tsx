@@ -73,6 +73,13 @@ export function RaceOverScreen({ ranking, result, race, onPlay, onMenu, onNext, 
         {clock(race.time)}
         {race.newBest ? ' Personal best' : ` Best ${clock(race.bestTime)}`}
       </p>
+      {race.streak && (
+        <p className="daily-done" data-new={race.streak.extended || undefined}>
+          {race.streak.extended
+            ? `Daily challenge done. ${race.streak.days} day streak`
+            : `${race.streak.days} day streak. A new track tomorrow`}
+        </p>
+      )}
       {race.hunt ? (
         <p className="best">
           {race.hunt.dodged} dives dodged{race.hunt.close ? `, ${race.hunt.close} by a feather` : ''}
