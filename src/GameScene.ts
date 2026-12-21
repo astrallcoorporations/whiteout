@@ -3005,7 +3005,7 @@ export class GameScene {
     this.post.render({
       sun,
       sunColor: this.sun.color,
-      blur: riding && this.cinematic <= 0 ? fast * fast * 0.06 + (p.rageTime > 0 ? 0.05 : 0) + this.thrust * 0.05 + this.hyper * 0.05 : 0,
+      blur: riding && this.cinematic <= 0 ? fast * fast * 0.06 + (p.rageTime > 0 ? 0.05 : 0) + this.thrust * 0.05 + this.hyper * 0.02 : 0,
       amber: this.zone % ZONES.length === 2 ? 1 : 0,
       golden: riding && this.cine.left > 0 ? this.golden : 0,
       rush: riding && this.cine.left <= 0 && this.cinematic <= 0 ? THREE.MathUtils.clamp((p.speed - 38) / 40, 0, 0.55) + this.hyper * 0.35 + this.thrust * 0.5 + this.draft * 0.45 + (this.skier.move ? 0.35 : 0) : 0,

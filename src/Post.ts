@@ -189,6 +189,18 @@ const LensShader = {
     }`,
 };
 
+const Scrub = {
+  uniforms: { tDiffuse: { value: null as THREE.Texture | null } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse; varying vec2 vUv;
+    void main(){
+      vec4 c = texture2D(tDiffuse, vUv);
+      if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0, 0.0, 0.0, 1.0);
+      gl_FragColor = vec4(min(c.rgb, vec3(64.0)), c.a);
+    }`,
+};
+
 export interface LensState {
   sun: THREE.Vector3;
   sunColor: THREE.Color;
@@ -240,6 +252,8 @@ export class Post {
       this.composer = new EffectComposer(renderer, target);
       this.composer.setPixelRatio(1);
       this.composer.addPass(new RenderPass(scene, camera));
+      // One bad pixel (NaN or infinity) anywhere would be blurred by the bloom into a big black block. Scrub them first.
+      this.composer.addPass(new ShaderPass(Scrub));
       // Snow is bright, so only true highlights (sun, sparkle, gates) may bloom.
       this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.35, 0.6, 1.25);
       this.composer.addPass(this.bloom);

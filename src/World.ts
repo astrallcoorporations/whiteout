@@ -204,7 +204,8 @@ function snowMaterial(map: THREE.Texture, phone: boolean, time: { value: number 
         outgoingLight += sunTint * vec3(1.0, 0.82, 0.62) * glaze * 0.17 * (1.0 - bareRock);
         // Grazing light skims the snow and picks up the sky: a cool sheen toward the horizon, like real powder.
         float facing = max(dot(normal, normalize(vViewPosition)), 0.0);
-        outgoingLight += vec3(0.06, 0.09, 0.16) * pow(1.0 - facing, 3.0) * (1.0 - bareRock);
+        // Clamped: a hair over 1 would hand pow a negative number, which makes NaN, which the bloom smears into black boxes.
+        outgoingLight += vec3(0.06, 0.09, 0.16) * pow(clamp(1.0 - facing, 0.0, 1.0), 3.0) * (1.0 - bareRock);
         // Single ice grains that flash as the view angle changes. Near the camera only.
         if (eyeDist < 55.0) {
           vec3 grain = floor(mod(vSnowPos, 48.0) * 13.0);
