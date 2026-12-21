@@ -21,6 +21,7 @@ import { OUTFITS, packLook, unpackLook, type Outfit, type Ride } from './models'
 import { buildPodium, SPOTS, STAGE } from './podium';
 import { Post } from './Post';
 import { GhostRecorder, ghostAt, loadGhost, saveGhost, type GhostRun } from './ghost';
+import { challengeTrack, myName, shareChallenge, type Challenge, type ShareOutcome } from './challenge';
 import { rankRun, timeToScore } from './ranking';
 import { RIVALS, Rival } from './Rival';
 import { SkiAudio, type Song } from './SkiAudio';
@@ -57,7 +58,7 @@ import {
   type Obstacle,
 } from './terrain';
 import type { TrickWay } from './tricks';
-import { TODAY, TRACKS, courseById, nextTrack, paceDistance, trackById, mercy, unlocked, type Career } from './tracks';
+import { TODAY, TRACKS, courseById, nextTrack, paceDistance, trackById, mercy, unlocked, visit, type Career } from './tracks';
 import { ZONES, zoneOf } from './zones';
 
 const STEP = 1 / 120;
@@ -173,6 +174,10 @@ export class GameScene {
   private ghostLook: THREE.MeshBasicMaterial | null = null;
   private metGhost = false;
   private recorder = new GhostRecorder();
+  /** A friend's run from a challenge link. Their ghost races you on their track until you pick another. */
+  private challenge: Challenge | null = null;
+  /** Your last finished race, ready to send to friends as a challenge. */
+  private lastRun: GhostRun | null = null;
   private driftTier = 0;
   private slideLead = (off: number) => this.slide.leadAt(off);
   /** Seconds spent fighting inside the snow. Long enough and it has you. */
@@ -514,6 +519,7 @@ export class GameScene {
   /** Pick a track (or 'outrun') and show its mountain behind the menu. */
   select(id: string): void {
     if (this.state === 'playing') return;
+    if (this.challenge && this.challenge.run.id !== id) this.challenge = null;
     const next = courseById(id);
     if (next !== course) {
       setCourse(next);
@@ -533,12 +539,41 @@ export class GameScene {
         if (course.id === id && !this.ghost) this.ghost = run;
       });
     }
+    if (this.challenge) this.ghost = this.challenge.run;
     this.gearUp();
     if (!this.online) this.castRivals(course.flying ? [] : null);
     this.toGate();
     this.setState('ready');
     this.placeSkiers(1);
     this.advance(0);
+  }
+
+  /** The friend whose ghost you are racing, if any. */
+  get challenger(): { name: string; time: number; track: string } | null {
+    const c = this.challenge;
+    return c ? { name: c.name, time: c.run.time, track: c.run.id } : null;
+  }
+
+  /** Opened a friend's "beat my time" link: line up on their track with their ghost. */
+  takeChallenge(c: Challenge): boolean {
+    if (this.state !== 'ready' && this.state !== 'gameover') return false;
+    const track = challengeTrack(c.run.id);
+    if (!track) return false;
+    this.leaveOnline();
+    if (track !== TODAY && !TRACKS.includes(track)) visit(track);
+    this.challenge = c;
+    this.metGhost = false;
+    this.select(track.id);
+    RundotGameAPI.analytics.recordCustomEvent('challenge_opened', { course: track.id });
+    return true;
+  }
+
+  /** Send your last finished race to friends as a "beat my time" link. */
+  async shareRun(): Promise<ShareOutcome> {
+    const run = this.lastRun;
+    const track = run && trackById(run.id);
+    if (!run || !track) return 'failed';
+    return shareChallenge({ name: myName(), run }, track.name);
   }
 
   /** Line everyone up and clear the hill. */
@@ -794,7 +829,7 @@ export class GameScene {
     }
     // Introduce the ghost the first time it turns up.
     if (this.ghost && isRace() && !this.metGhost) {
-      this.hints = ['ghost'];
+      this.hints = [this.challenge ? 'rival' : 'ghost'];
       this.metGhost = true;
     }
     this.releaseInput();
@@ -936,6 +971,7 @@ export class GameScene {
   private settleRace(): RaceResult {
     const track = trackById(course.id)!;
     const time = this.finishTimes[this.rivals.length] ?? this.runTime;
+    this.lastRun = null;
     const order = [
       { name: 'You', time, you: true },
       ...this.rivals.filter((r) => !r.away).map((r) => {
@@ -958,13 +994,20 @@ export class GameScene {
       void this.saveCareer();
       return { daily: false, online: false, track: track.name, time, bestTime: Math.min(time, best?.time ?? Infinity), newBest, order, opened: null, rings: [this.skier.ringsTaken, all], place };
     }
-    if (this.online?.racing) return { daily: false, online: true, track: track.name, time, bestTime: was?.time ?? time, newBest: false, order, opened: null };
+    // Only a run that reached the line can be sent as a challenge.
+    if (this.finishTimes[this.rivals.length] != null) this.lastRun = this.recorder.finish(track.id, time, this.skier.sled ? 'sledge' : 'skis');
+    const shareable = this.lastRun !== null;
+    if (this.online?.racing) return { daily: false, online: true, track: track.name, time, bestTime: was?.time ?? time, newBest: false, order, opened: null, shareable };
     const index = TRACKS.indexOf(track);
     const after = index < 0 ? undefined : TRACKS[index + 1];
-    if (!was || time < was.time) {
+    // An old daily track from a link keeps no ghost: it would push out today's.
+    if ((!was || time < was.time) && (track === TODAY || !track.id.startsWith('daily-'))) {
       this.ghost = this.recorder.finish(track.id, time, this.skier.sled ? 'sledge' : 'skis');
       void saveGhost(this.ghost);
     }
+    const vs = this.challenge?.run.id === track.id ? { name: this.challenge.name, time: this.challenge.run.time } : undefined;
+    // Race again and the friend's ghost is still the one to beat.
+    if (this.challenge) this.ghost = this.challenge.run;
     const wasOpen = after ? unlocked(this.career, index + 1) : true;
     const bestTime = Math.min(time, was?.time ?? Infinity);
     const lost = place > 2 ? (this.career.losses?.[track.id] ?? 0) + 1 : 0;
@@ -975,7 +1018,7 @@ export class GameScene {
     this.events.emit('career', this.career);
     void this.saveCareer();
     const opened = after && !wasOpen && unlocked(this.career, index + 1) ? after.name : null;
-    return { daily: track.id === TODAY.id, online: false, track: track.name, time, bestTime, newBest: !was || time < was.time, order, opened };
+    return { daily: track.id === TODAY.id, online: false, track: track.name, time, bestTime, newBest: !was || time < was.time, order, opened, shareable, vs };
   }
 
   private async loadCareer() {
@@ -996,7 +1039,7 @@ export class GameScene {
       /* start fresh */
     }
     this.events.emit('career', this.career);
-    if (this.state !== 'playing') this.select(nextTrack(this.career).id);
+    if (this.state !== 'playing' && !this.challenge) this.select(nextTrack(this.career).id);
   }
 
   private async saveCareer() {
@@ -1901,6 +1944,7 @@ export class GameScene {
     const ramp = nextRamp(me.distance);
     const ready = {
       ghost: true,
+      rival: true,
       fly: false,
       steer: true,
       jump: me.grounded && !!ramp && ramp.lip - me.distance < 60,
@@ -1919,6 +1963,7 @@ export class GameScene {
     const done = {
       fly: true,
       ghost: this.hintFor > 3.2,
+      rival: this.hintFor > 3.2,
       steer: this.hintFor > 1.2 && Math.abs(this.steer) > 0.4,
       jump: !me.grounded,
       rocket: me.rocketWait > 0,

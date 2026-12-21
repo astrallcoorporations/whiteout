@@ -41,7 +41,7 @@ export interface Tick {
   /** One thing to try right now, shown until it is done. */
   /** Whoever you are watching, or empty when you are the one racing. */
   watching: string;
-  hint: 'steer' | 'jump' | 'rocket' | 'drift' | 'trick' | 'look' | 'hit' | 'ghost' | 'fly' | null;
+  hint: 'steer' | 'jump' | 'rocket' | 'drift' | 'trick' | 'look' | 'hit' | 'ghost' | 'rival' | 'fly' | null;
   /** The eagle has someone behind you. Worth a look back. */
   eagle: boolean;
   /** Film bars are up for a big trick. */
@@ -119,6 +119,10 @@ export interface RaceResult {
   online: boolean;
   /** Name of the track this result just opened, if any. */
   opened: string | null;
+  /** You reached the line, so this run can go to friends as a "beat my time" link. */
+  shareable?: boolean;
+  /** The friend whose ghost you raced from their link, and their time. */
+  vs?: { name: string; time: number };
 }
 
 export type MenuMove = 'up' | 'down' | 'back' | 'ride';
