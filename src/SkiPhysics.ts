@@ -53,7 +53,14 @@ const GRIP = 62;
 const GRIP_DRIFT = 108;
 const DEEP_SNOW = 14; // m/s² lost off the groomed run
 
-const JUMP = 7.6;
+const JUMP = 7.6; // the full pop, timed off a lip or kicker at speed
+/** On plain snow a jump is an ollie: enough to clear a log or a crack, not to take off. */
+const OLLIE = 5.4;
+/** Speed a pop off a lip needs to reach full height. Slow, it is a hop. */
+const POP_SPEED = 28;
+/** Seconds after a landing before the legs can pop again. */
+const REPOP = 0.3;
+const AIR_STEER = 10; // m/s² of sideways shove in the air: you steer the landing, not fly
 const JUMP_BUFFER = 0.13; // a press just before landing still counts
 const COYOTE = 0.1; // and so does one just after leaving a lip
 
@@ -100,7 +107,7 @@ export const RAGE_TIME = 4.5;
 const CABLE_SPEED = 60; // m/s a cabin works up to with you on it
 
 const HANG = 2; // seconds of free flight before the air stops holding you up
-const FLOAT = 0.8; // gravity while a trick is turning, for a little hang time
+const FLOAT = 0.9; // gravity while a trick is turning, for a little hang time
 
 /** Height of the snow you stand on while riding the avalanche. */
 export const CREST = 6;
@@ -584,21 +591,24 @@ export class SkiPhysics {
     this.overdrive = Math.max(0, this.overdrive - dt);
     this.grace = Math.max(0, this.grace - dt);
     const airborne = !this.grounded && (this.jumped || this.sinceGround > COYOTE);
-    if (input.jump && airborne && this.rocketWait <= 0 && this.clearance > 0.8) {
+    // Only off real air: a launch from the mountain (or a hop that was earned), some way into the flight.
+    if (input.jump && airborne && this.rocketWait <= 0 && this.clearance > 0.8 && this.airTime > 0.35 && this.hopRest >= 1) {
       // Second jump in the air: a rocket kick upward and onward.
       this.rocketWait = ROCKET_TIME;
       // Fired downhill it is mostly speed: less lift the more the hill falls away.
-      this.vy = Math.max(this.vy, 0) + 4.5;
-      this.surge(15);
+      this.vy = Math.max(this.vy, 0) + 3;
+      this.surge(10);
       events.push({ type: 'rocket' });
       input = { ...input, jump: false };
     }
     this.jumpBuffer = input.jump ? JUMP_BUFFER : Math.max(0, this.jumpBuffer - dt);
     this.sinceGround = this.grounded ? 0 : this.sinceGround + dt;
     if (this.grounded) this.snowTime += dt;
-    if (this.jumpBuffer > 0 && (this.grounded || (this.sinceGround < COYOTE && !this.jumped))) {
+    if (this.jumpBuffer > 0 && (this.grounded || (this.sinceGround < COYOTE && !this.jumped)) && (!this.grounded || this.snowTime >= REPOP)) {
       this.jumpBuffer = 0;
-      this.vy += JUMP;
+      // Timed off a lip, the pop adds to the launch, and how much depends on the speed you carried into it.
+      const lip = !this.grounded || this.lipBehind();
+      this.vy += lip ? JUMP * Math.min(1, 0.45 + (0.55 * this.speed) / POP_SPEED) : OLLIE;
       this.y += 0.2;
       this.leaveGround(events);
       this.jumped = true;
@@ -626,7 +636,7 @@ export class SkiPhysics {
       this.vx = -Math.sin(turned) * flat;
       this.vz = -Math.cos(turned) * flat;
     } else {
-      this.vx += (steer * 15 - (this.vx - this.drift) * (1 - Math.abs(steer)) * 0.6) * dt;
+      this.vx += (steer * AIR_STEER - (this.vx - this.drift) * (1 - Math.abs(steer)) * 0.6) * dt;
       this.yaw -= steer * 0.35 * dt;
       let target = pitchIn * 6.4;
       if (Math.abs(pitchIn) < 0.12) {
