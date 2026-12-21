@@ -24,6 +24,10 @@ export interface AudioState {
   surfing: boolean;
   /** Looking out through the rider's own eyes: everything is closer to your ears. */
   eyes: boolean;
+  /** What the skis are on: corduroy hisses, powder whumps, ice rattles. */
+  snow?: 'groomed' | 'powder' | 'ice';
+  /** 0..1: an overloaded edge juddering on the snow. */
+  chatter?: number;
 }
 
 const VOLUME = 0.75;
@@ -262,9 +266,13 @@ export class SkiAudio {
 
       const skid = clamp01(s.skid ?? 0);
       // A carve hisses high and clean; a skid grinds lower and louder.
-      const scrape = s.grounded && !surf ? on * (0.012 + k * 0.045 + carve * k * 0.09 * (1 - skid) + skid * k * 0.2 + (s.braking ? 0.26 : 0)) : 0;
-      this.aim(rig.snow.gain.gain, scrape, 0.03);
-      this.aim(rig.snow.filter.frequency, s.braking ? 1300 : 3400 - carve * 1500 * (1 - skid) - skid * 1900, 0.05);
+      // Powder is a soft low rush, ice a loud bright rattle that gets worse as the edge starts to judder.
+      const powder = s.snow === 'powder' ? 1 : 0;
+      const ice = s.snow === 'ice' ? 1 : 0;
+      const judder = clamp01(s.chatter ?? 0);
+      const scrape = s.grounded && !surf ? on * (0.012 + k * 0.045 + carve * k * 0.09 * (1 - skid) + skid * k * 0.2 + judder * k * 0.12 + (s.braking ? 0.26 : 0)) * (1 - powder * 0.4 + ice * 0.35) : 0;
+      this.aim(rig.snow.gain.gain, scrape, judder > 0.2 ? 0.015 : 0.03);
+      this.aim(rig.snow.filter.frequency, (s.braking ? 1300 : 3400 - carve * 1500 * (1 - skid) - skid * 1900) * (1 - powder * 0.55 + ice * 0.4), 0.05);
 
       // Rumble is felt; the roar sits at 120 to 300 Hz so laptop speakers carry it as well.
       const near = Math.max(Math.pow(danger, 1.25), surf * 0.6);

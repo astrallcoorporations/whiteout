@@ -72,7 +72,7 @@ const PUSH_POWER = 15;
 
 const CARVE_TIME = 1.0; // seconds of hard turning for a full charge
 /** m/s² a fully sideways ski scrubs off. A clean carve rides its edge and loses next to nothing; a skid pays for every degree. */
-const SKID_SCRUB = 10;
+const SKID_SCRUB = 14;
 const CARVE_MIN = 0.35; // release earlier than this and nothing happens
 
 const CLEAN_ANGLE = 0.5;
@@ -100,6 +100,28 @@ const RATED_AIR = 1.1; // shorter hops are just hops
 const HOP_REST = 0.9;
 /** Ice holds an edge this much less than packed snow: carve it gently or wash out wide. */
 const ICE_HOLD = 0.6;
+
+// --- Edges. Real ski balance: lean the body in and the snow pushes back with gravity x tan(lean). ---
+/** Radius the skis bend into when laid on edge. They cannot carve a turn tighter than this times cos(lean). */
+const SIDECUT = 15;
+/** Full lean, in radians from upright (70°, a World Cup GS skier at the apex). Pulls 2.8 g sideways at full stick. */
+export const MAX_EDGE = 1.228;
+/** Sideways hold of a ski laid right over on corduroy, m/s². A touch more than full lean asks, so a clean carve holds. */
+const CARVE_GRIP = 71;
+/** Share of full lean a second the knees can roll the skis across. Letting an edge go is quicker than loading one. */
+const EDGE_ROLL = 10;
+const EDGE_RELEASE = 2.6;
+/** Radians a second a flat ski can be swivelled under you. At walking pace every turn is a pivot. */
+const PIVOT = 2.3;
+/** Seconds the skis stay light after crossing from one edge to the other. */
+const UNWEIGHT = 0.22;
+export type Snow = 'groomed' | 'powder' | 'ice';
+/** How each kind of snow takes an edge. Groomed corduroy holds; powder floats and smears; ice holds nothing for long. */
+const SNOW: Record<Snow, { grip: number; roll: number; scrub: number; track: number; pivot: number }> = {
+  groomed: { grip: 1, roll: 1, scrub: 1, track: 1, pivot: 1 },
+  powder: { grip: 0.86, roll: 0.62, scrub: 0.5, track: 0.55, pivot: 1.25 },
+  ice: { grip: ICE_HOLD, roll: 1.1, scrub: 0.45, track: 0.4, pivot: 0.9 },
+};
 /** Landing flat from a big drop, the legs soak up this much speed per m/s of impact above SOFT_IMPACT. */
 const SOFT_IMPACT = 13;
 const HARD_LANDING = 0.009;
@@ -247,6 +269,23 @@ export class SkiPhysics {
   skid = 0;
   private carveSide = 0;
   private carveChain = 0;
+  /** Signed lean of the skis onto their edges, in radians. Same sign as steer: positive is a right turn. */
+  edgeAngle = 0;
+  /** The same lean as a share of the hardest pull, -1..1. The knees roll this one; the angle follows from it. */
+  private edgeAsk = 0;
+  /** How hard the turn is pressing you into the snow, in g on top of standing. 0 running straight. */
+  load = 0;
+  /** 0..1 just after rolling from one edge to the other, while the skis are light. */
+  release = 0;
+  /** 0..1: the edge is asking more of the snow than it can give and the skis judder. */
+  chatter = 0;
+  /** The snow under the skis right now. */
+  snow: Snow = 'groomed';
+
+  /** -1..1: how far into the turn the edges really are, on the same scale as steer. Lags the stick by the weight transfer. */
+  get lean(): number {
+    return Math.sign(this.edgeAngle) * (Math.tan(Math.abs(this.edgeAngle)) / Math.tan(MAX_EDGE));
+  }
   private sinceCarve = 9;
 
   private drift = 0; // sideways speed at take-off
@@ -291,6 +330,8 @@ export class SkiPhysics {
     this.cable = null;
     this.cableRest = 0;
     this.carve = this.carveSide = this.carveChain = 0;
+    this.edgeAngle = this.edgeAsk = this.load = this.release = this.chatter = 0;
+    this.snow = 'groomed';
     this.sinceCarve = 9;
     this.surf = this.surfPoints = this.bestTrickPoints = 0;
     this.crestReady = false;
@@ -464,9 +505,34 @@ export class SkiPhysics {
   /** Off the groomed run the snow is thick and takes your speed. */
   private deep(speed: number): number {
     if (!this.grounded || this.surf > 0 || speed < 18) return 0;
-    const off = Math.abs(this.x - trackCenter(this.distance)) - halfAt(this.distance) - 1;
-    return off > 0 ? Math.min(1, off / 4) * DEEP_SNOW : 0;
+    return this.offPiste() * DEEP_SNOW;
   }
+
+  /** 0 on the corduroy, 1 a few metres out into the untracked stuff. */
+  private offPiste(): number {
+    const off = Math.abs(this.x - trackCenter(this.distance)) - halfAt(this.distance) - 1;
+    return off > 0 ? Math.min(1, off / 4) : 0;
+  }
+
+  /**
+   * Weight transfer. The skis roll from edge to edge at the speed knees can manage, and passing through flat they go
+   * light for a moment: that is when a turn can be redirected, and when the old edge lets go.
+   */
+  private rollEdges(dt: number, steer: number) {
+    const s = SNOW[this.snow];
+    // The stick asks for a share of the hardest pull the legs can hold; the lean that pull needs follows from it, so
+    // half a stick is half the turn, not a quarter of it. The pull builds evenly as the knees roll over.
+    const want = steer * (this.tuck ? 0.6 : 1) * (this.drifting || this.braking ? 0.5 : 1);
+    const before = this.edgeAsk;
+    const letting = Math.abs(want) < Math.abs(before) || want * before < 0;
+    const rate = EDGE_ROLL * s.roll * (letting ? EDGE_RELEASE : 1);
+    this.edgeAsk += Math.max(-rate * dt, Math.min(rate * dt, want - before));
+    this.edgeAngle = Math.sign(this.edgeAsk) * Math.atan(Math.abs(this.edgeAsk) * Math.tan(MAX_EDGE));
+    // Crossed from one edge to the other with real weight on the old one: a moment of float.
+    if (before * this.edgeAsk <= 0 && before !== 0) this.release = Math.max(this.release, Math.min(1, this.load * 0.6 + 0.4));
+    this.release = Math.max(0, this.release - dt / UNWEIGHT);
+  }
+
 
   /** How hard the mountain pulls. Long flights get heavy, so nobody can camp in the sky. */
   private gravityAt(air: number): number {
@@ -626,31 +692,66 @@ export class SkiPhysics {
     }
 
     if (this.grounded) {
-      // Turns tighten as the edges load up.
-      // Locked in a tuck you go faster and turn wider.
-      this.yaw -= steer * (this.tuck ? 0.78 : 1) * (this.drifting ? (this.sled ? 2.7 : 2.5) : this.braking ? 2.6 : (this.sled ? 1.75 : 1.95) + this.carve * 0.35) * dt;
+      this.snow = this.icy ? 'ice' : this.offPiste() > 0.35 ? 'powder' : 'groomed';
+      const snow = SNOW[this.snow];
+      this.rollEdges(dt, steer);
+      const flat = Math.hypot(this.vx, this.vz);
+      const lean = Math.abs(this.edgeAngle);
       // Let go and the skis swing back down the run, following its bends rather than a compass.
       const run = Math.atan2(trackCenter(before) - trackCenter(before + 8), 8);
+      let demand = 0;
+      if (this.drifting || this.braking || this.sled) {
+        // Thrown sideways on purpose, or on a sledge: the old swivel. Turns tighten as the edges load up.
+        // Locked in a tuck you go faster and turn wider.
+        this.yaw -= steer * (this.tuck ? 0.78 : 1) * (this.drifting ? (this.sled ? 2.7 : 2.5) : this.braking ? 2.6 : (this.sled ? 1.75 : 1.95) + this.carve * 0.35) * dt;
+      } else {
+        // A carve: lean in and the snow pushes back with g x tan(lean). The faster you go, the longer the arc for the same
+        // lean, and the sidecut sets the tightest arc the ski can bend into. That is why speed has to be bought back
+        // before a hairpin, not wished away.
+        const pull = GRAVITY * Math.tan(lean);
+        const carving = lean < 0.03 ? 0 : Math.min(pull / Math.max(4, flat), flat / (SIDECUT * Math.cos(lean)), 2.7);
+        // A pivot: flat skis twisted under you. All there is at walking pace, and the trick for redirecting through the
+        // light moment between turns. It always costs speed, because the skis are no longer pointing where you go.
+        const slowShare = Math.max(0, Math.min(1, 1.25 - flat / 16));
+        const pivoting = Math.abs(steer) * PIVOT * snow.pivot * Math.max(slowShare, this.release * 0.75);
+        const way = carving >= pivoting ? Math.sign(this.edgeAngle) : Math.sign(steer);
+        this.yaw -= way * Math.max(carving, pivoting) * dt;
+        demand = flat * carving;
+      }
       // At speed they will not take a hairpin for you.
       const lazy = Math.max(0.35, Math.min(1, 1.5 - speed / 60));
       this.yaw += (run - this.yaw) * (1 - Math.abs(steer)) * Math.min(1, (this.daring ? 1.1 : 3.4) * lazy * dt);
       const reach = this.drifting ? 1.05 : 0.85;
       this.yaw = Math.max(-1.42, run - reach, Math.min(1.42, run + reach, this.yaw));
-      // Edges bite: swing the velocity toward where the skis point.
-      const flat = Math.hypot(this.vx, this.vz);
+      // Edges bite: swing the velocity toward where the skis point, as hard as the snow allows. A flat ski holds little
+      // sideways; one on edge holds a lot. The moment the skis go light they let go a bit.
       const heading = Math.atan2(-this.vx, -this.vz);
-      const hold = ((this.drifting ? GRIP_DRIFT : GRIP) / Math.max(8, flat)) * (this.icy ? ICE_HOLD : 1) * dt;
-      const want = wrapAngle(this.yaw - heading) * Math.min(1, (this.drifting ? (this.sled ? 3.4 : 4.6) : (this.sled ? 6.5 : 10) + this.carve * 3) * (this.icy ? 0.3 : 1) * dt);
+      // Hands off, the legs quietly edge to follow the fall line, so the skis track instead of sliding on.
+      const bite = this.drifting || this.braking || this.sled ? 1 : 0.55 + 0.45 * Math.min(1, Math.max(lean / 0.45, 1 - Math.abs(steer)));
+      const grip = (this.drifting ? GRIP_DRIFT : this.braking || this.sled ? GRIP : CARVE_GRIP) * snow.grip * bite * (1 - this.release * 0.3);
+      const hold = (grip / Math.max(8, flat)) * dt;
+      const track = this.drifting ? (this.sled ? 3.4 : 4.6) : (this.sled ? 6.5 : 28) + this.carve * 3;
+      const want = wrapAngle(this.yaw - heading) * Math.min(1, track * (this.drifting || this.sled ? (this.icy ? 0.3 : 1) : snow.track) * dt);
       const turned = heading + Math.max(-hold, Math.min(hold, want));
       // The skis point one way and you travel another: that angle is the skid, and the snow takes speed for it.
       const slip = Math.min(1.1, Math.abs(wrapAngle(this.yaw - turned)));
       this.skid = flat > 8 ? Math.min(1, Math.max(0, (slip - 0.1) / 0.5)) : 0;
-      const scrub = this.braking ? 0 : SKID_SCRUB * Math.sin(Math.max(0, slip - 0.12)) * (this.icy ? 0.5 : 1) * (this.drifting ? 0.45 : 1) * Math.min(1, flat / 20);
+      const scrub = this.braking ? 0 : SKID_SCRUB * Math.sin(Math.max(0, slip - 0.12)) * snow.scrub * (this.drifting ? 0.45 : 1) * (1 - this.release * 0.5) * Math.min(1, flat / 20);
       const keep = Math.max(0, 1 - (scrub * dt) / Math.max(5, flat));
       this.vx = -Math.sin(turned) * flat * keep;
       this.vz = -Math.cos(turned) * flat * keep;
+      // What the legs feel: the sideways pull of the turn, and the judder when the edge is asked for more than it has.
+      const felt = (Math.abs(wrapAngle(turned - heading)) / Math.max(dt, 1e-4)) * flat;
+      this.load += (felt / GRAVITY - this.load) * Math.min(1, 10 * dt);
+      const over = demand > 0 ? Math.max(0, demand / grip - 1) : 0;
+      const judder = Math.min(1, over * 3 + (this.icy ? this.skid * 0.8 : 0)) * Math.min(1, flat / 18);
+      this.chatter += (judder - this.chatter) * Math.min(1, 12 * dt);
     } else {
       this.skid = 0;
+      this.load = this.chatter = this.release = 0;
+      // In the air the legs set the skis level, ready for either edge.
+      this.edgeAsk *= Math.max(0, 1 - 6 * dt);
+      this.edgeAngle = Math.sign(this.edgeAsk) * Math.atan(Math.abs(this.edgeAsk) * Math.tan(MAX_EDGE));
       this.vx += (steer * AIR_STEER - (this.vx - this.drift) * (1 - Math.abs(steer)) * 0.6) * dt;
       this.yaw -= steer * 0.35 * dt;
       let target = pitchIn * 6.4;
@@ -873,17 +974,22 @@ export class SkiPhysics {
       this.carve = Math.max(0, this.carve - dt * 2);
       return;
     }
-    const side = Math.sign(steer);
-    if (Math.abs(steer) > 0.55 && (this.carve === 0 || side === this.carveSide)) {
+    // The edge, not the stick: the ski loads while it is really laid over, and fires as it rolls off.
+    const side = Math.sign(this.edgeAngle);
+    const laid = Math.tan(Math.abs(this.edgeAngle)) / Math.tan(MAX_EDGE);
+    if (laid > 0.55 && (this.carve === 0 || side === this.carveSide)) {
       this.carveSide = side;
-      // Only a clean edge loads up. Skid through the turn and there is nothing to spring out of.
-      this.carve = Math.min(1, this.carve + (dt / CARVE_TIME) * Math.abs(steer) * (1 - this.skid * 0.8));
+      // Only a clean edge loads up, and a turn pressed hard loads faster. Skid through it and there is nothing to spring out of.
+      const pressed = 0.75 + 0.35 * Math.min(1, this.load / 2);
+      this.carve = Math.min(1, this.carve + (dt / CARVE_TIME) * laid * pressed * (1 - this.skid * 0.9));
       return;
     }
-    // Eased off or rolled onto the other edge: the skis spring straight and fire you forward.
+    // Eased off or rolled onto the other edge: the skis spring straight and fire you forward. Straight across to the
+    // other edge is the ski's own rebound, and worth a little more than just standing up.
     if (this.carve > CARVE_MIN) {
       this.carveChain = Math.min(5, this.carveChain + 1);
-      const power = this.carve * (1 + this.carveChain * 0.12);
+      const across = steer * this.carveSide < -0.3 ? 1.15 : 1;
+      const power = this.carve * (1 + this.carveChain * 0.12) * across;
       this.push(5.5 * power);
       this.boost = Math.max(this.boost, 0.35 * power);
       this.points += Math.round(30 * power * this.combo);
