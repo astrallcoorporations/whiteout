@@ -515,8 +515,8 @@ export class World {
     l.hemiSky.lerpColors(a.hemiSky, b.hemiSky, k).lerp(cave, dark);
     l.hemiGround.lerpColors(a.hemiGround, b.hemiGround, k).lerp(cave, dark * 0.8);
     l.hemiPower = lerp(lerp(a.zone.hemiPower, b.zone.hemiPower, k), 1.5, dark);
-    l.fogNear = lerp(90, 25, dark);
-    l.fogFar = lerp(460, 330, dark);
+    l.fogNear = lerp(75, 25, dark);
+    l.fogFar = lerp(430, 330, dark);
     return l;
   }
 

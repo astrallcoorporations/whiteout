@@ -231,10 +231,11 @@ export function mountainRing(uniforms: SkyUniforms): THREE.Mesh {
  */
 export function mistRings(uniforms: SkyUniforms, phone: boolean): THREE.Group {
   const group = new THREE.Group();
-  const rings: [radius: number, bottom: number, top: number, seed: number][] = phone
-    ? [[470, -230, -30, 1], [690, -230, 10, 4]]
-    : [[455, -230, -40, 1], [615, -230, -5, 4], [790, -230, 30, 7]];
-  for (const [radius, bottom, top, seed] of rings) {
+  // The furthest bank is the thickest: a sea of cloud the far peaks rise out of.
+  const rings: [radius: number, bottom: number, top: number, seed: number, thick: number][] = phone
+    ? [[470, -230, -30, 1, 0.6], [690, -230, 10, 4, 0.85]]
+    : [[455, -230, -40, 1, 0.55], [615, -230, -5, 4, 0.7], [790, -230, 30, 7, 0.88]];
+  for (const [radius, bottom, top, seed, thick] of rings) {
     const geo = new THREE.CylinderGeometry(radius, radius, top - bottom, phone ? 64 : 110, 1, true);
     geo.translate(0, (top + bottom) / 2, 0);
     const mesh = new THREE.Mesh(
@@ -243,12 +244,12 @@ export function mistRings(uniforms: SkyUniforms, phone: boolean): THREE.Group {
         transparent: true,
         depthWrite: false,
         side: THREE.DoubleSide,
-        uniforms: { ...uniforms, seed: { value: seed }, bottom: { value: bottom }, top: { value: top } },
-        defines: { OCTAVES: phone ? 3 : 4 },
+        uniforms: { ...uniforms, seed: { value: seed }, bottom: { value: bottom }, top: { value: top }, thick: { value: thick } },
+        defines: { OCTAVES: 3 },
         vertexShader: `varying vec3 w; void main(){ w = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
         fragmentShader: `
           varying vec3 w;
-          uniform vec3 sun, haze, mid; uniform float aurora, embers, time, seed, bottom, top;
+          uniform vec3 sun, haze, mid; uniform float aurora, embers, time, seed, bottom, top, thick;
           float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
           float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
             return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
@@ -264,7 +265,7 @@ export function mistRings(uniforms: SkyUniforms, phone: boolean): THREE.Group {
             float h = (w.y - bottom) / (top - bottom);
             // Thick and flat-topped low down, wisps higher up.
             float body = smoothstep(0.0, 0.18, h) * (1.0 - smoothstep(0.35 + n * 0.45, 0.95, h));
-            float a = body * smoothstep(0.28, 0.72, n) * 0.62;
+            float a = body * smoothstep(0.26, 0.7, n) * thick;
             if (a < 0.004) discard;
             float toward = max(dot(dir, sun), 0.0);
             vec3 warm = mix(vec3(1.25, 0.95, 0.72), vec3(0.45, 0.6, 1.0), aurora);

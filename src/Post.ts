@@ -133,12 +133,14 @@ const LensShader = {
       }
       col += glowSum * vec3(1.06, 0.98, 0.86) * 0.05;
 
-      // Grade: heavy contrast, steel-blue shadows under amber light, and a little film grain.
+      // Grade: soft contrast, steel-blue shadows under amber light, and a little film grain.
       col = min(col, vec3(1.0));
       float l = dot(col, vec3(0.299, 0.587, 0.114));
       // A touch more colour than neutral. The shade is blue enough already; more would push it to navy.
       col = clamp(mix(vec3(l), col, 1.03), 0.0, 1.0);
-      col = mix(col, col * col * (3.0 - 2.0 * col), 0.5);
+      // Soft contrast and lifted, slightly cool blacks: the hazy, sunlit high-key look of the reference, not a crushed one.
+      col = mix(col, col * col * (3.0 - 2.0 * col), 0.22);
+      col = col * 0.94 + vec3(0.032, 0.038, 0.052);
       col += mix(vec3(-0.012, 0.004, 0.022), vec3(0.03, 0.014, -0.02), l);
       col += (hash(gl_FragCoord.xy * 0.71 + time) - 0.5) * 0.02;
       // Golden hour: everything facing away from the sun falls to silhouette, and the air itself turns amber.
@@ -256,7 +258,7 @@ export class Post {
       // One bad pixel (NaN or infinity) anywhere would be blurred by the bloom into a big black block. Scrub them first.
       this.composer.addPass(new ShaderPass(Scrub));
       // Snow is bright, so only true highlights (sun, sparkle, gates) may bloom.
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.35, 0.6, 1.25);
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.45, 0.65, 1.25);
       this.composer.addPass(this.bloom);
       this.composer.addPass(new OutputPass());
       const lens = new ShaderPass(LensShader);
