@@ -42,7 +42,7 @@ interface Handlers {
   shout: (i: number, text: string) => void;
 }
 
-const SHARE = { title: 'Race me down the mountain', description: 'Whiteout: ski, sledge, and outrun the avalanche' };
+const SHARE = { title: 'Race me down the mountain', description: 'Talonfall: ski, sledge, and outrun the avalanche' };
 const RATE = 1 / 15; // seconds between reports
 const MOVES = new Map<string, Move>([...Object.values(SKI_MOVES), ...Object.values(SLED_MOVES)].flat().map((m) => [m.name, m]));
 

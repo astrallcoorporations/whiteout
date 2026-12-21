@@ -151,7 +151,7 @@ export class Friends {
       // The game is open but out of sight: let the phone say it instead.
       if (document.hidden && m.kind !== 'seek') {
         RundotGameAPI.notifications
-          .submitMessageAsync({ channels: ['local'], title: 'Whiteout', body: pingText(ping), delaySeconds: 1, notificationId: `friend-${m.kind}`, payload: m.room ? { room: m.room } : {} })
+          .submitMessageAsync({ channels: ['local'], title: 'Talonfall', body: pingText(ping), delaySeconds: 1, notificationId: `friend-${m.kind}`, payload: m.room ? { room: m.room } : {} })
           .catch(() => undefined);
       }
     } else this.onRace?.(m);

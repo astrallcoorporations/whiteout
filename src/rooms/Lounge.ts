@@ -278,7 +278,7 @@ export default class Lounge extends GameRoom<LoungeProtocol> {
     }
     if (!this.players.has(id)) return;
     this.services.notifications
-      .send({ recipientProfileIds: [id], template: 'whiteout-friend', params: { name }, data: room ? { room } : {}, fallbackTitle: 'Whiteout', fallbackBody: text })
+      .send({ recipientProfileIds: [id], template: 'whiteout-friend', params: { name }, data: room ? { room } : {}, fallbackTitle: 'Talonfall', fallbackBody: text })
       .catch((err: unknown) => this.log.warn('push', { err: String(err) }));
   }
 
