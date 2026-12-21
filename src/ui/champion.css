@@ -384,6 +384,17 @@
   opacity: 1;
 }
 
+.rides button:disabled {
+  opacity: 0.35;
+  filter: grayscale(0.5);
+}
+
+.rides small {
+  margin-left: 6px;
+  color: var(--gold);
+  font-size: 14px;
+}
+
 .outfits {
   display: flex;
   align-items: center;

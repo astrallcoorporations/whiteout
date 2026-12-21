@@ -117,6 +117,8 @@ export interface RaceResult {
   online: boolean;
   /** Name of the track this result just opened, if any. */
   opened: string | null;
+  /** This win was the one that earned the reindeer sleigh. */
+  sleigh?: boolean;
 }
 
 export type MenuMove = 'up' | 'down' | 'back' | 'ride';

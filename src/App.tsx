@@ -6,7 +6,7 @@ import { readBoard, type Ranking } from './ranking';
 import { HoldButton } from './ui/HoldButton';
 import { HudView } from './ui/HudView';
 import { EndlessMap, MiniMap } from './ui/MiniMap';
-import { GLIDE, TODAY, TRACKS, nextTrack, trackById, unlocked, type Career } from './tracks';
+import { GLIDE, TODAY, TRACKS, nextTrack, sleighOpen, trackById, unlocked, type Career } from './tracks';
 import { HomeScreen } from './ui/Home';
 import { GameOverScreen, PauseScreen, RaceOverScreen } from './ui/Screens';
 import type { Sound } from './ui/Settings';
@@ -91,6 +91,9 @@ function App() {
   const [cut, setCut] = useState(0);
   const lastState = useRef<GameState>('loading');
   const [ride, setRide] = useState<Ride>('skis');
+  const rideRef = useRef<Ride>('skis');
+  /** The saved career has arrived, so a locked ride can be told from one still loading. */
+  const careerKnown = useRef(false);
   const [sound, setSound] = useState<Sound>(DEFAULT_SOUND);
   const [outfit, setOutfit] = useState(0);
   /** Nothing over the picture, for recording clips. */
@@ -142,8 +145,11 @@ function App() {
       if (level) void game.loaded.then(() => game.setGraphics(level));
     });
     void savedRide().then((saved) => {
-      setRide(saved);
-      game.setRide(saved);
+      // A sleigh saved on this device still has to be earned by this player.
+      const ride = saved === 'sleigh' && careerKnown.current && !sleighOpen(careerRef.current) ? 'skis' : saved;
+      rideRef.current = ride;
+      setRide(ride);
+      game.setRide(ride);
     });
     void Promise.all([savedOutfit(), savedWardrobe()]).then(([saved, w]) => {
       const known = OUTFITS[saved] ? saved : 0;
@@ -171,7 +177,13 @@ function App() {
     game.events.on('ranking', setRanking);
     game.events.on('career', (c) => {
       careerRef.current = c;
+      careerKnown.current = true;
       setCareer(c);
+      if (rideRef.current === 'sleigh' && !sleighOpen(c)) {
+        rideRef.current = 'skis';
+        setRide('skis');
+        game.setRide('skis');
+      }
       // A result arrives while its race is still the one on screen. Only a fresh load picks for you.
       if (lastState.current !== 'playing') setSelected(nextTrack(c).id);
     });
@@ -237,6 +249,7 @@ function App() {
     choose(TRACKS.some((t) => t.id === here) ? nextTrack(careerRef.current).id : here);
   }, [choose]);
   const changeRide = useCallback((next: Ride) => {
+    rideRef.current = next;
     setRide(next);
     saveRide(next);
     gameRef.current?.setRide(next);
@@ -271,7 +284,10 @@ function App() {
       return;
     }
     if (gameState !== 'ready' || online) return;
-    if (move === 'ride') return changeRide(ride === 'skis' ? 'sledge' : 'skis');
+    if (move === 'ride') {
+      const rides: Ride[] = sleighOpen(career) ? ['skis', 'sledge', 'sleigh'] : ['skis', 'sledge'];
+      return changeRide(rides[(rides.indexOf(ride) + 1) % rides.length]!);
+    }
     step(move === 'down' ? 1 : -1);
   };
   const togglePause = useCallback((down: boolean) => {

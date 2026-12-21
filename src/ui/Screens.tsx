@@ -92,6 +92,7 @@ export function RaceOverScreen({ ranking, result, race, onPlay, onMenu, onNext, 
         </ol>
       )}
       {race.opened && <p className="opened">{race.opened} unlocked</p>}
+      {race.sleigh && <p className="opened">Reindeer sleigh unlocked</p>}
       <div className="actions">
         <button type="button" className="cta" onClick={onNext ?? onPlay}>
           {race.online ? 'Next online race' : onNext ? 'Next race' : 'Race again'}
