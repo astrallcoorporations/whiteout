@@ -58,6 +58,9 @@ export class Powder {
             if (m * a < 0.01) discard;
             float lit = clamp(dot(normalize(vec3(p.x, -p.y, 0.7)), normalize(toSun)) * 0.5 + 0.5, 0.0, 1.0);
             vec3 c = mix(vec3(0.56, 0.68, 0.9), vec3(1.15, 1.08, 1.0), lit);
+            // Powder thrown up against the sun glows from behind, brightest where the cloud is thin.
+            float back = pow(clamp(-normalize(toSun).z, 0.0, 1.0), 6.0);
+            c += vec3(1.0, 0.88, 0.7) * back * (0.16 + 0.22 * (1.0 - m));
             gl_FragColor = vec4(c, m * a);
           }`,
       }),
@@ -126,6 +129,99 @@ export class Powder {
       this.look.setXY(i, this.shape[i * 3]! * (1 + age * this.shape[i * 3 + 1]!), Math.min(1, age * 12) * (1 - age) * (1 - age) * 0.85);
     }
     this.pos.needsUpdate = this.look.needsUpdate = true;
+  }
+}
+
+/**
+ * Diamond dust: tiny ice crystals hanging in cold sunlit air. They glint as you pass, mostly when you look toward the
+ * sun. Everything moves on the GPU, so a frame costs one uniform update whatever the count.
+ */
+export class DiamondDust {
+  readonly mesh: THREE.Points;
+  private uniforms: {
+    eye: { value: THREE.Vector3 };
+    time: { value: number };
+    scale: { value: number };
+    strength: { value: number };
+    tint: { value: THREE.Color };
+    sun: { value: THREE.Vector3 };
+  };
+
+  constructor(count: number) {
+    const seeds = new Float32Array(count * 4).map(() => Math.random());
+    const geo = new THREE.BufferGeometry();
+    // Positions are worked out in the shader. This attribute only satisfies three.js.
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+    geo.setAttribute('seed', new THREE.BufferAttribute(seeds, 4));
+    this.uniforms = {
+      eye: { value: new THREE.Vector3() },
+      time: { value: 0 },
+      scale: { value: 600 },
+      strength: { value: 1 },
+      tint: { value: new THREE.Color(1, 1, 1) },
+      sun: { value: SUN_DIR },
+    };
+    this.mesh = new THREE.Points(
+      geo,
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        uniforms: this.uniforms,
+        vertexShader: `
+          attribute vec4 seed;
+          uniform vec3 eye; uniform vec3 sun; uniform float time; uniform float scale;
+          varying float glint; varying float fade;
+          const float BOX = 34.0;
+          void main(){
+            vec3 p = seed.xyz * BOX + vec3(sin(time * 0.31 + seed.w * 6.28) * 0.7, -time * 0.32, cos(time * 0.23 + seed.w * 9.1) * 0.7);
+            p = eye + mod(p - eye + BOX * 0.5, BOX) - BOX * 0.5;
+            vec4 mv = modelViewMatrix * vec4(p, 1.0);
+            gl_Position = projectionMatrix * mv;
+            float d = max(-mv.z, 0.1);
+            float toward = max(dot(normalize(p - eye + vec3(0.0, 1e-3, 0.0)), sun), 0.0);
+            // Each crystal is a flat plate that flashes when it tilts just right.
+            float flash = pow(0.5 + 0.5 * sin(time * (2.5 + seed.w * 4.0) + seed.w * 40.0), 10.0);
+            glint = (0.18 + 1.7 * pow(toward, 3.0)) * (0.25 + flash);
+            fade = smoothstep(0.8, 3.0, d) * (1.0 - smoothstep(BOX * 0.3, BOX * 0.5, d));
+            gl_PointSize = clamp(scale * 0.045 / d, 1.0, 5.0) * (1.0 + flash * 0.8);
+          }`,
+        fragmentShader: `
+          uniform float strength; uniform vec3 tint;
+          varying float glint; varying float fade;
+          void main(){
+            vec2 q = gl_PointCoord * 2.0 - 1.0;
+            float r = dot(q, q);
+            float core = max(0.0, 1.0 - r);
+            float star = max(0.0, 1.0 - abs(q.x * q.y) * 30.0) * max(0.0, 1.0 - sqrt(r));
+            float m = max(core * core, star * 0.7);
+            float a = m * glint * fade * strength;
+            if (a < 0.004) discard;
+            gl_FragColor = vec4(tint * a, a);
+          }`,
+      }),
+    );
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 4;
+  }
+
+  resize(height: number, fov: number) {
+    this.uniforms.scale.value = height / (2 * Math.tan((fov * Math.PI) / 360));
+  }
+
+  update(eye: THREE.Vector3, time: number, sun: THREE.Color, strength: number) {
+    this.uniforms.eye.value.copy(eye);
+    this.uniforms.time.value = time;
+    // Light the crystals with the sun, never brighter than white on its own.
+    const m = Math.max(sun.r, sun.g, sun.b, 1e-3);
+    this.uniforms.tint.value.setRGB(sun.r / m, sun.g / m, sun.b / m);
+    this.uniforms.strength.value = strength;
+    this.mesh.visible = strength > 0.01;
+  }
+
+  dispose() {
+    this.mesh.geometry.dispose();
+    (this.mesh.material as THREE.Material).dispose();
   }
 }
 

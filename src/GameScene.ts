@@ -4,7 +4,7 @@ import { readKeys, type Keys } from './keys';
 import RundotGameAPI from '@series-inc/rundot-game-sdk/api';
 import { Avalanche } from './Avalanche';
 import { AvalancheView } from './AvalancheView';
-import { Afterburner, Shockwave, Debris, Powder, SkiTrail, Snowfall } from './Effects';
+import { Afterburner, Shockwave, Debris, DiamondDust, Powder, SkiTrail, Snowfall } from './Effects';
 import { lineFor, type Moment } from './banter';
 import { Friends } from './Friends';
 import { Jobs } from './jobs';
@@ -110,6 +110,9 @@ const SHADOW_MAPS = !/Android/i.test(navigator.userAgent);
 
 export type Button = 'jump' | 'brake' | 'focus' | 'rage' | 'hit' | 'look';
 
+/** How much diamond dust hangs in the air of each world: clear daylight, aurora night, golden dusk. */
+const DUST = [1, 0.55, 0.8];
+
 const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
 
 function blobShadow(): THREE.Mesh {
@@ -151,6 +154,9 @@ export class GameScene {
   private world!: World;
   private slideView!: AvalancheView;
   private powder!: Powder;
+  private dust: DiamondDust | null = null;
+  /** 1 deep in a tunnel, where there is no sunlit air. */
+  private airDark = 0;
   private snowfall = new Snowfall();
   private debris = new Debris();
   private gold = new GoldView();
@@ -419,7 +425,12 @@ export class GameScene {
     this.slideView = new AvalancheView(lite);
     this.powder = new Powder(lite ? 1300 : 2600);
     this.powder.density = lite ? 0.55 : 1;
-    this.scene.add(this.world.group, this.slideView.group, this.powder.mesh);
+    if (this.dust) {
+      this.scene.remove(this.dust.mesh);
+      this.dust.dispose();
+    }
+    this.dust = new DiamondDust(lite ? 160 : 650);
+    this.scene.add(this.world.group, this.slideView.group, this.powder.mesh, this.dust.mesh);
     this.scene.environment = this.world.environment(this.renderer);
     this.scene.environmentIntensity = 0.45;
     // A tighter box keeps the light version's smaller shadow map sharp around the skier.
@@ -1449,6 +1460,7 @@ export class GameScene {
     const riding = this.state === 'playing' && !p.dead;
     const rush = riding ? Math.min(1, Math.max(0, p.speed - 24) / 36 + (p.overdrive > 0 ? 0.35 : 0)) : 0;
     this.snowfall.update(this.time, eye, p, riding ? 0.018 + rush * 0.07 : 0, rush);
+    this.dust?.update(eye, this.time % 1000, this.sun.color, (1 - this.airDark) * DUST[this.zone % ZONES.length]!);
 
     this.audio.update({
       speed: p.speed * 1.35,
@@ -2854,6 +2866,7 @@ export class GameScene {
   private light() {
     const p = this.skier;
     const look = this.world.look(p.distance);
+    this.airDark = look.inTunnel;
     this.fog.color.copy(look.haze);
     // From up high the whole range stands clear.
     this.fog.near = look.fogNear + this.aloft * (look.fogFar - look.fogNear) * 0.5;
@@ -2988,6 +3001,7 @@ export class GameScene {
     this.baseFov = w < h ? 74 : 56;
     this.camera.updateProjectionMatrix();
     this.powder.resize(ph, this.baseFov + 10);
+    this.dust?.resize(ph, this.baseFov + 10);
   }
 
   /** Render one frame on demand. */
@@ -3066,6 +3080,7 @@ export class GameScene {
     this.beacon.dispose();
     this.audio.dispose();
     this.world.dispose();
+    this.dust?.dispose();
     this.post.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();

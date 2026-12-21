@@ -179,7 +179,23 @@ function snowMaterial(map: THREE.Texture, phone: boolean, time: { value: number 
       .replace('#include <normal_fragment_maps>', `
         vec3 smoothNormal = normal;
         #include <normal_fragment_maps>
-        normal = normalize(mix(normal, rockBump(smoothNormal, -vViewPosition, cliffLight, 0.9), bareRock));`)
+        normal = normalize(mix(normal, rockBump(smoothNormal, -vViewPosition, cliffLight, 0.9), bareRock));
+        #ifndef LITE_SNOW
+          // Wind ripples: low ridges the wind has combed across open powder. Close up only, gone under ski tracks' grain.
+          {
+            vec2 wp = vSnowPos.xz;
+            float ripple = sin(dot(wp, vec2(0.83, 0.56)) * 1.9 + cellNoise(wp * 0.09) * 7.0) * 0.5 + 0.5;
+            ripple *= ripple * (0.35 + 0.65 * cellNoise(wp * 0.045 + 3.0));
+            vec3 vp = -vViewPosition;
+            vec3 rdx = dFdx(vp), rdy = dFdy(vp);
+            vec3 rr1 = cross(rdy, normal), rr2 = cross(normal, rdx);
+            float rdet = dot(rdx, rr1);
+            float rAmount = 0.22 * (1.0 - smoothstep(8.0, 40.0, length(vp))) * (1.0 - bareRock);
+            vec3 bent = abs(rdet) * normal - rAmount * sign(rdet) * (dFdx(ripple) * rr1 + dFdy(ripple) * rr2);
+            // A zero vector would normalize to NaN, and NaN is what made the black box. Keep the old normal then.
+            if (dot(bent, bent) > 1e-24) normal = normalize(bent);
+          }
+        #endif`)
       .replace('#include <opaque_fragment>', `
         vec3 toEye = cameraPosition - vSnowPos;
         float eyeDist = length(toEye);
@@ -206,13 +222,38 @@ function snowMaterial(map: THREE.Texture, phone: boolean, time: { value: number 
         float facing = max(dot(normal, normalize(vViewPosition)), 0.0);
         // Clamped: a hair over 1 would hand pow a negative number, which makes NaN, which the bloom smears into black boxes.
         outgoingLight += vec3(0.06, 0.09, 0.16) * pow(clamp(1.0 - facing, 0.0, 1.0), 3.0) * (1.0 - bareRock);
+        float sunOn = 1.0;
+        #if NUM_DIR_LIGHTS > 0
+          // Light and shade the way snow really takes them. directLight still holds the sun after its shadow test.
+          float sunSeen = clamp(dot(directLight.color, vec3(0.333)) / max(dot(directionalLights[0].color, vec3(0.333)), 1e-3), 0.0, 1.0);
+          sunOn = sunSeen * clamp(dot(normal, sunView), 0.0, 1.0);
+          float onSnow = 1.0 - bareRock;
+          // Shade is lit by the whole blue sky, so it turns cool and clear instead of grey.
+          float inShade = 1.0 - smoothstep(0.0, 0.12, sunOn);
+          outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.84, 0.96, 1.2) + diffuseColor.rgb * vec3(0.0, 0.012, 0.04), inShade * 0.6 * onSnow);
+          // Light bleeds a little way into snow, so the soft edge of every shadow glows warm. A painted touch.
+          float edgeGlow = smoothstep(0.08, 0.4, sunSeen) * (1.0 - smoothstep(0.45, 0.95, sunSeen)) * smoothstep(0.03, 0.12, dot(normal, sunView));
+          outgoingLight += sunTint * vec3(1.0, 0.6, 0.38) * edgeGlow * 0.06 * onSnow;
+          outgoingLight *= mix(vec3(1.0), vec3(1.035, 1.0, 0.965), smoothstep(0.1, 0.5, sunOn) * onSnow);
+        #endif
         // Single ice grains that flash as the view angle changes. Near the camera only.
-        if (eyeDist < 55.0) {
+        #ifdef LITE_SNOW
+          #define GRAIN_REACH 55.0
+        #else
+          #define GRAIN_REACH 80.0
+        #endif
+        if (eyeDist < GRAIN_REACH) {
           vec3 grain = floor(mod(vSnowPos, 48.0) * 13.0);
           float id = fract(sin(dot(grain, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
           float turn = fract(id * 31.0 + dot(eyeDir, vec3(11.0, 5.0, 8.0)));
-          float spark = step(0.979, id) * smoothstep(0.86, 1.0, turn) * (1.0 - eyeDist / 55.0);
-          outgoingLight += spark * 3.0 * (1.0 - bareRock) * sunTint * 0.6;
+          float spark = step(0.979, id) * smoothstep(0.86, 1.0, turn) * (1.0 - eyeDist / GRAIN_REACH);
+          #ifdef LITE_SNOW
+            outgoingLight += spark * 3.0 * (1.0 - bareRock) * sunTint * 0.6;
+          #else
+            // Each grain splits the sun like a tiny prism, and only grains the sun reaches can flash.
+            vec3 prism = 0.55 + 0.45 * cos(6.2831 * (id * 17.0 + vec3(0.0, 0.33, 0.67)));
+            outgoingLight += spark * 3.4 * (1.0 - bareRock) * sunTint * 0.6 * mix(vec3(1.0), prism, 0.45) * (0.25 + 0.75 * smoothstep(0.05, 0.3, sunOn));
+          #endif
         }
         #include <opaque_fragment>`);
   };

@@ -50,6 +50,8 @@ export function skyMesh(uniforms: SkyUniforms, phone: boolean): THREE.Mesh {
         float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
           return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
         float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < OCTAVES; i++){ s += a * noise(p); p = p * 2.03 + 17.0; a *= 0.5; } return s; }
+        // A soft bump. Squared by hand: pow() of a negative number is NaN on the GPU.
+        float bell(float x){ return exp(-x * x); }
 
         void main(){
           vec3 v = normalize(d);
@@ -60,7 +62,7 @@ export function skyMesh(uniforms: SkyUniforms, phone: boolean): THREE.Mesh {
           vec3 sunCol = mix(vec3(1.0, 0.66, 0.36), vec3(0.6, 0.78, 1.0), aurora);
 
           // The last of the sunset burns along the horizon under the northern lights.
-          float west = max(dot(normalize(v.xz), normalize(sun.xz)), 0.0);
+          float west = max(dot(normalize(v.xz + vec2(1e-5)), normalize(sun.xz)), 0.0);
           c = mix(c, mix(vec3(0.72, 0.16, 0.34), vec3(1.0, 0.42, 0.14), exp(-h * 14.0)), aurora * exp(-h * 6.5) * (0.12 + 0.75 * west * west));
 
           // Stars sit behind everything else.
@@ -71,6 +73,18 @@ export function skyMesh(uniforms: SkyUniforms, phone: boolean): THREE.Mesh {
             float dot_ = smoothstep(0.35, 0.0, length(fract(g) - 0.5));
             c += vec3(0.8, 0.9, 1.0) * step(0.972, s) * dot_ * tw * aurora * smoothstep(0.02, 0.25, v.y) * 1.6;
           }
+
+          // Cold clear air brightens into a pale band just above the horizon.
+          c += mix(haze, vec3(1.0), 0.4) * exp(-h * 28.0) * 0.07 * (1.0 - aurora);
+
+          // Ice crystals in the high air: a faint ring 22 degrees around the sun, red on the inside edge,
+          // and two sun dogs either side of it at the sun's own height.
+          float ang = acos(clamp(dot(v, sun), -1.0, 1.0));
+          vec3 halo = vec3(bell((ang - 0.376) / 0.011), bell((ang - 0.385) / 0.013), bell((ang - 0.395) / 0.016));
+          float dogs = bell((v.y - sun.y) / 0.018) * bell((ang - 0.4) / 0.022);
+          vec3 dogCol = vec3(1.0, 0.82, 0.62) + 0.35 * vec3(bell((ang - 0.39) / 0.01), 0.0, -bell((ang - 0.42) / 0.012));
+          float crystals = (1.0 - aurora) * (1.0 - embers * 0.7) * smoothstep(-0.05, 0.05, v.y);
+          c += (halo * vec3(1.0, 0.95, 0.9) * 0.06 + dogCol * dogs * 0.32) * crystals;
 
           c += sunCol * (pow(a, 7.0) * 0.35 + pow(a, 60.0) * 0.5);
           c += mix(vec3(1.0, 0.93, 0.8), vec3(0.85, 0.93, 1.0), aurora) * smoothstep(0.9985, 0.9994, a) * 7.0;
@@ -83,6 +97,8 @@ export function skyMesh(uniforms: SkyUniforms, phone: boolean): THREE.Mesh {
             float thick = smoothstep(0.55, 0.95, f * 0.6 + w * 0.5);
             vec3 lit = mix(vec3(1.05) * mix(haze, vec3(1.0), 0.55), haze * 0.75 + mid * 0.25, thick);
             lit += sunCol * pow(a, 5.0) * 0.7;
+            // Thin edges of cloud near the sun light up silver.
+            lit += sunCol * (1.0 - thick) * pow(a, 3.0) * 0.55 * (1.0 - aurora);
             lit = mix(lit, mix(top * 2.2, glow * 0.7, 0.25 + 0.5 * (1.0 - h)), max(embers * 0.75, aurora * 0.85));
             c = mix(c, lit, cloud * mix(0.82, 0.3, aurora));
 
@@ -181,11 +197,17 @@ export function mountainRing(uniforms: SkyUniforms): THREE.Mesh {
           float lit = max(dot(m, sun), 0.0);
           vec3 warm = mix(vec3(1.25, 0.92, 0.7), vec3(0.4, 0.6, 1.0), aurora);
           c *= mid * 0.62 + 0.1 + warm * lit * 0.85;
+          // Snow in shade on the far faces turns sky blue; faces turned to the sun catch a warm glow.
+          c = mix(c, c * vec3(0.84, 0.96, 1.18), (1.0 - smoothstep(0.0, 0.35, lit)) * cap * 0.55);
+          c += warm * snow * pow(lit, 5.0) * cap * 0.14 * (1.0 - aurora);
           c += glow * embers * smoothstep(0.35, 0.0, abs(m.y)) * 0.06;
           // Distance haze, thick in the valley and thin at the summits.
           float far = length(w.xz);
           float mist = mix(0.94, 0.34, smoothstep(-110.0, 120.0, w.y)) + (far - 540.0) * 0.0009;
-          c = mix(c, haze, clamp(mist, 0.0, 1.0));
+          // The air between here and there glows warm toward the sun and cools away from it, like the fog nearby.
+          float toward = pow(max(dot(normalize(w), sun), 0.0), 4.0);
+          vec3 air = mix(haze * vec3(0.94, 0.98, 1.05), haze * vec3(1.04, 1.0, 0.94) + warm * 0.08 * (1.0 - aurora), toward);
+          c = mix(c, air, clamp(mist, 0.0, 1.0));
           gl_FragColor = vec4(c, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
