@@ -1069,6 +1069,20 @@ export class Skier {
     if (this.skin_) {
       const look = this.ragdoll ? this.look.copy(j.head).sub(j.chest).normalize() : this.look;
       this.skin_.update(j, look, this.ragdoll ? null : [this.skis[0]!.quaternion, this.skis[1]!.quaternion]);
+      // The real model's head sits well above the stick body's head joint, so a hat placed on that joint ends up
+      // buried in the jacket. Put it on the top of the model's own head instead.
+      if (this.hat && this.skin_.crown(tmpA, tmpB)) {
+        const fit = HATS[this.hatOn]!;
+        this.group.updateMatrixWorld();
+        const aboveWorld = tmpB.multiplyScalar(0.1).add(tmpA);
+        const top = this.group.worldToLocal(tmpA.clone());
+        const up = this.group.worldToLocal(aboveWorld.clone()).sub(top).normalize();
+        const right = tmpB.copy(j.shR).sub(j.shL);
+        right.addScaledVector(up, -right.dot(up)).normalize();
+        basis.makeBasis(right, up, tmpC.crossVectors(right, up));
+        this.hat.quaternion.setFromRotationMatrix(basis);
+        this.hat.position.copy(top).addScaledVector(up, -fit.crown).addScaledVector(tmpC, fit.back);
+      }
       this.placePoles();
       return;
     }

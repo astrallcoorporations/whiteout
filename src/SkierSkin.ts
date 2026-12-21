@@ -187,6 +187,22 @@ export class SkierSkin {
     for (const n of ['LeftHand', 'RightHand']) this.rest.get(n)?.bone.scale.setScalar(0.001);
   }
 
+  private crownBones: [THREE.Object3D, THREE.Object3D] | null | undefined;
+
+  /** The top of this model's own head, and which way is up out of it, in world space. False if the rig has no head. */
+  crown(top: THREE.Vector3, up: THREE.Vector3): boolean {
+    if (this.crownBones === undefined) {
+      const head = this.root.getObjectByName('Head');
+      const end = this.root.getObjectByName('head_end');
+      this.crownBones = head && end ? [head, end] : null;
+    }
+    if (!this.crownBones) return false;
+    this.crownBones[1].getWorldPosition(top);
+    this.crownBones[0].getWorldPosition(up);
+    up.subVectors(top, up).normalize();
+    return true;
+  }
+
   hideHead(hidden: boolean) {
     // Seen from inside, a cut-open body is a horror show. Skier draws clean arms and legs instead, and this one only casts the shadow.
     if (this.eyes) this.eyes.value = 0;
