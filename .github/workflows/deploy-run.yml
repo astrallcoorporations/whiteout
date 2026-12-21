@@ -1,0 +1,71 @@
+# Deploys Talonfall to RUN.world.
+# Needs the repo secret RUNDOT_API_KEY (made with: rundot game api-keys create --label "GitHub Actions").
+#
+# How to deploy:
+#   push a commit to the branch run-deploy  -> private build, share link in the log
+#   push a commit to the branch run-live    -> public build, live on RUN
+# Pushes to any other branch never deploy.
+name: Deploy to RUN
+
+on:
+  push:
+    branches: [run-deploy, run-live]
+  workflow_dispatch:
+    inputs:
+      public:
+        description: Make it live on RUN (public)
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-run
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PUBLIC: ${{ github.ref_name == 'run-live' || inputs.public == true }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Check the deploy key is set
+        env:
+          RUNDOT_API_KEY: ${{ secrets.RUNDOT_API_KEY }}
+        run: |
+          if [ -z "$RUNDOT_API_KEY" ]; then
+            echo "::error::Add the RUNDOT_API_KEY secret first (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+
+      - name: Install
+        run: npm ci
+
+      - name: Install RUN CLI
+        run: |
+          curl -fsSL https://github.com/series-ai/rundot-cli-releases/releases/latest/download/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        run: npm run build
+
+      - name: Log in to RUN
+        env:
+          RUNDOT_API_KEY: ${{ secrets.RUNDOT_API_KEY }}
+        run: rundot login --api-key "$RUNDOT_API_KEY"
+
+      - name: Deploy
+        run: |
+          if [ "$PUBLIC" = "true" ]; then
+            echo "Deploying PUBLIC build"
+            rundot deploy --public
+          else
+            echo "Deploying PRIVATE build (share link below)"
+            rundot deploy
+          fi
