@@ -367,3 +367,43 @@ export function laneFloor(r: Shortcut, s: number, rim: (x: number, z: number) =>
   const x = laneX(r, s);
   return rim(x, -s);
 }
+
+/** Spots for boost snow down the floor of each lane, as top edges in metres down the hill. */
+function padSpots(r: Shortcut): number[] {
+  const out: number[] = [];
+  const along = (u: number) => r.enter + (r.exit - r.enter) * u;
+  if (r.kind === 'treeline') {
+    // In each tree gap, where the lane is out on its own through the bank.
+    for (let s = r.s0 + 20; s < r.s1 - 20; s += 1) {
+      const apart = Math.abs(swingOf(r, s)) > 20;
+      if (apart && (out.length === 0 || s - out[out.length - 1]! > 50)) out.push(s);
+    }
+  } else if (r.kind === 'kicker') {
+    // Past where a good flight lands, so the landing carries on into them.
+    for (const u of [0.62, 0.82]) out.push(Math.max(r.lip + 75, along(u)));
+  } else if (r.kind === 'cliff') {
+    // On the gully floor once the drop has landed you.
+    for (const u of [0.5, 0.75]) out.push(Math.max(r.ledge + 45, along(u)));
+  } else {
+    // Down the ice under the roof: the quickest line in the game.
+    for (const u of [0.35, 0.7]) out.push(Math.max(r.curtain + 14, along(u)));
+  }
+  return out.filter((s, i, a) => s < r.exit - 10 && (i === 0 || s - a[i - 1]! > 12));
+}
+
+/** Boost snow in the lanes whose streaks start in a chunk, in the shape the boost snow module takes. */
+export function lanePads(
+  chunk: number,
+  len: number,
+  power: number,
+): { id: string; s: number; x: number; power: number }[] {
+  const out: { id: string; s: number; x: number; power: number }[] = [];
+  const from = chunk * len;
+  for (const r of routesBetween(from - 400, from + len + 400)) {
+    padSpots(r).forEach((s, i) => {
+      if (s >= from && s < from + len)
+        out.push({ id: `route${r.id}:${i}`, s, x: laneX(r, s + 4), power });
+    });
+  }
+  return out;
+}
