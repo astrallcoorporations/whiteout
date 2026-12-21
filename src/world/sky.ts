@@ -57,7 +57,8 @@ export function skyMesh(uniforms: SkyUniforms, phone: boolean): THREE.Mesh {
           vec3 v = normalize(d);
           float h = max(v.y, 0.0);
           float a = max(dot(v, sun), 0.0);
-          vec3 c = mix(haze, mid, smoothstep(0.0, 0.3, h));
+          // Clear alpine sky: it leaves the pale horizon quickly and turns a deep, clean blue, as in Steep.
+          vec3 c = mix(haze, mid, smoothstep(0.0, 0.2, h));
           c = mix(c, top, smoothstep(0.18, 0.85, h));
           vec3 sunCol = mix(vec3(1.0, 0.66, 0.36), vec3(0.6, 0.78, 1.0), aurora);
 
@@ -100,7 +101,7 @@ export function skyMesh(uniforms: SkyUniforms, phone: boolean): THREE.Mesh {
             // Thin edges of cloud near the sun light up silver.
             lit += sunCol * (1.0 - thick) * pow(a, 3.0) * 0.9 * (1.0 - aurora);
             lit = mix(lit, mix(top * 2.2, glow * 0.7, 0.25 + 0.5 * (1.0 - h)), max(embers * 0.75, aurora * 0.85));
-            c = mix(c, lit, cloud * mix(0.82, 0.3, aurora));
+            c = mix(c, lit, cloud * mix(0.62, 0.3, aurora));
 
             // Curtains of light, folded by two slow waves.
             if (aurora > 0.01) {
