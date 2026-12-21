@@ -607,6 +607,36 @@ export class SkiAudio {
     });
   }
 
+  /** The nosedive save window opening: a rising tick that says now. */
+  saveCue(): void {
+    this.safe(() => {
+      this.tone(midi(84), 0, 0.08, 0.1, { type: 'square', slide: 1.5, cutoff: 3000 });
+      this.tone(midi(91), 0.07, 0.12, 0.09, { type: 'square', slide: 1.2, cutoff: 3000 });
+    });
+  }
+
+  /** A saved nosedive turning into 400 km/h: a deep boom, then the air tearing. */
+  sonic(): void {
+    this.safe(() => {
+      this.duck(0.5, 0.4);
+      this.tone(55, 0, 0.9, 0.6, { type: 'sine', slide: 0.4 });
+      this.burst(0.08, 0.4, 3000, { type: 'highpass' });
+      this.burst(1.2, 0.3, 900, { type: 'bandpass', sweep: 5200, attack: 0.04, q: 0.6 });
+      for (const m of [43, 50, 55, 62, 67]) this.tone(midi(m), 0.03, 0.9, 0.05, { type: 'sawtooth', cutoff: 2400 });
+    });
+  }
+
+  /** Through lake ice into the water, or back up out of it. */
+  splash(big = 1): void {
+    const k = clamp01(big);
+    this.safe(() => {
+      this.burst(0.5 + k * 0.3, 0.35 + k * 0.15, 700, { sweep: 220, attack: 0.01 });
+      this.burst(0.25, 0.22, 2400, { type: 'bandpass', sweep: 900, q: 0.8 });
+      this.tone(70, 0, 0.4, 0.3 + k * 0.2, { type: 'sine', slide: 0.5 });
+      for (let i = 0; i < 6; i++) this.tone(600 + Math.random() * 1400, 0.08 + i * 0.05, 0.06, 0.035, { pan: Math.random() * 1.6 - 0.8, slide: 1.6 });
+    });
+  }
+
   rage(): void {
     this.safe(() => {
       this.duck(0.4, 0.25);

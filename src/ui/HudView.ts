@@ -140,6 +140,13 @@ export class HudView {
       this.text('trickPoints', `+${Math.round(t.trickPoints).toLocaleString()}`);
     }
 
+    this.attr('dive', t.dive.cue);
+    this.attr('flung', t.dive.fling > 0.05 ? 'yes' : 'no');
+    if (t.dive.cue === 'save') {
+      // The ring closes in on the button as the snow comes up. Inside the last third is perfect.
+      this.style('diveRing', 'transform', `scale(${(2.2 - 1.2 * t.dive.timing).toFixed(3)})`);
+      this.attr('diveTiming', t.dive.timing > 0.67 ? 'perfect' : 'early');
+    }
     this.updateLetters(t);
     this.updateDanger(t);
     this.updateCallout(t);
