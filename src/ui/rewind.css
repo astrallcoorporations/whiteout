@@ -1,0 +1,215 @@
+/*
+ * Rewind, near misses and the T-A-L-O-N letters. Frosted cards and dark plates to match steep.css, loaded after it.
+ */
+
+/* --- T-A-L-O-N: five letters under the top bar, lit gold one big trick at a time --- */
+
+.letters {
+  position: absolute;
+  top: calc(var(--edge) * 0.7 + 52px + var(--top));
+  left: 50%;
+  display: flex;
+  gap: 4px;
+  transform: translateX(-50%);
+  visibility: hidden;
+}
+
+.hud[data-state='playing'][data-phase='run'] .letters,
+.hud[data-state='playing'][data-phase='finish'] .letters {
+  visibility: visible;
+}
+
+.hud[data-letters='off'] .letters,
+.hud[data-cine='yes'] .letters {
+  visibility: hidden !important;
+}
+
+.letters b {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 28px;
+  background: var(--night, rgba(8, 14, 30, 0.58));
+  clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+  color: rgba(255, 255, 255, 0.32);
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1;
+  text-shadow: none;
+  transition: background 160ms, color 160ms;
+}
+
+.hud[data-letters='1'] .letters b:nth-child(-n + 1),
+.hud[data-letters='2'] .letters b:nth-child(-n + 2),
+.hud[data-letters='3'] .letters b:nth-child(-n + 3),
+.hud[data-letters='4'] .letters b:nth-child(-n + 4),
+.hud[data-letters='talon'] .letters b {
+  background: var(--frost, rgba(246, 249, 255, 0.86));
+  color: #a8740a;
+}
+
+/* Spelled: the whole word burns for the rest of the run. */
+.hud[data-letters='talon'] .letters b {
+  background: var(--gold, #ffcf3a);
+  color: var(--ink);
+  animation: talon-burn 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes talon-burn {
+  from {
+    filter: brightness(1);
+  }
+  to {
+    filter: brightness(1.25) drop-shadow(0 0 6px rgba(255, 190, 60, 0.9));
+  }
+}
+
+/* --- Near miss: a small gold plate that jumps up and fades -------------------------- */
+
+.near {
+  position: absolute;
+  top: 31%;
+  left: 50%;
+  transform: translateX(-50%);
+  opacity: 0;
+  transition: opacity 160ms;
+}
+
+.hud[data-near='on'] .near {
+  opacity: 1;
+}
+
+.near span {
+  display: block;
+  padding: 6px 20px 7px;
+  background: var(--night, rgba(8, 14, 30, 0.58));
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  color: var(--gold, #ffcf3a);
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* --- Rewind: a frosted card after a crash, and the tape effect while it runs ------- */
+
+.rewind {
+  position: absolute;
+  bottom: calc(28% + var(--bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  visibility: hidden;
+}
+
+.hud[data-state='playing'][data-rewind='ready'] .rewind {
+  visibility: visible;
+  animation: rewind-in 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+@keyframes rewind-in {
+  from {
+    transform: translateX(-50%) scale(0.7);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(-50%) scale(1);
+    opacity: 1;
+  }
+}
+
+.rewind-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 10px 26px 11px;
+  border: 0;
+  border-left: 4px solid var(--gold, #ffcf3a);
+  background: var(--frost, rgba(246, 249, 255, 0.86));
+  color: var(--ink) !important;
+  text-shadow: none !important;
+  font-size: 24px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 8px 30px rgba(6, 12, 30, 0.22);
+  pointer-events: auto;
+}
+
+.rewind-btn:active,
+.rewind-btn.held {
+  transform: scale(0.95);
+}
+
+.rewind-btn svg {
+  width: 26px;
+  height: 26px;
+  fill: currentColor;
+}
+
+.rewind-btn kbd {
+  padding: 2px 8px;
+  background: var(--ink);
+  color: #ffffff;
+  font: inherit;
+  font-size: 18px;
+}
+
+.rewind-btn small {
+  color: #a8740a;
+  font-size: 16px;
+  letter-spacing: 0.12em;
+}
+
+[data-mode='phone'] .rewind-btn {
+  min-height: 64px;
+  font-size: 28px;
+}
+
+/* The tape running back: cold tint and rolling scan lines over everything. */
+.tape {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background:
+    repeating-linear-gradient(0deg, rgba(180, 220, 255, 0.09) 0 2px, transparent 2px 6px),
+    linear-gradient(180deg, rgba(60, 110, 200, 0.28), rgba(20, 40, 90, 0.32));
+  transition: opacity 120ms;
+}
+
+.tape::after {
+  content: '\25C0\25C0  Rewind';
+  position: absolute;
+  top: 12%;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #ffffff;
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.hud[data-rewind='running'] .tape {
+  opacity: 1;
+  animation: tape-roll 0.25s linear infinite;
+}
+
+@keyframes tape-roll {
+  from {
+    background-position: 0 0, 0 0;
+  }
+  to {
+    background-position: 0 -12px, 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud[data-rewind='running'] .tape,
+  .hud[data-letters='talon'] .letters b {
+    animation: none;
+  }
+}

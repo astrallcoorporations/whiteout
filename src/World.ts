@@ -513,6 +513,14 @@ export class World {
     this.dirty = true;
   }
 
+  /** Stand a hidden obstacle back up: a rewind went back to before it was smashed. */
+  show(obstacleId: string): void {
+    if (!this.hidden.delete(obstacleId)) return;
+    const piece = this.features.get(obstacleId);
+    if (piece) piece.visible = true;
+    this.dirty = true;
+  }
+
   restore(): void {
     this.hidden.clear();
     for (const [key, g] of this.features) if (key.startsWith('curtain:')) g.visible = true;

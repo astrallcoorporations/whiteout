@@ -49,6 +49,7 @@ const CONTROLS: Record<Exclude<Device, 'laptop'>, [string, ReactNode][]> = {
     ['Pull off', 'Hold Kick'],
     ['Tricks', 'Hold Jump in the air'],
     ['Adrenaline', 'Tap the bar when it is full'],
+    ['Rewind', 'Tap Rewind after a crash'],
   ],
   controller: [
     ['Steer', 'Left stick'],
@@ -59,6 +60,7 @@ const CONTROLS: Record<Exclude<Device, 'laptop'>, [string, ReactNode][]> = {
     ['Kick', <><Key>LB</Key><Key>RB</Key>tap</>],
     ['Pull off', <><Key>LB</Key><Key>RB</Key>hold</>],
     ['Tricks', <><Key>A</Key>hold in the air</>],
+    ['Rewind', <><Key>X</Key>after a crash</>],
   ],
 };
 
@@ -81,6 +83,7 @@ const KEYBOARD: [string, [Move, string][], string][] = [
   ['Focus', [['KeyF', 'Focus']], 'slows time'],
   ['Look back', [['KeyB', 'Look back']], ''],
   ['Camera', [['KeyC', 'Switch camera']], ''],
+  ['Rewind', [['KeyZ', 'Rewind']], 'after a crash'],
 ];
 
 /** Press a key on screen, then the one you want instead. */
