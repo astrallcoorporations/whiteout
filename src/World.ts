@@ -186,11 +186,13 @@ function snowMaterial(map: THREE.Texture, phone: boolean, rich: boolean, time: {
             vec2 wp = vSnowPos.xz;
             float ripple = sin(dot(wp, vec2(0.83, 0.56)) * 1.9 + cellNoise(wp * 0.09) * 7.0) * 0.5 + 0.5;
             ripple *= ripple * (0.35 + 0.65 * cellNoise(wp * 0.045 + 3.0));
+            // Broad wind-carved swells under the fine ripples, so the snow keeps its shape further off.
+            ripple += cellNoise(wp * 0.16 + 7.0) * 0.6 + cellNoise(wp * 0.37 + 2.0) * 0.25;
             vec3 vp = -vViewPosition;
             vec3 rdx = dFdx(vp), rdy = dFdy(vp);
             vec3 rr1 = cross(rdy, normal), rr2 = cross(normal, rdx);
             float rdet = dot(rdx, rr1);
-            float rAmount = 0.55 * (1.0 - smoothstep(10.0, 65.0, length(vp))) * (1.0 - bareRock);
+            float rAmount = 0.55 * (1.0 - smoothstep(12.0, 90.0, length(vp))) * (1.0 - bareRock);
             vec3 bent = abs(rdet) * normal - rAmount * sign(rdet) * (dFdx(ripple) * rr1 + dFdy(ripple) * rr2);
             // A zero vector would normalize to NaN, and NaN is what made the black box. Keep the old normal then.
             if (dot(bent, bent) > 1e-24) normal = normalize(bent);
