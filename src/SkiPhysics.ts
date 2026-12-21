@@ -912,7 +912,7 @@ export class SkiPhysics {
         : (this.drifting ? GRIP_DRIFT : this.braking || this.sled ? GRIP : CARVE_GRIP) * snow.grip * bite * (1 - this.release * 0.3) * this.footing();
       const hold = (grip / Math.max(8, flat)) * dt;
       // A sledge follows its nose loosely, and on ice it hardly follows at all: the tail steps out and you ride it.
-      const track = this.drifting ? (this.sled ? 3.4 : 4.6) : (this.heavy ? 4.6 : this.sled ? 7.5 / runners.slide + Math.abs(this.heel) * 2 : 28) + this.carve * 3;
+      const track = this.drifting ? (this.sled ? 3.4 : 4.6) : (this.heavy ? 6 : this.sled ? 7.5 / runners.slide + Math.abs(this.heel) * 2 : 28) + this.carve * 3;
       const loose = this.sledge ? (this.drifting && this.icy ? 0.45 : 1) : this.icy ? 0.3 : 1;
       const want = wrapAngle(this.yaw - heading) * Math.min(1, track * (this.drifting || this.sled ? loose : snow.track) * dt);
       const turned = heading + Math.max(-hold, Math.min(hold, want));
