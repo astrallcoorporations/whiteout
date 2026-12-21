@@ -7,7 +7,7 @@
   "maxDurationSec": 3600,
   "modes": {
     "default": { "displayName": "Outrun the avalanche" },
-    "today": { "displayName": "Today's race" }
+    "today": { "displayName": "Daily challenge" }
   },
   "periods": {
     "alltime": { "displayName": "All time", "type": "alltime" },

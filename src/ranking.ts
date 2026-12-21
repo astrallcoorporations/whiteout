@@ -1,4 +1,6 @@
 import RundotGameAPI from '@series-inc/rundot-game-sdk/api';
+import { cleanName, playerName } from './player';
+import { TODAY, dayNumber } from './tracks';
 
 /** Boards, as named in rundot/leaderboard.config.json. Both reset every UTC day. */
 export type Board = 'default' | 'today';
@@ -14,6 +16,8 @@ export interface Ranking {
   board: Board;
   rank: number | null;
   top: RankRow[];
+  /** Everyone on the board today. */
+  total: number;
 }
 
 const MIN_DURATION = 10; // seconds; the board rejects shorter runs
@@ -37,7 +41,8 @@ let timer = 0;
 
 async function send(board: Board, entry: Entry): Promise<void> {
   lastSubmit = performance.now();
-  const sent = await RundotGameAPI.leaderboard.submitScore({ score: entry.score, duration: Math.round(entry.duration), mode: board });
+  const name = playerName();
+  const sent = await RundotGameAPI.leaderboard.submitScore({ score: entry.score, duration: Math.round(entry.duration), mode: board, ...(name ? { metadata: { name } } : {}) });
   if (sent.accepted) posted[board] = Math.max(posted[board], entry.score);
 }
 
@@ -60,9 +65,11 @@ async function read(board: Board): Promise<Ranking> {
   return {
     board,
     rank: page.playerRank,
+    total: page.totalEntries ?? page.entries.length,
     top: page.entries.slice(0, 5).map((e, i) => ({
       rank: e.rank ?? i + 1,
-      name: e.username,
+      // The name picked in game rides along with the score. Older entries only have the RUN name.
+      name: cleanName(String(e.metadata?.['name'] ?? '')) || e.username,
       score: e.score,
       you: e.rank !== null && e.rank === page.playerRank,
     })),
@@ -81,7 +88,9 @@ export async function readBoard(board: Board): Promise<Ranking | null> {
 export async function rankRun(board: Board, score: number, duration: number): Promise<Ranking | null> {
   try {
     const entry = { score: Math.floor(score), duration };
-    if (duration >= MIN_DURATION && entry.score > Math.max(posted[board], waiting[board]?.score ?? 0)) {
+    // Past midnight UTC the board has moved on to a new track, so yesterday's time stays off it.
+    const stale = board === 'today' && TODAY.id !== `daily-${dayNumber()}`;
+    if (!stale && duration >= MIN_DURATION && entry.score > Math.max(posted[board], waiting[board]?.score ?? 0)) {
       if (performance.now() - lastSubmit > COOLDOWN) await send(board, entry);
       else {
         waiting[board] = entry;

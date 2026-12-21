@@ -1,4 +1,5 @@
 import type { DailyJobs } from './jobs';
+import type { DailyState } from './daily';
 import type { FriendList, Ping } from './Friends';
 import type { Lobby } from './Online';
 import type { Ranking } from './ranking';
@@ -127,6 +128,8 @@ export interface RaceResult {
   hunt?: { escaped: boolean; dodged: number; close: number; distance: number; length: number };
   /** This win was the one that earned the reindeer sleigh. */
   sleigh?: boolean;
+  /** Today's track finished: the daily streak, and whether this run added to it. */
+  streak?: { days: number; extended: boolean };
 }
 
 export type MenuMove = 'up' | 'down' | 'back' | 'ride';
@@ -147,6 +150,7 @@ export type GameEventMap = {
   friends: FriendList;
   ping: Ping;
   jobs: DailyJobs;
+  daily: DailyState;
 };
 
 type Handler<T> = (data: T) => void;
