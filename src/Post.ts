@@ -133,13 +133,13 @@ const LensShader = {
       }
       col += glowSum * vec3(1.06, 0.98, 0.86) * 0.05;
 
-      // Grade: heavy contrast, rich colour, steel-blue shadows under amber light, and a little film grain.
+      // Grade: heavy contrast, steel-blue shadows under amber light, and a little film grain.
       col = min(col, vec3(1.0));
       float l = dot(col, vec3(0.299, 0.587, 0.114));
-      // Clear mountain air: rich colour, the sky a deep blue. Clamped so the curve below never sees more than white.
-      col = clamp(mix(vec3(l), col, 1.15), 0.0, 1.0);
+      // A touch more colour than neutral. The shade is blue enough already; more would push it to navy.
+      col = clamp(mix(vec3(l), col, 1.03), 0.0, 1.0);
       col = mix(col, col * col * (3.0 - 2.0 * col), 0.5);
-      col += mix(vec3(-0.05, -0.008, 0.065), vec3(0.03, 0.014, -0.022), l);
+      col += mix(vec3(-0.012, 0.004, 0.022), vec3(0.03, 0.014, -0.02), l);
       col += (hash(gl_FragCoord.xy * 0.71 + time) - 0.5) * 0.02;
       // Golden hour: everything facing away from the sun falls to silhouette, and the air itself turns amber.
       if (golden > 0.004) {
