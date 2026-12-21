@@ -129,3 +129,72 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
+
+/* --- Pause and options, Steep's options screen: a dark column of tabs, a frosted panel beside it ---------- */
+
+.pause {
+  background: linear-gradient(90deg, rgba(8, 14, 30, 0.9) 0, rgba(8, 14, 30, 0.82) 34%, rgba(8, 14, 30, 0.38) 100%);
+}
+
+.pause h2 {
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.pause .row {
+  margin-bottom: 6px;
+  padding: 0 18px;
+  border: 0;
+  border-left: 4px solid transparent;
+  background: rgba(255, 255, 255, 0.07);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transition: background 120ms, color 120ms, border-color 120ms;
+}
+
+.pause .row:hover,
+.pause .row:focus-visible {
+  border-left-color: var(--color-secondary);
+  background: rgba(246, 249, 255, 0.92);
+  color: #0b1428 !important;
+  text-shadow: none;
+}
+
+.pause .settings {
+  padding: 22px 28px 18px;
+  background: rgba(246, 249, 255, 0.88);
+  border-top: 3px solid var(--color-secondary);
+  color: #0b1428;
+  text-shadow: none;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 16px 50px rgba(4, 8, 20, 0.35);
+}
+
+.pause .settings .volume span,
+.pause .settings dt,
+.pause .settings h3 {
+  font-size: 0.8em;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.pause .settings button {
+  color: #0b1428;
+  text-shadow: none;
+}
+
+.pause .settings .volume input::-webkit-slider-runnable-track {
+  height: 3px;
+  background: rgba(11, 20, 40, 0.28);
+}
+
+.pause .settings .volume input::-moz-range-track {
+  height: 3px;
+  background: rgba(11, 20, 40, 0.28);
+}
+
+.pause .settings .volume input::-webkit-slider-thumb {
+  margin-top: -11.5px;
+}
