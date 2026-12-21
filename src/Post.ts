@@ -101,7 +101,7 @@ const LensShader = {
         }
         float reach = length(toSun * vec2(aspect, 1.0));
         float glow = exp(-reach * 2.1);
-        col += sunColor * sun.z * (shafts * 0.035 * exp(-reach * 1.1) + glow * 0.2);
+        col += sunColor * sun.z * (shafts * 0.09 * exp(-reach * 1.1) + glow * 0.3);
         vec2 ghost = (vec2(0.5) - sun.xy) * 0.55 + 0.5;
         float ring = length((vUv - ghost) * vec2(aspect, 1.0));
         col += sunColor.bgr * sun.z * smoothstep(0.07, 0.05, ring) * 0.035;
@@ -133,12 +133,13 @@ const LensShader = {
       }
       col += glowSum * vec3(1.06, 0.98, 0.86) * 0.05;
 
-      // Grade: heavy contrast, held-back colour, steel-blue shadows under amber light, and a little film grain.
+      // Grade: heavy contrast, rich colour, steel-blue shadows under amber light, and a little film grain.
       col = min(col, vec3(1.0));
       float l = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(vec3(l), col, 0.94);
+      // Clear mountain air: rich colour, the sky a deep blue. Clamped so the curve below never sees more than white.
+      col = clamp(mix(vec3(l), col, 1.15), 0.0, 1.0);
       col = mix(col, col * col * (3.0 - 2.0 * col), 0.5);
-      col += mix(vec3(-0.022, 0.0, 0.034), vec3(0.03, 0.013, -0.018), l);
+      col += mix(vec3(-0.05, -0.008, 0.065), vec3(0.03, 0.014, -0.022), l);
       col += (hash(gl_FragCoord.xy * 0.71 + time) - 0.5) * 0.02;
       // Golden hour: everything facing away from the sun falls to silhouette, and the air itself turns amber.
       if (golden > 0.004) {

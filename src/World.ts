@@ -134,7 +134,7 @@ function snowTexture(size: number): THREE.CanvasTexture {
   return tex;
 }
 
-function snowMaterial(map: THREE.Texture, phone: boolean, time: { value: number }, rock: { value: THREE.Texture }): THREE.MeshStandardMaterial | THREE.MeshLambertMaterial {
+function snowMaterial(map: THREE.Texture, phone: boolean, rich: boolean, time: { value: number }, rock: { value: THREE.Texture }): THREE.MeshStandardMaterial | THREE.MeshLambertMaterial {
   // Snow covers most of the screen, so the light version uses the cheapest lit material there is.
   if (phone) map.anisotropy = 4;
   const mat = phone
@@ -180,7 +180,7 @@ function snowMaterial(map: THREE.Texture, phone: boolean, time: { value: number 
         vec3 smoothNormal = normal;
         #include <normal_fragment_maps>
         normal = normalize(mix(normal, rockBump(smoothNormal, -vViewPosition, cliffLight, 0.9), bareRock));
-        #ifndef LITE_SNOW
+        #ifdef RICH_SNOW
           // Wind ripples: low ridges the wind has combed across open powder. Close up only, gone under ski tracks' grain.
           {
             vec2 wp = vSnowPos.xz;
@@ -190,7 +190,7 @@ function snowMaterial(map: THREE.Texture, phone: boolean, time: { value: number 
             vec3 rdx = dFdx(vp), rdy = dFdy(vp);
             vec3 rr1 = cross(rdy, normal), rr2 = cross(normal, rdx);
             float rdet = dot(rdx, rr1);
-            float rAmount = 0.22 * (1.0 - smoothstep(8.0, 40.0, length(vp))) * (1.0 - bareRock);
+            float rAmount = 0.55 * (1.0 - smoothstep(10.0, 65.0, length(vp))) * (1.0 - bareRock);
             vec3 bent = abs(rdet) * normal - rAmount * sign(rdet) * (dFdx(ripple) * rr1 + dFdy(ripple) * rr2);
             // A zero vector would normalize to NaN, and NaN is what made the black box. Keep the old normal then.
             if (dot(bent, bent) > 1e-24) normal = normalize(bent);
@@ -221,7 +221,7 @@ function snowMaterial(map: THREE.Texture, phone: boolean, time: { value: number 
         // Grazing light skims the snow and picks up the sky: a cool sheen toward the horizon, like real powder.
         float facing = max(dot(normal, normalize(vViewPosition)), 0.0);
         // Clamped: a hair over 1 would hand pow a negative number, which makes NaN, which the bloom smears into black boxes.
-        outgoingLight += vec3(0.06, 0.09, 0.16) * pow(clamp(1.0 - facing, 0.0, 1.0), 3.0) * (1.0 - bareRock);
+        outgoingLight += vec3(0.13, 0.2, 0.36) * pow(clamp(1.0 - facing, 0.0, 1.0), 2.5) * (1.0 - bareRock);
         float sunOn = 1.0;
         #if NUM_DIR_LIGHTS > 0
           // Light and shade the way snow really takes them. directLight still holds the sun after its shadow test.
@@ -229,35 +229,37 @@ function snowMaterial(map: THREE.Texture, phone: boolean, time: { value: number 
           sunOn = sunSeen * clamp(dot(normal, sunView), 0.0, 1.0);
           float onSnow = 1.0 - bareRock;
           // Shade is lit by the whole blue sky, so it turns cool and clear instead of grey.
-          float inShade = 1.0 - smoothstep(0.0, 0.12, sunOn);
-          outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.84, 0.96, 1.2) + diffuseColor.rgb * vec3(0.0, 0.012, 0.04), inShade * 0.6 * onSnow);
+          float inShade = 1.0 - smoothstep(0.0, 0.14, sunOn);
+          outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.66, 0.88, 1.38) + diffuseColor.rgb * vec3(0.0, 0.03, 0.1), inShade * 0.95 * onSnow);
           // Light bleeds a little way into snow, so the soft edge of every shadow glows warm. A painted touch.
           float edgeGlow = smoothstep(0.08, 0.4, sunSeen) * (1.0 - smoothstep(0.45, 0.95, sunSeen)) * smoothstep(0.03, 0.12, dot(normal, sunView));
-          outgoingLight += sunTint * vec3(1.0, 0.6, 0.38) * edgeGlow * 0.06 * onSnow;
-          outgoingLight *= mix(vec3(1.0), vec3(1.035, 1.0, 0.965), smoothstep(0.1, 0.5, sunOn) * onSnow);
+          outgoingLight += sunTint * vec3(1.0, 0.58, 0.34) * edgeGlow * 0.16 * onSnow;
+          // Sunlit snow is the brightest thing on the mountain: push it to a clean, slightly warm white.
+          outgoingLight *= mix(vec3(1.0), vec3(1.2, 1.14, 1.04), smoothstep(0.08, 0.4, sunOn) * onSnow);
         #endif
         // Single ice grains that flash as the view angle changes. Near the camera only.
-        #ifdef LITE_SNOW
-          #define GRAIN_REACH 55.0
+        #ifdef RICH_SNOW
+          #define GRAIN_REACH 90.0
         #else
-          #define GRAIN_REACH 80.0
+          #define GRAIN_REACH 60.0
         #endif
         if (eyeDist < GRAIN_REACH) {
           vec3 grain = floor(mod(vSnowPos, 48.0) * 13.0);
           float id = fract(sin(dot(grain, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
           float turn = fract(id * 31.0 + dot(eyeDir, vec3(11.0, 5.0, 8.0)));
-          float spark = step(0.979, id) * smoothstep(0.86, 1.0, turn) * (1.0 - eyeDist / GRAIN_REACH);
-          #ifdef LITE_SNOW
-            outgoingLight += spark * 3.0 * (1.0 - bareRock) * sunTint * 0.6;
+          float spark = step(0.966, id) * smoothstep(0.84, 1.0, turn) * (1.0 - eyeDist / GRAIN_REACH);
+          #ifndef RICH_SNOW
+            outgoingLight += spark * 5.0 * (1.0 - bareRock) * sunTint * 0.6;
           #else
             // Each grain splits the sun like a tiny prism, and only grains the sun reaches can flash.
             vec3 prism = 0.55 + 0.45 * cos(6.2831 * (id * 17.0 + vec3(0.0, 0.33, 0.67)));
-            outgoingLight += spark * 3.4 * (1.0 - bareRock) * sunTint * 0.6 * mix(vec3(1.0), prism, 0.45) * (0.25 + 0.75 * smoothstep(0.05, 0.3, sunOn));
+            outgoingLight += spark * 6.0 * (1.0 - bareRock) * sunTint * 0.6 * mix(vec3(1.0), prism, 0.45) * (0.25 + 0.75 * smoothstep(0.05, 0.3, sunOn));
           #endif
         }
         #include <opaque_fragment>`);
   };
   if (phone) mat.defines = { ...mat.defines, LITE_SNOW: '' };
+  if (rich) mat.defines = { ...mat.defines, RICH_SNOW: '' };
   return mat;
 }
 
@@ -367,9 +369,10 @@ export class World {
   private sc = new THREE.Vector3();
   private e = new THREE.Euler();
 
-  constructor(private phone: boolean) {
+  /** `rich` turns on the close-up snow detail (wind ripples, prism glints). Everything but phones gets it. */
+  constructor(private phone: boolean, rich = !phone) {
     this.snow = snowTexture(phone ? 512 : 1024);
-    this.snowMat = snowMaterial(this.snow, phone, this.uniforms.time, this.cliffMap);
+    this.snowMat = snowMaterial(this.snow, phone, rich, this.uniforms.time, this.cliffMap);
     this.cols = phone ? 48 : 72;
     this.heights = new Float32Array((ROWS + 3) * (this.cols + 3));
     this.buildSlots();

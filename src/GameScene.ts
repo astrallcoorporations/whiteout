@@ -114,7 +114,7 @@ const SHADOW_MAPS = !/Android/i.test(navigator.userAgent);
 export type Button = 'jump' | 'brake' | 'focus' | 'rage' | 'hit' | 'look';
 
 /** How much diamond dust hangs in the air of each world: clear daylight, aurora night, golden dusk. */
-const DUST = [1, 0.55, 0.8];
+const DUST = [1, 0.7, 0.9];
 
 const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
 
@@ -431,7 +431,8 @@ export class GameScene {
       this.world.dispose();
       this.post.dispose();
     }
-    this.world = new World(lite);
+    // Laptops get the close-up snow detail on every setting; only phones skip it.
+    this.world = new World(lite, !lite || this.mode !== 'phone');
     this.slideView = new AvalancheView(lite);
     this.powder = new Powder(lite ? 1300 : 2600);
     this.powder.density = lite ? 0.55 : 1;
@@ -439,7 +440,7 @@ export class GameScene {
       this.scene.remove(this.dust.mesh);
       this.dust.dispose();
     }
-    this.dust = new DiamondDust(lite ? 160 : 650);
+    this.dust = new DiamondDust(!lite ? 1300 : this.mode === 'phone' ? 260 : 700);
     this.scene.add(this.world.group, this.slideView.group, this.powder.mesh, this.dust.mesh);
     this.scene.environment = this.world.environment(this.renderer);
     this.scene.environmentIntensity = 0.45;

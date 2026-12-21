@@ -21,8 +21,8 @@ THREE.ShaderChunk.fog_fragment = /* glsl */ `
     vec3 sunLight = min( directionalLights[ 0 ].color * 0.3, vec3( 1.2 ) );
     // Dark air (a tunnel, the night) does not scatter much light.
     float lit = smoothstep( 0.08, 0.45, dot( fogColor, vec3( 0.333 ) ) );
-    float glow = pow( toSun, 6.0 ) * 0.55 + pow( toSun, 32.0 ) * 0.45;
-    airColor = mix( fogColor * vec3( 0.93, 0.97, 1.05 ), fogColor * vec3( 1.04, 1.0, 0.94 ) + sunLight * vec3( 1.0, 0.86, 0.66 ) * 0.22, glow * lit );
+    float glow = pow( toSun, 4.0 ) * 0.6 + pow( toSun, 24.0 ) * 0.5;
+    airColor = mix( fogColor * vec3( 0.93, 0.97, 1.05 ), fogColor * vec3( 1.04, 1.0, 0.94 ) + sunLight * vec3( 1.0, 0.84, 0.62 ) * 0.42, clamp( glow, 0.0, 1.0 ) * lit );
     // Thin air high up the view: far peaks fade into the sky, near snow stays crisp.
     fogFactor *= 0.82 + 0.18 * smoothstep( 0.0, 0.35, fogFactor );
   #endif
