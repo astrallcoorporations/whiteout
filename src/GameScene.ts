@@ -282,6 +282,8 @@ export class GameScene {
   private crashFrom = new THREE.Vector3();
   private thrown = 0;
   private steer = 0;
+  /** The sledge's last jolt, to hear each new one once. */
+  private jolted = 0;
   private firstPerson = false;
   /** 0..1: how far the first-person view has handed itself to the body's own spin. */
   private spinView = 0;
@@ -1638,6 +1640,8 @@ export class GameScene {
       surfing: p.surf > 0,
       eyes: this.firstPerson,
       bells: p.heavy,
+      sledge: p.sledge,
+      heel: Math.abs(p.heel),
     });
     this.senses(dt, riding);
     this.vapour();
@@ -2497,7 +2501,18 @@ export class GameScene {
         this.puffAtFeet(12, 4);
         break;
       case 'push':
-        if (me.sled || course.flying) break;
+        if (me.heavy || course.flying) break;
+        if (me.sled) {
+          // Mitts slapped into the snow either side of the runners.
+          for (const i of [0, 1] as const) {
+            const hand = this.models[0]!.poleTip(i, new THREE.Vector3());
+            hand.y = height(hand.x, hand.z) + 0.05;
+            this.powder.burst(hand, 10, 2.6, 0.24, new THREE.Vector3(me.vx * 0.5, 1.1, me.vz * 0.5));
+          }
+          this.audio.touch(3);
+          this.dipVel -= 0.5;
+          break;
+        }
         this.audio.push();
         for (const i of [0, 1] as const) {
           const tip = this.models[0]!.poleTip(i, new THREE.Vector3());
@@ -2696,7 +2711,7 @@ export class GameScene {
   private pose(index: number, p: SkiPhysics, steer: number, dt: number) {
     const mine = index === 0;
     // Your own body follows the edges, not the stick: it leans as far as the turn really is, a beat behind your thumb.
-    if (mine && p.grounded && !p.drifting && !p.braking && !p.sled) steer = p.lean;
+    if (mine && p.grounded && !p.drifting && !p.braking && (!p.sled || p.sledge)) steer = p.lean;
     const lean = p.grounded ? -steer * Math.min(0.42, p.speed * 0.011) : -steer * 0.15;
     const pitch = mine ? this.viewPitch : p.pitch;
     const cocked = this.grip.side !== 0 && this.grip.held < TAP;
@@ -2716,14 +2731,16 @@ export class GameScene {
         wings: p.hoverLeft > 0 && !p.dead,
         chute: p.chute && !p.dead,
         tuck: p.grounded && (p.tuck || p.rageTime > 0 || (!mine && p.speed > 34 && Math.abs(steer) < 0.3)) ? 1 : 0,
-        // A sledge is shoved off, not poled.
-        pushPhase: p.sled || course.flying ? -1 : p.pushPhase,
+        // A sledge is paddled off with the hands. Nobody paddles the reindeer.
+        pushPhase: p.heavy || course.flying ? -1 : p.pushPhase,
         // Opens out of the pose just before the end, ready to land.
         trick: { ...p.turn, pose: p.move && p.moveAt < 0.8 ? p.move.pose : null },
         speed: p.speed,
         dip: mine ? this.dip : 0,
         load: mine && p.grounded ? p.load : 0,
         unweight: mine && p.grounded ? p.release : 0,
+        heel: p.heel,
+        jolt: p.jolt,
         time: this.time + index * 1.7,
       },
       dt,
@@ -2766,15 +2783,25 @@ export class GameScene {
     this.viewPitch = p.grounded || p.cable ? this.viewPitch + (p.pitch - this.viewPitch) * ease(14) : p.pitch;
     // Carving, the lean is the edge angle itself: a hard arc at speed lays you right over. Drifting stays a throw of the stick.
     const carving = p.grounded && !p.drifting && !p.braking && !p.sled;
+    // On a sledge the camera banks with your weight, a touch past where the runners are.
+    const shifting = p.grounded && !p.drifting && !p.braking && p.sledge;
     const lean = carving
       ? -(p.edgeAngle / MAX_EDGE) * Math.min(0.56, p.speed * 0.013)
-      : p.grounded
+      : shifting
+        ? -(p.lean * 1.15 + p.heel * 0.25) * Math.min(0.44, p.speed * 0.012)
+        : p.grounded
         ? -this.steer * Math.min(0.42, p.speed * 0.011) * (p.drifting ? 1.5 : 1)
         : -this.steer * 0.15;
-    this.roll += (lean - this.roll) * ease(carving ? 14 : 9);
+    this.roll += (lean - this.roll) * ease(carving ? 14 : shifting ? 10 : 9);
     // Knees absorb landings like a spring.
     this.dipVel += (-this.dip * 190 - this.dipVel * 17) * dt;
     this.dip = THREE.MathUtils.clamp(this.dip + this.dipVel * dt, -0.55, 0.2);
+    // A sledge slamming over a roller: a thud through the seat you hear and feel.
+    if (p.sledge && p.grounded && p.jolt > this.jolted + 0.22 && this.state === 'playing') {
+      this.audio.touch(5 + p.jolt * 16);
+      this.dipVel -= 0.6 + p.jolt * 1.6;
+    }
+    this.jolted = p.jolt;
 
     if (this.ceremony) return this.placeCeremony(dt);
     const me = this.models[0]!;
@@ -2826,6 +2853,7 @@ export class GameScene {
       const steer = i ? this.rivals[i - 1]!.steer : p.drifting || p.braking ? this.steer : p.lean;
       const carve = Math.abs(steer);
       if (p.braking) this.plough(p, dt, i ? 0.5 : 1);
+      if (p.sledge && !p.braking) return this.runnerSpray(p, dt, i, steer);
       // Powder explodes off the skis; ice gives up a thin hiss of shavings.
       const kind = p.snow === 'powder' ? 1.8 : p.snow === 'ice' ? 0.35 : 1;
       const rate = (p.braking ? 60 : p.drifting ? 340 : 34 + p.speed * 1.2 + carve * 200 + p.carve * 170 + p.skid * 260) * kind * this.powder.density * (i ? 0.5 : 1);
@@ -2874,6 +2902,62 @@ export class GameScene {
         );
       }
     });
+  }
+
+  /**
+   * Two steel runners instead of two skis: thin lines of snow peel off both blades, the outside one throws a sheet in a
+   * hard lean, a dug-in heel kicks up a plume, powder billows over the nose and ice gives up a glitter of shavings.
+   */
+  private runnerSpray(p: SkiPhysics, dt: number, i: number, steer: number) {
+    const share = (i ? 0.5 : 1) * this.powder.density;
+    const lean = Math.abs(p.lean) > 0.05 ? p.lean : steer * 0.6;
+    const hard = Math.min(1, Math.abs(lean));
+    const kind = p.snow === 'powder' ? 2.2 : p.snow === 'ice' ? 0.3 : 1;
+    const cos = Math.cos(p.yaw);
+    const sin = Math.sin(p.yaw);
+    // Local x across, z back from the middle of the sledge, to world.
+    const at = (lx: number, lz: number, y: number) => [p.x + cos * lx + sin * lz, y, p.z - sin * lx + cos * lz] as const;
+    const rate = (18 + p.speed * 0.9 + hard * 150 + p.skid * 240 + (p.drifting ? 300 : 0)) * kind * share;
+    const n = Math.floor(rate * dt + Math.random());
+    for (let k = 0; k < n; k++) {
+      // Leaning, most of it comes off the outside runner.
+      const side = hard > 0.2 && Math.random() < 0.75 ? -Math.sign(lean) : Math.random() < 0.5 ? -1 : 1;
+      const out = (0.6 + hard * 6 + p.skid * 6 + (p.drifting ? 6 : 0)) * Math.random() * side;
+      const [x, y, z] = at(side * 0.29, 0.2 + Math.random() * 0.75, p.y + 0.05);
+      this.powder.spawn(
+        x,
+        y,
+        z,
+        p.vx * 0.6 + cos * out,
+        p.vy * 0.6 + 0.8 + Math.random() * (1.2 + hard * 4.5 + (p.drifting ? 3.5 : 0)) * (p.snow === 'ice' ? 0.4 : 1),
+        p.vz * 0.6 - sin * out,
+        (p.snow === 'ice' ? 0.07 : 0.13) + Math.random() * 0.22 + hard * 0.15,
+        (p.snow === 'ice' ? 0.25 : 0.4) + Math.random() * 0.6,
+        p.snow === 'ice' ? 0.85 : 0.55,
+        p.snow === 'ice' ? 1.2 : 3.2,
+        1.1,
+      );
+    }
+    // The heel: a plume off the inside, chest high in powder, a hiss of chips on ice.
+    const heel = Math.abs(p.heel);
+    if (heel > 0.08) {
+      const s = Math.sign(p.heel);
+      const m = Math.floor(260 * heel * kind * share * dt + Math.random());
+      for (let k = 0; k < m; k++) {
+        const [x, y, z] = at(s * 0.44, -0.28 + Math.random() * 0.3, p.y + 0.06);
+        const up = (2 + Math.random() * 4.5) * (p.snow === 'powder' ? 1.5 : p.snow === 'ice' ? 0.35 : 1);
+        const out = (1 + Math.random() * 3) * s;
+        this.powder.spawn(x, y, z, p.vx * 0.45 + cos * out, p.vy * 0.4 + up, p.vz * 0.45 - sin * out, 0.18 + Math.random() * 0.3, 0.45 + Math.random() * 0.6, 0.6, 3.6, 1.6);
+      }
+    }
+    // Low and wide behind at speed. In powder the nose ploughs a bow wave that rolls back over the rider.
+    const tail = Math.max(0, p.speed - 20) * (i ? 1.2 : 4) * (1 + p.skid) * (p.snow === 'powder' ? 2 : p.snow === 'ice' ? 0.2 : 1) * this.powder.density;
+    const m = Math.floor(tail * dt + Math.random());
+    for (let k = 0; k < m; k++) {
+      const bow = p.snow === 'powder' && Math.random() < 0.4;
+      const [x, y, z] = bow ? at((Math.random() - 0.5) * 0.7, -0.95, p.y + 0.2) : at((Math.random() - 0.5) * 0.8, 0.9 + Math.random() * 1.2, p.y + 0.1 + Math.random() * 0.2);
+      this.powder.spawn(x, y, z, p.vx * (bow ? 0.7 : 0.36) + (Math.random() - 0.5) * 2, p.vy * 0.4 + (bow ? 2.4 : 1) + Math.random() * 1.8, p.vz * (bow ? 0.7 : 0.36) + (Math.random() - 0.5) * 2, 0.3 + Math.random() * 0.4, 0.8 + Math.random(), 0.36, 4, 2.2);
+    }
   }
 
   /** Braking shoves the mountain aside: a wall of snow off each ski, a heap rolling ahead of the tips, and lumps flying. */
@@ -2930,7 +3014,7 @@ export class GameScene {
     // Past about 150 km/h the skis start to buck: the shake climbs steeply, in the air too, and big air buffets.
     this.hyper += ((riding ? THREE.MathUtils.clamp((p.speed - 42) / 30, 0, 1) : 0) - this.hyper) * ease(3);
     const buffet = riding && !p.grounded && !p.cable ? THREE.MathUtils.clamp((p.clearance - 8) / 25, 0, 1) * 0.04 : 0;
-    const rumble = riding ? (p.grounded ? fast * (p.sled ? 0.04 : 0.022) * (p.icy ? 2.2 : p.snow === 'powder' ? 0.55 : 1) * (p.tuck ? 0.8 : 1) + p.chatter * (0.025 + fast * 0.04) + this.hyper * this.hyper * (p.skid > 0.3 ? 0.12 : 0.08) : this.hyper * 0.03) + buffet + this.danger * this.danger * 0.11 + (p.surf > 0 ? 0.04 : 0) + (p.rageTime > 0 ? 0.02 : 0) : 0;
+    const rumble = riding ? (p.grounded ? fast * (p.sled ? 0.04 : 0.022) * (p.icy ? 2.2 : p.snow === 'powder' ? 0.55 : 1) * (p.tuck ? 0.8 : 1) + p.chatter * (0.025 + fast * 0.04) + p.jolt * 0.07 + Math.abs(p.heel) * fast * 0.03 + this.hyper * this.hyper * (p.skid > 0.3 ? 0.12 : 0.08) : this.hyper * 0.03) + buffet + this.danger * this.danger * 0.11 + (p.surf > 0 ? 0.04 : 0) + (p.rageTime > 0 ? 0.02 : 0) : 0;
     const jitter = () => (Math.random() - 0.5) * (this.shake + rumble) * 1.4 * this.shakeScale;
     const cam = this.camera;
 
