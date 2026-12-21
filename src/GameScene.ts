@@ -23,6 +23,7 @@ import { OUTFITS, packLook, unpackLook, type Outfit, type Ride } from './models'
 import { buildPodium, SPOTS, STAGE } from './podium';
 import { Post } from './Post';
 import { GhostRecorder, ghostAt, loadGhost, saveGhost, type GhostRun } from './ghost';
+import type { RiderStyle } from './RiderAnim';
 import { HEX_BY, fastestFair, hasHexGhost, hexGhost, isRecording, medalOf, medalTimes, recordHex, tierFor } from './medals';
 import { challengeTrack, myName, shareChallenge, type Challenge, type ShareResult } from './challenge';
 import { rankRun, timeToScore } from './ranking';
@@ -78,6 +79,7 @@ const FOCUS_TIME = 2.5; // real seconds in a full focus bar
 const FOCUS_REFILL = 9;
 const FOCUS_SPEED = 0.45;
 const PEAK_WARNING = 190; // metres before the mountain breaks through
+const styleOf = (name: string): RiderStyle => (name === 'Moose' ? 'moose' : name === 'Yuki' ? 'yuki' : name === 'Bjorn' ? 'bjorn' : null);
 const KNOCK_COST = 1.6; // race seconds a rival loses to a hit
 const HIT_POINTS = 300;
 const CRASH_TIME = 4.6;
@@ -246,6 +248,8 @@ export class GameScene {
   private sinceFinish = -1;
   private finishTimes: (number | null)[] = [];
   private models = [new Skier(PLAYER), ...RIVALS.map((r) => new Skier(r.outfit))];
+  /** The medal you crossed the line with, for the celebration: 0 none .. 4 Hex. */
+  private cheerTier = 0;
   private trails = this.models.map(() => new SkiTrail());
   private blobs = SHADOW_MAPS ? [] : this.models.map(() => blobShadow());
   private runTime = 0;
@@ -351,6 +355,8 @@ export class GameScene {
     this.scene.add(this.camera, this.hemi, this.sun, this.sun.target, this.snowfall.mesh, this.debris.mesh, this.gold.group, this.peakView.group, this.shock.group, this.burner.group, this.eagle.group, this.hunt.marker, this.podium, this.line.mesh, this.beacon.group);
     this.podium.visible = false;
     this.models.forEach((m, i) => this.scene.add(m.group, this.trails[i]!.mesh));
+    // Each rival moves their own way: Moose all elbows, Yuki cool and still, Bjorn yelling with no brakes.
+    this.models.slice(1).forEach((m, i) => (m.style = styleOf(RIVALS[i]!.name)));
     this.ghostModel.group.visible = false;
     this.scene.add(this.ghostModel.group);
     void this.ghostModel.haunt().then((look) => (this.ghostLook = look));
@@ -2143,6 +2149,9 @@ export class GameScene {
       const place = 1 + this.finishTimes.slice(0, this.rivals.length).filter((x) => x !== null).length;
       this.finishTimes[this.rivals.length] = this.runTime;
       this.sinceFinish = 0;
+      // How big the celebration is: the medal if this track has them, otherwise the place.
+      const times = medalTimes(trackById(course.id) ?? null);
+      this.cheerTier = times ? tierFor(times, this.runTime) : place <= 3 && !course.flying ? 4 - place : 0;
       this.hitStop = 0.12;
       this.relish = 0.9;
       this.punch = 16;
@@ -2190,6 +2199,7 @@ export class GameScene {
     this.eagle.release(me.speed);
     this.slide.fallBack(me.distance);
     this.models[0]!.reset();
+    this.models[0]!.play('rise');
     this.trails[0]!.clear();
     this.crashTimer = this.steer = this.dip = this.dipVel = 0;
     this.chaseYaw = me.yaw;
@@ -2350,6 +2360,7 @@ export class GameScene {
       else if (r.skier.dead) model.stepRagdoll(STEP);
       else if (model.ragdoll) {
         model.reset();
+        model.play('rise');
         this.trails[i + 1]!.clear();
       }
       if (me.dead || r.skier.dead || this.grip.target === i) return;
@@ -2533,6 +2544,8 @@ export class GameScene {
         this.punch = Math.max(this.punch, good ? 4 + weight * 9 : 0);
         buzz(this.mode, weight > 0.5 ? 'heavy' : 'medium');
         this.dipVel -= Math.min(5, 1.5 + e.impact * 0.14);
+        // The body acts it out: a stomp for a clean trick, a stumble for a sloppy one, a plain soak otherwise.
+        this.models[0]!.play(e.quality === 'sloppy' ? 'sloppy' : e.trick ? 'stomp' : 'land', Math.min(1, 0.45 + weight * 0.7));
         this.shake = Math.max(this.shake, 0.06 + e.impact * 0.007);
         this.puffAtFeet(34 + Math.round(weight * 46), 6 + e.impact * 0.2 + weight * 5);
         if (e.quality === 'sloppy') {
@@ -2615,6 +2628,7 @@ export class GameScene {
         buzz(this.mode, 'heavy');
         break;
       case 'rocket':
+        this.models[0]!.play('rocket');
         this.audio.rage();
         this.punch = 22;
         this.hitStop = 0.05;
@@ -2624,6 +2638,7 @@ export class GameScene {
         this.powder.burst(new THREE.Vector3(me.x, me.y, me.z), 60, 9, 0.5, new THREE.Vector3(me.vx * 0.55, -9, me.vz * 0.55));
         break;
       case 'padBoost': {
+        this.models[0]!.play('boost', Math.min(1, 0.5 + e.power * 0.4));
         this.audio.boost(0.7 + e.power * 0.3);
         this.audio.whoosh(0, 0.6);
         this.punch = Math.max(this.punch, 8 + e.power * 6);
@@ -2697,6 +2712,7 @@ export class GameScene {
         break;
       }
       case 'drift':
+        if (e.power > 0.3) this.models[0]!.play('boost', Math.min(1, e.power));
         this.audio.boost(e.power);
         this.punch = Math.max(this.punch, 6 + 12 * e.power);
         this.flash = Math.max(this.flash, 0.06 * e.power);
@@ -2813,10 +2829,20 @@ export class GameScene {
         unweight: mine && p.grounded ? p.release : 0,
         heel: p.heel,
         jolt: p.jolt,
+        cheer: this.cheerOf(index),
         time: this.time + index * 1.7,
       },
       dt,
     );
+  }
+
+  /** Over the line: the medal to celebrate. Rivals celebrate their place. Below 0 still racing. */
+  private cheerOf(index: number): number {
+    if (index === 0) return this.sinceFinish >= 0 && this.watching === null ? this.cheerTier : -1;
+    const at = this.finishTimes[index - 1];
+    if (at == null || !isRace()) return -1;
+    const place = this.finishTimes.filter((x) => x !== null && x < at).length + 1;
+    return Math.max(0, 4 - place);
   }
 
   private placeGhost(dt: number) {
