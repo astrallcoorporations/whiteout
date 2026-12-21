@@ -24,9 +24,6 @@ export interface SettingsProps {
   onControls: (controls: Controls) => void;
 }
 
-/** One tab of the pause menu. Leave it out to show everything at once, as the home page does. */
-export type SettingsPart = 'sound' | 'video' | 'controls';
-
 const LOOKS = ['Auto', 'Fast', 'Good', 'Sharp', 'Max'];
 
 type Device = 'laptop' | 'phone' | 'controller';
@@ -178,7 +175,7 @@ function Volume({ name, value, onChange }: { name: string; value: number; onChan
 }
 
 /** Shared by the home page and the pause menu. */
-export function Settings({ mode, sound, onMode, onSound, clean, onClean, graphics, onGraphics, controls, onControls, only, heading }: SettingsProps & { only?: SettingsPart; heading?: string }) {
+export function Settings({ mode, sound, onMode, onSound, clean, onClean, graphics, onGraphics, controls, onControls }: SettingsProps) {
   const [shown, setShown] = useState<Device>(TOUCH_ONLY ? 'phone' : mode);
   const show = (d: Device) => {
     setShown(d);
@@ -186,13 +183,9 @@ export function Settings({ mode, sound, onMode, onSound, clean, onClean, graphic
     if (d !== 'controller') onMode(d);
   };
   return (
-    <div className="settings" data-only={only}>
-      {heading && <h3 className="settings-heading">{heading}</h3>}
-      {(!only || only === 'sound') && <>
+    <div className="settings">
       <Volume name="Music" value={sound.music} onChange={(music) => onSound({ ...sound, music })} />
       <Volume name="Sound" value={sound.effects} onChange={(effects) => onSound({ ...sound, effects })} />
-      </>}
-      {(!only || only === 'video') && <>
       <Volume name="Shake" value={sound.shake ?? 1} onChange={(shake) => onSound({ ...sound, shake })} />
       <label className="volume graphics">
         <span>Graphics</span>
@@ -217,8 +210,6 @@ export function Settings({ mode, sound, onMode, onSound, clean, onClean, graphic
           ))}
         </div>
       </div>
-      </>}
-      {(!only || only === 'controls') && <>
       {!TOUCH_ONLY && <div className="modes" role="group" aria-label="Play with">
         {DEVICES.map(([d, name]) => (
           <button
@@ -270,7 +261,6 @@ export function Settings({ mode, sound, onMode, onSound, clean, onClean, graphic
         ))}
       </dl>
       <p>{MORE[shown]}</p></>}
-      </>}
     </div>
   );
 }

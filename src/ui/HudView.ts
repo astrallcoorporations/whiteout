@@ -6,7 +6,6 @@ import { mapPoint, wayPath, wayPoint } from './MiniMap';
 const GAUGE_TRAVEL = 78; // px either side of centre
 const DIAL_MAX = 260; // km/h
 const DANGER_RANGE = 72; // metres at which the avalanche bar is empty
-const MEDALS = ['gold', 'silver', 'bronze'];
 
 /**
  * Writes the per-frame Tick into the DOM. Element references are looked up once and every write is
@@ -21,9 +20,6 @@ export class HudView {
   private lastPlace = 0;
   private lastTime = 0;
   private ratedUntil = 0;
-  /** The last trick landed, kept on screen a moment so the chain reads like Steep's. */
-  private lastTrick = '';
-  private trickSeen = 0;
   private calm = matchMedia('(prefers-reduced-motion: reduce)');
 
   constructor(private root: HTMLElement) {
@@ -80,7 +76,6 @@ export class HudView {
     if (String(t.combo) !== this.cache.get('n:combo')) {
       this.cache.set('n:combo', String(t.combo));
       this.bump('multi', 1.4);
-      if (t.combo > 1) this.bump('chainMulti', 1.6);
     }
     this.text('multi', `x${t.combo}`);
     this.text('multiScore', Math.floor(this.shownScore).toLocaleString());
@@ -131,9 +126,6 @@ export class HudView {
       this.text('trickPoints', `+${Math.round(t.trickPoints).toLocaleString()}`);
     }
 
-    this.text('bannerSub', t.race ? `${(t.race.left / 1000).toFixed(1)} km to go` : `${Math.floor(t.distance).toLocaleString()} m`);
-    this.updateMedals(t);
-    this.updateChain(t, now);
     this.updateDanger(t);
     this.updateCallout(t);
     // One message at a time: what you must do, then what you did, then what you could try.
@@ -142,37 +134,6 @@ export class HudView {
 
 
   };
-
-  /** The event card: the clock, the three medal times, and how long is left to make the best one still open. */
-  private updateMedals(t: Tick) {
-    // The medal pop at the line, for a podium place. Gliding earns its medal from the rings, and that comes in as the place too.
-    this.attr('medal', t.race && t.phase === 'finish' && !t.watching && t.place <= 3 ? String(t.place) : 'none');
-    if (t.race) this.text('popTime', clock(t.race.time));
-    const m = t.medals;
-    this.attr('card', m && t.race && !t.watching ? 'on' : 'off');
-    if (!m || !t.race) return;
-    const time = t.race.time;
-    this.text('cardTime', clock(time));
-    m.forEach((s, i) => this.text(`medalTime${i + 1}`, clock(s)));
-    const open = m.findIndex((s) => time < s);
-    this.attr('chase', String(open + 1));
-    this.text('medalLeft', open < 0 ? '' : clock(m[open]! - time).replace(/^0:/, ''));
-    this.text('medalFor', open < 0 ? 'Out of the medals' : `left for ${MEDALS[open]}`);
-  }
-
-  /** Multiplier and the trick that earned it, big under the score. */
-  private updateChain(t: Tick, now: number) {
-    if (t.trick) {
-      this.lastTrick = t.trick;
-      this.trickSeen = now;
-    }
-    const fresh = this.lastTrick !== '' && (t.trick !== '' || now - this.trickSeen < 2600);
-    if (!fresh) this.lastTrick = '';
-    this.attr('chain', t.combo > 1 || fresh ? 'on' : 'off');
-    this.text('chainMulti', `x${t.combo}`);
-    if (fresh && this.cache.get('text:chainTrick') !== this.lastTrick) this.bump('chainTrick', 1.12);
-    this.text('chainTrick', this.lastTrick);
-  }
 
   /** A reward is on screen. Lessons wait for it. */
   rated() {

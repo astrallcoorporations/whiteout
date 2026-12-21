@@ -84,8 +84,6 @@ export interface Tick {
   surfing: number;
   /** Race clock in seconds and metres to the line. Null on the endless run. */
   race: { time: number; left: number } | null;
-  /** Gold, silver and bronze: the finish times the rivals ski to. Null with no rivals to beat on time. */
-  medals: [number, number, number] | null;
   next: Callout | null;
   zone: number;
   place: number;

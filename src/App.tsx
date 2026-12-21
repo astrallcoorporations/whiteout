@@ -4,7 +4,6 @@ import type { Callout, GameState, MenuMove, Mode, Rating, RunResult, Tick } from
 import { RIVALS } from './Rival';
 import { readBoard, type Ranking } from './ranking';
 import { HoldButton } from './ui/HoldButton';
-import { Medal } from './ui/Medal';
 import { HudView } from './ui/HudView';
 import { EndlessMap, MiniMap } from './ui/MiniMap';
 import { GLIDE, HUNT, TODAY, TRACKS, nextTrack, sleighOpen, trackById, unlocked, type Career } from './tracks';
@@ -32,7 +31,6 @@ import './ui/hud.css';
 import './ui/screens.css';
 import './ui/champion.css';
 import './ui/steep.css';
-import './ui/steep-ui.css';
 
 type Button = Parameters<GameScene['press']>[0];
 
@@ -79,7 +77,6 @@ const ABILITIES = [
 ] as const;
 
 const CALLOUTS = Object.keys(CALLOUT_ICONS) as Callout['type'][];
-const MEDAL_NAMES = ['Gold', 'Silver', 'Bronze'] as const;
 
 function App() {
   const gameRef = useRef<GameScene | null>(null);
@@ -366,7 +363,6 @@ function App() {
     setOnline(true);
     if (room) gameRef.current?.joinOnline(room);
   };
-  const kind = !track ? 'Outrun' : track.flying ? 'Free fall' : track.id === TODAY.id ? 'Daily race' : online ? 'Online race' : 'Race';
   const settings = { mode, sound, onMode: changeMode, onSound: changeSound, clean, onClean: changeClean, graphics, onGraphics: changeGraphics, controls, onControls: changeControls };
 
   return (
@@ -392,55 +388,11 @@ function App() {
           </div>
 
           <div className="points">
-            <small className="points-label">Score</small>
             <div className="score" data-hud="score">
               0
             </div>
             <div className="combo" data-hud="combo" />
           </div>
-
-          <div className="chain" aria-hidden="true">
-            <b data-hud="chainMulti">x1</b>
-            <span data-hud="chainTrick" />
-          </div>
-
-          <div className="event-banner">
-            <small>{kind}</small>
-            <b>{track?.name ?? 'Outrun the avalanche'}</b>
-            <span data-hud="bannerSub" />
-          </div>
-
-          {track && !track.flying && (
-            <div className="event-card" key={track.id}>
-              <header>
-                <small>{kind}</small>
-                <b>{track.name}</b>
-              </header>
-              <div className="card-time" data-hud="cardTime">
-                0:00.00
-              </div>
-              <div className="medal-timer">
-                <span className="chase-medal">
-                  {MEDAL_NAMES.map((name, i) => (
-                    <i key={name} data-row={i + 1}>
-                      <Medal place={i + 1} size={44} />
-                    </i>
-                  ))}
-                </span>
-                <b data-hud="medalLeft" />
-                <small data-hud="medalFor" />
-              </div>
-              <ol className="medal-times">
-                {MEDAL_NAMES.map((name, i) => (
-                  <li key={name} data-row={i + 1}>
-                    <Medal place={i + 1} size={26} />
-                    <span>{name}</span>
-                    <b data-hud={`medalTime${i + 1}`} />
-                  </li>
-                ))}
-              </ol>
-            </div>
-          )}
 
           <div className="callout">
             {CALLOUTS.map((c) => (
@@ -560,17 +512,6 @@ function App() {
               </HoldButton>
             </div>
           )}
-
-          <div className="medal-pop" aria-hidden="true">
-            {MEDAL_NAMES.map((name, i) => (
-              <div key={name} className="pop" data-place={i + 1}>
-                <i className="rays" />
-                <Medal place={i + 1} size={230} />
-                <b>{name}</b>
-              </div>
-            ))}
-            <small data-hud="popTime" />
-          </div>
 
           {rating && (
             <div key={rating.id} className="rating" data-level={rating.level} data-tone={rating.tone}>
