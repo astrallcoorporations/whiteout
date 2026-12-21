@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import './atmosphere';
 import { readKeys, type Keys } from './keys';
 import RundotGameAPI from '@series-inc/rundot-game-sdk/api';
 import { Avalanche } from './Avalanche';

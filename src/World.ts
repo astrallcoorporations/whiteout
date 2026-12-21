@@ -202,12 +202,15 @@ function snowMaterial(map: THREE.Texture, phone: boolean, time: { value: number 
         // Looking toward the sun, light scatters through the snow and the surface glows warm.
         float glaze = pow(max(0.0, dot(reflect(-normalize(vViewPosition), normal), sunView)), 9.0);
         outgoingLight += sunTint * vec3(1.0, 0.82, 0.62) * glaze * 0.17 * (1.0 - bareRock);
+        // Grazing light skims the snow and picks up the sky: a cool sheen toward the horizon, like real powder.
+        float facing = max(dot(normal, normalize(vViewPosition)), 0.0);
+        outgoingLight += vec3(0.06, 0.09, 0.16) * pow(1.0 - facing, 3.0) * (1.0 - bareRock);
         // Single ice grains that flash as the view angle changes. Near the camera only.
-        if (eyeDist < 38.0) {
+        if (eyeDist < 55.0) {
           vec3 grain = floor(mod(vSnowPos, 48.0) * 13.0);
           float id = fract(sin(dot(grain, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
           float turn = fract(id * 31.0 + dot(eyeDir, vec3(11.0, 5.0, 8.0)));
-          float spark = step(0.984, id) * smoothstep(0.86, 1.0, turn) * (1.0 - eyeDist / 38.0);
+          float spark = step(0.979, id) * smoothstep(0.86, 1.0, turn) * (1.0 - eyeDist / 55.0);
           outgoingLight += spark * 3.0 * (1.0 - bareRock) * sunTint * 0.6;
         }
         #include <opaque_fragment>`);
