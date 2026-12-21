@@ -29,6 +29,7 @@ import './style.css';
 import './ui/hud.css';
 import './ui/screens.css';
 import './ui/champion.css';
+import './ui/steep.css';
 
 type Button = Parameters<GameScene['press']>[0];
 

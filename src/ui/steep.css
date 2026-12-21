@@ -1,0 +1,52 @@
+/*
+ * Steep-style finish over the HUD: lighter type with wide tracking, fine lines, a soft shade instead of a heavy one,
+ * so the mountain carries the screen and the numbers sit quietly on it. Loaded last.
+ * To go back to the old look, remove the one import of this file in App.tsx.
+ */
+.hud {
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-shadow: 0 1px 2px rgba(6, 12, 30, 0.45), 0 0 14px rgba(6, 12, 30, 0.22);
+}
+
+.place {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.place small,
+.distance,
+.digits small {
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.82;
+}
+
+.score {
+  font-weight: 600;
+}
+
+.digits {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* Hairline dial, like a lens readout. */
+.dial,
+.dial-fill {
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+[data-mode='laptop'] .place {
+  font-size: 70px;
+}
+
+[data-mode='laptop'] .digits {
+  font-size: 66px;
+}
+
+[data-mode='laptop'] .score {
+  font-size: 40px;
+}
