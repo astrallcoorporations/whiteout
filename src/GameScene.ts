@@ -68,6 +68,7 @@ import {
   curtainS,
   CURTAIN_SPEED,
   type Obstacle,
+  bendSpeed,
 } from './terrain';
 import type { TrickWay } from './tricks';
 import { TODAY, TRACKS, clock, courseById, nextTrack, paceDistance, trackById, mercy, sleighOpen, unlocked, visit, type Career, type Track } from './tracks';
@@ -3591,7 +3592,11 @@ export class GameScene {
     }
     offer('tunnel', tunnelOf(this.zone).start);
     if (isRace()) for (const x of course.sections) {
-      if (x.type === 'bends') offer('bends', x.s);
+      if (x.type === 'bends') {
+        offer('bends', x.s);
+        const now = best as Callout | null;
+        if (now?.type === 'bends' && now.distance === x.s - s) now.limit = bendSpeed(x);
+      }
       if (x.type === 'routes') offer('cable', cableOf(x).from + 10);
     }
     return best;

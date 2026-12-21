@@ -5,14 +5,14 @@ import type { Section } from './terrain';
  * peaks, features, secret lanes and the finish. Kept apart from the track list so other changes to the tracks merge cleanly.
  */
 export const LAKES: Record<string, Section[]> = {
-  'first-light': [{ type: 'lake', s: 1150, len: 120 }],
-  timberline: [{ type: 'lake', s: 1440, len: 120 }],
-  'polar-night': [{ type: 'lake', s: 1655, len: 110 }],
-  'deep-blue': [{ type: 'lake', s: 1960, len: 110 }],
-  'ember-descent': [{ type: 'lake', s: 1170, len: 120 }],
-  'the-collapse': [{ type: 'lake', s: 1790, len: 120 }],
-  'glass-serpent': [{ type: 'lake', s: 2400, len: 120 }],
-  'eagles-nest': [{ type: 'lake', s: 1390, len: 120 }],
+  'first-light': [{ type: 'lake', s: 1240, len: 110 }],
+  timberline: [{ type: 'lake', s: 1680, len: 110 }],
+  'polar-night': [{ type: 'lake', s: 1890, len: 110 }],
+  'deep-blue': [{ type: 'lake', s: 2040, len: 110 }],
+  'ember-descent': [{ type: 'lake', s: 1080, len: 110 }],
+  'the-collapse': [{ type: 'lake', s: 1910, len: 110 }],
+  'glass-serpent': [{ type: 'lake', s: 2560, len: 110 }],
+  'eagles-nest': [{ type: 'lake', s: 1450, len: 110 }],
 };
 
 /** The track's own sections plus its lakes, in order down the mountain. */

@@ -1,5 +1,5 @@
 import { SkiPhysics, type SkiInput } from './SkiPhysics';
-import { BEND_SPEED, bendsNear, CHUNK_LEN, crevasseNear, featuresNear, gatesOf, nextRamp, obstaclesIn, onBridge, lineX, sectionAt, trackCenter, type Obstacle } from './terrain';
+import { bendSpeed, bendsNear, CHUNK_LEN, crevasseNear, featuresNear, gatesOf, nextRamp, obstaclesIn, onBridge, lineX, sectionAt, trackCenter, type Obstacle } from './terrain';
 
 const clamp = (v: number) => Math.max(-1, Math.min(1, v));
 
@@ -47,7 +47,8 @@ export function drive(p: SkiPhysics, lane = 0): SkiInput {
   const gap = crevasseNear(s, p.speed * 0.06 + 1);
   if (gap && s < gap.start && (!onBridge(p.x, gap.start + 1, gap) || gap.broken)) jump = true;
 
-  const bend = bendsNear(s, 45) !== null && p.speed > BEND_SPEED + 3;
+  const ahead45 = bendsNear(s, 45);
+  const bend = ahead45 !== null && p.speed > bendSpeed(ahead45) + 3;
   const want = Math.atan2(target - p.x, Math.min(reach, nearest));
   return {
     steer: clamp((want + p.yaw) * 3),
