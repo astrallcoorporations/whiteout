@@ -380,7 +380,7 @@ export class SkiPhysics {
   cable: { line: Cable; off: number; time: number } | null = null;
   private cableRest = 0;
   /** Hanging from the eagle's talons over a chasm: carried along at `speed` until you let go. */
-  talon: { lift: number; speed: number; time: number } | null = null;
+  towed: { lift: number; speed: number; time: number } | null = null;
   /** The boss jump being flown, from its lip until the snow. */
   bossFlight: Section | null = null;
   /** Seconds of not being hittable left after a stumble. */
@@ -513,7 +513,7 @@ export class SkiPhysics {
     this.clearDive();
     this.cable = null;
     this.cableRest = 0;
-    this.talon = this.bossFlight = null;
+    this.towed = this.bossFlight = null;
     this.carve = this.carveSide = this.carveChain = 0;
     this.edgeAngle = this.edgeAsk = this.load = this.release = this.chatter = 0;
     this.oneSki = false;
@@ -866,7 +866,7 @@ export class SkiPhysics {
       this.ride(dt, input, events);
       return events;
     }
-    if (this.talon) {
+    if (this.towed) {
       this.towStep(dt, input, events);
       return events;
     }
@@ -1202,19 +1202,19 @@ export class SkiPhysics {
     this.y += 0.4;
     this.jumpBuffer = 0;
     this.clearMoves();
-    this.talon = { lift: 3.5, speed: Math.max(speed, this.speed), time: 0 };
+    this.towed = { lift: 3.5, speed: Math.max(speed, this.speed), time: 0 };
   }
 
   /** Open the hands. Whatever is under you now is where you come down. */
   letGo() {
-    if (!this.talon) return;
-    this.talon = null;
+    if (!this.towed) return;
+    this.towed = null;
     this.vy = Math.min(this.vy, 0);
   }
 
   /** Hanging from the talons: the eagle sets the pace and the line, you lean a little to either side. */
   private towStep(dt: number, input: SkiInput, events: SkiEvent[]) {
-    const t = this.talon!;
+    const t = this.towed!;
     const before = this.distance;
     t.time += dt;
     // It builds speed the whole way over: you come off the far side faster than you went in.

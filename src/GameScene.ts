@@ -1813,7 +1813,7 @@ export class GameScene {
       this.cine.left = this.skier.move && !this.skier.dead ? Math.max(0, this.cine.left - dt) : 0;
       this.cine.wait = Math.max(0, this.cine.wait - dt);
       this.bossCam.left = this.skier.dead ? 0 : Math.max(0, this.bossCam.left - dt);
-      this.towView += ((this.skier.talon && !this.firstPerson ? 1 : 0) - this.towView) * (1 - Math.exp(-3 * dt));
+      this.towView += ((this.skier.towed && !this.firstPerson ? 1 : 0) - this.towView) * (1 - Math.exp(-3 * dt));
       if (this.rewinding) {
         // Everyone else holds still while the tape runs back, so it costs nobody any time.
         this.accumulator = 0;
@@ -3214,7 +3214,7 @@ export class GameScene {
         air: p.grounded || p.cable ? 0 : 1,
         wings: p.hoverLeft > 0 && !p.dead,
         chute: p.chute && !p.dead,
-        hang: !!p.talon && !p.dead,
+        hang: !!p.towed && !p.dead,
         tuck: p.grounded && (p.tuck || p.rageTime > 0 || (!mine && p.speed > 34 && Math.abs(steer) < 0.3)) ? 1 : 0,
         // A sledge is paddled off with the hands. Nobody paddles the reindeer.
         pushPhase: p.heavy || course.flying ? -1 : p.pushPhase,

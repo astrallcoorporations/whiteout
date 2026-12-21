@@ -69,7 +69,7 @@ export class TalonRun {
    * also be a jump.
    */
   press(me: SkiPhysics, jump: boolean, out: TalonEvent[]): boolean {
-    if (this.phase === 'towing' && jump && me.talon && me.talon.time > 0.35) {
+    if (this.phase === 'towing' && jump && me.towed && me.towed.time > 0.35) {
       me.letGo();
       this.phase = 'falling';
       out.push({ type: 'letGo', chasm: this.chasm!, early: me.distance < this.chasm!.s + this.chasm!.len });
@@ -90,7 +90,7 @@ export class TalonRun {
     const out: TalonEvent[] = [];
     const s = me.distance;
     if (this.phase === 'idle') {
-      if (me.dead || me.talon) return out;
+      if (me.dead || me.towed) return out;
       for (const x of sectionsBetween(s, s + CALL)) {
         if (x.type !== 'chasm' || this.seen.has(x.s) || s > x.s - REACH_FROM) continue;
         this.seen.add(x.s);
@@ -121,7 +121,7 @@ export class TalonRun {
         this.phase = 'idle';
         return out;
       }
-      if (me.talon && (s > k.s + k.len + DROP_PAST || me.talon.time > MOST_TOW)) {
+      if (me.towed && (s > k.s + k.len + DROP_PAST || me.towed.time > MOST_TOW)) {
         me.letGo();
         this.phase = 'falling';
         out.push({ type: 'letGo', chasm: k, early: false });
