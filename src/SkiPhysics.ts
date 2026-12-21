@@ -126,15 +126,17 @@ export type Snow = 'groomed' | 'powder' | 'ice';
 // --- Sledge. No edges to lay over: you steer it by throwing your weight and, when that is not enough, a heel. ---
 /** Tightest arc the runners can be flexed into, in metres. Faster than this and a lean only drifts you wide. */
 const SLED_FLEX = 12;
-/** m/s² a full throw of the body pulls the sledge round with, about 2 g. Less than a carving ski laid right over. */
-const SLED_LEAN = 20;
-/** Weight moves slower than knees roll an edge: a sledge is steered a beat ahead. */
-const SLED_SHIFT = 0.72;
+/** m/s² a full throw of the body pulls the sledge round with, about 3.5 g: arcade, but it still widens out as the speed climbs. */
+const SLED_LEAN = 34;
+/** How quickly the weight goes across, as a share of how fast knees roll a ski onto its edge. */
+const SLED_SHIFT = 1;
 /** Past this much stick the inside heel goes into the snow. */
 const HEEL_AT = 0.7;
 /** Radians a second a dug-in heel swings the tail round, and the m/s² of speed it costs at full dig. */
-const HEEL_TURN = 0.8;
+const HEEL_TURN = 1.2;
 const HEEL_DRAG = 6;
+/** The heel is for slow, tight turns. Above this speed nobody puts a foot down; the heel fades in over 12 m/s below it. */
+const HEEL_UNTIL = 30;
 /** Sideways hold of steel runners, m/s². */
 const SLED_GRIP = 58;
 /** How each kind of snow takes a pair of runners: sideways hold, drag, how lazily the sledge follows its nose, flex. */
@@ -752,11 +754,11 @@ export class SkiPhysics {
         const shift = this.lean;
         const pull = SLED_LEAN * Math.abs(shift) * Math.sqrt(runners.grip);
         const arc = Math.abs(shift) < 0.02 ? 0 : Math.min(pull / Math.max(5, flat), flat / (SLED_FLEX * runners.flex), 2.4);
-        // Held hard over, the inside heel goes in. It swings the tail round at any speed, and you pay for it in speed.
+        // Held hard over at sledging pace, the inside heel goes in. It swings the tail round, and you pay for it in speed.
         // A flick of the stick is all lean; it takes a moment of holding on before the heel digs.
-        const dig = Math.abs(steer) > HEEL_AT && flat > 3 ? (Math.sign(steer) * (Math.abs(steer) - HEEL_AT)) / (1 - HEEL_AT) : 0;
+        const dig = Math.abs(steer) > HEEL_AT && flat > 3 ? ((Math.sign(steer) * (Math.abs(steer) - HEEL_AT)) / (1 - HEEL_AT)) * Math.min(1, Math.max(0, (HEEL_UNTIL - flat) / 12)) : 0;
         this.heel += (dig - this.heel) * Math.min(1, (Math.abs(dig) > Math.abs(this.heel) ? 4.5 : 12) * dt);
-        const heelTurn = this.heel * HEEL_TURN * runners.heel * Math.max(0.3, Math.min(1, 1.25 - flat / 40));
+        const heelTurn = this.heel * HEEL_TURN * runners.heel;
         this.yaw -= (Math.sign(shift) * arc + heelTurn) * dt;
         demand = flat * arc;
         if (this.heel) this.scaleVelocity(Math.max(0, 1 - (HEEL_DRAG * Math.abs(this.heel) * runners.heel * dt) / Math.max(6, flat)));
