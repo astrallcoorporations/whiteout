@@ -121,7 +121,8 @@ export interface Course {
 export interface Section {
   /** leap: a sheer cliff right across the run. Fly, or fall.
    *  routes: the floor plunges away under a high bridge, with a cable car running down the other side.
-   *  split: a rock ridge forks the run. ice: no grip. canyon: walls close in. drop: the floor falls away.
+   *  split: a rock ridge forks the run. ice: no grip. canyon: walls close in.
+   *  drop: a cliff. A crest, a sheer face you fly off, and a long steep landing hill that runs out to the slope again.
    *  secret: a hidden lane off one side that cuts the corner on a frozen stream, with a gap to jump.
    *  lake: the run opens onto a wide frozen lake that lies almost flat. Glass ice from shore to shore. */
   type: 'leap' | 'routes' | 'split' | 'ice' | 'canyon' | 'drop' | 'chicane' | 'bends' | 'secret' | 'lake';
@@ -137,6 +138,8 @@ export interface Section {
   swing?: number;
   /** Bends: banked gently, so a lane can cut straight through them. */
   soft?: boolean;
+  /** Bends: metres for one left and one right. Long waves make big switchbacks that snake across the mountain. */
+  wave?: number;
 }
 
 const EVERYTHING: FeatureType[] = ['ramp', 'bigRamp', 'logs', 'crevasse', 'gates'];
@@ -146,6 +149,8 @@ const ACT_SECTIONS: Section[] = [
   { type: 'routes', s: 330, len: 190, side: -1, deep: 24 },
   { type: 'split', s: 620, len: 100, side: 1 },
   { type: 'canyon', s: 960, len: 140 },
+  // A cliff into the tunnel mouth, with the slide on your heels.
+  { type: 'drop', s: 1132, len: 78, deep: 32 },
 ];
 
 /** The endless run: avalanche on your heels, a tunnel and a new world every act. */
@@ -258,22 +263,70 @@ function lakeLift(s: number): number {
 }
 
 const DROP = 15; // metres of extra fall in a drop
+/** Metres a cliff's sheer face takes, from the lip to the top of its landing hill. */
+export const FACE_LEN = 7;
+
+/**
+ * Share of a cliff's fall behind you by `d` metres past its lip. A sheer face first, then a landing hill that holds one
+ * steep pitch for most of its length, so slow and fast riders alike come down on a slope that matches their flight,
+ * then rounds out onto the mountain again.
+ */
+export function cliffFall(d: number, x: Section): number {
+  if (d <= 0) return 0;
+  const deep = x.deep ?? DROP;
+  const face = Math.min(deep * 0.45, Math.max(6, deep * 0.28));
+  const out = x.len * 0.3;
+  const hold = Math.max(1, x.len - FACE_LEN - out);
+  const pitch = (deep - face) / (hold + out / 2);
+  let y = face * smooth(0, FACE_LEN, d);
+  const a = d - FACE_LEN;
+  if (a > 0) {
+    y += pitch * Math.min(a, hold);
+    const t = Math.min(out, a - hold);
+    if (t > 0) y += pitch * (t - (t * t) / (2 * out));
+  }
+  return y / deep;
+}
+
+/** The rise that hides what is under a cliff until you are on its lip. */
+const crestOf = (x: Section) => Math.min(2.4, Math.max(1.2, (x.deep ?? DROP) * 0.045));
+const CREST_RUN = 34;
+function cliffCrest(x: Section, s: number): number {
+  return crestOf(x) * smooth(x.s - CREST_RUN, x.s - 2, s) * (1 - smooth(x.s, x.s + 4, s));
+}
+
+/** On (or just off) the lip of a cliff, so the legs let the hill go. */
+export function dropLip(s: number): boolean {
+  const x = sectionAt('drop', s, 3, 0);
+  return x !== null && s < x.s + FACE_LEN + 3;
+}
 const CLIFF = 24; // metres along the run from the edge of a leap to the foot of it
 const PLUNGE = 68; // metres the steep way down takes to fall
 
 /** Share of a section's extra fall behind you by `s`. */
-const fallBy = (x: Section, s: number) => (x.type === 'leap' ? smooth(x.s, x.s + CLIFF, s) : x.type === 'routes' ? smooth(x.s + 8, x.s + 8 + PLUNGE, s) : smooth(x.s, x.s + x.len, s));
+const fallBy = (x: Section, s: number) =>
+  x.type === 'leap' ? smooth(x.s, x.s + CLIFF, s) : x.type === 'routes' ? smooth(x.s + 8, x.s + 8 + PLUNGE, s) : x.type === 'drop' ? cliffFall(s - x.s, x) : smooth(x.s, x.s + x.len, s);
 
 /** Total extra fall so far. */
 function fallen(s: number): number {
   if (isRace()) {
     let y = 0;
-    for (const x of course.sections) if (x.type === 'drop' || x.type === 'routes' || x.type === 'leap') y += (x.deep ?? DROP) * fallBy(x, s);
+    for (const x of course.sections) {
+      if (x.type === 'drop' || x.type === 'routes' || x.type === 'leap') y += (x.deep ?? DROP) * fallBy(x, s);
+      if (x.type === 'drop') y -= cliffCrest(x, s);
+    }
     return y;
   }
-  const d = ACT_SECTIONS[0]!;
-  const act = Math.floor((s - d.s) / ACT_LEN);
-  return (act < 0 ? 0 : (d.deep ?? DROP) * (act + fallBy(d, s - act * ACT_LEN))) + routeFall(s);
+  let y = routeFall(s);
+  for (const d of ACT_SECTIONS) {
+    if (d.deep === undefined) continue;
+    const act = Math.floor((s - d.s + CREST_RUN) / ACT_LEN);
+    if (act < 0) continue;
+    const at = { ...d, s: d.s + act * ACT_LEN };
+    y += d.deep * (act + fallBy(at, s));
+    if (d.type === 'drop') y -= cliffCrest(at, s);
+  }
+  return y;
 }
 
 /** 0..1: how far the canyon walls have closed in. */
@@ -285,13 +338,24 @@ export function canyonAt(s: number): number {
 /** Half width of the groomed run. Measured straight across, so it opens out where the run turns sideways. */
 export const halfAt = (s: number): number => {
   const wide = sectionAt('bends', s) ? Math.hypot(1, (trackCenter(s + 2) - trackCenter(s - 2)) / 4) : 1;
-  return Math.max((TRACK_HALF - 6.5 * canyonAt(s)) * Math.min(1.5, wide), lakeShore(s) + 2.5);
+  return Math.max((TRACK_HALF - 6.5 * canyonAt(s)) * Math.min(1.6, wide), lakeShore(s) + 2.5);
 };
 
 /** Top speed, in m/s, that holds the line through hairpins. */
 export const BEND_SPEED = 31;
 const BEND_WAVE = 120; // metres for a left and a right
 const BEND_SWING = 23;
+/** Hairpins on the race courses swing wider and over a longer wave than the endless run's. */
+const RACE_WAVE = 150;
+const RACE_SWING = 27;
+const swingOf = (b: Section, on: Course) => b.swing ?? (on.length !== Infinity ? RACE_SWING : BEND_SWING);
+const waveOf = (b: Section, on: Course) => b.wave ?? (on.length !== Infinity ? RACE_WAVE : BEND_WAVE);
+
+/** Top speed that holds the line through these bends: hairpins want a brake, long switchbacks can be carved flat out. */
+export function bendSpeed(b: Section, on: Course = course): number {
+  const tight = (BEND_SWING * (2 * Math.PI / BEND_WAVE) ** 2) / (swingOf(b, on) * (2 * Math.PI / waveOf(b, on)) ** 2);
+  return BEND_SPEED * Math.sqrt(Math.max(0.5, tight));
+}
 
 /** Hairpins at `s` or starting within `ahead` metres. */
 export const bendsNear = (s: number, ahead = 0): Section | null => sectionAt('bends', s, ahead, 0);
@@ -339,14 +403,31 @@ const LANE = 9;
 
 export function trackCenter(s: number, on: Course = course): number {
   const p = on.seed * 1.9;
-  let x = (30 * Math.sin(s / 165 + p) + 9 * Math.sin(s / 61 + p * 2)) * on.bend * smooth(0, 200, s);
+  // Long sweeps that carry the run from one side of the mountain to the other, with tighter wiggles on top.
+  // The endless run keeps its gentler weave, because its hidden lanes are cut to fit it.
+  let x = (on.length === Infinity ? 30 * Math.sin(s / 165 + p) + 9 * Math.sin(s / 61 + p * 2) : 44 * Math.sin(s / 150 + p) + 10 * Math.sin(s / 57 + p * 2)) * on.bend * smooth(0, 200, s);
   const c = sectionAt('chicane', s, 0, 0, on);
   if (c) x += 5.5 * Math.sin(((s - c.s) / 70) * Math.PI * 2) * within(c, s, 25);
   const b = sectionAt('bends', s, 0, 0, on);
-  if (b) x += (b.side ?? 1) * (b.swing ?? BEND_SWING) * Math.sin(((s - b.s) / BEND_WAVE) * Math.PI * 2) * within(b, s, 30);
+  if (b) {
+    const wave = waveOf(b, on);
+    x += (b.side ?? 1) * swingOf(b, on) * Math.sin(((s - b.s) / wave) * Math.PI * 2) * within(b, s, Math.min(70, Math.max(30, wave / 5)));
+  }
   // The run swings away from a hidden lane, which holds the straight line.
   if (on === course) x += routeSwing(s);
   return x;
+}
+
+const swings = new Map<string, number>();
+/** Furthest the run swings from the fall line anywhere on a course, for drawing maps that fit it. */
+export function swingOut(on: Course): number {
+  let w = swings.get(on.id);
+  if (w === undefined) {
+    w = 0;
+    for (let s = 0; s <= Math.min(on.length, 6000); s += 10) w = Math.max(w, Math.abs(trackCenter(s, on)));
+    swings.set(on.id, w);
+  }
+  return w;
 }
 
 /** Bends are banked toward the inside, like a bobsleigh run. */
@@ -355,7 +436,7 @@ function banking(s: number): number {
   const base = (at: number) => trackCenter(at) - routeSwing(at);
   const k = base(s + 12) - 2 * base(s) + base(s - 12);
   const bends = sectionAt('bends', s);
-  const most = bends ? (bends.soft ? 0.18 : 0.3) : 0.16;
+  const most = bends ? (bends.soft ? 0.18 : isRace() ? 0.36 : 0.3) : 0.16;
   return Math.max(-most, Math.min(most, (-k / 144) * 34));
 }
 
@@ -835,6 +916,12 @@ export function goldAt(id: number): Gold | null {
       if (d < 0 || d > 75) continue;
       y = Math.max(y, rimHeight(x, -s) + 0.95 + r.height + ((2 * r.height) / r.len) * d - (d * d) / 138);
     }
+    // Off a cliff the line flies, along the arc a rider at a good speed takes from the lip.
+    const cliff = sectionAt('drop', s, 0, 0);
+    if (cliff && s > cliff.s) {
+      const d = s - cliff.s;
+      y = Math.max(y, rimHeight(lineX(cliff.s), -cliff.s) + 0.95 - 0.3 * d - (d * d) / 133);
+    }
     // The line runs up over a peak before the peak exists, as a warning.
     y = Math.max(y, rimHeight(x, -s) + peakShape(x, s) + 0.95);
     const peak = peakNear(s, 0, 60);
@@ -926,6 +1013,8 @@ export function obstaclesIn(chunk: number): Obstacle[] {
     if (r && r.kind === 'kicker' && s > r.lip - 5 && s < r.lip + 70 && side * (laneX(r, s) - trackCenter(s)) > 0 && out < Math.abs(laneX(r, s) - trackCenter(s)) + 2) continue;
     // Where the run swings wide round a lane, the outside of the swing keeps a little more room.
     if (r && r.kind !== 'treeline' && out < TRACK_HALF + 9 && side * (laneX(r, s) - trackCenter(s)) < 0) continue;
+    // Round the bends the banks stay open a little further out, so a wide line runs onto snow, not into a trunk.
+    if (isRace() && out < halfAt(s) + 12 && sectionAt('bends', s, 15, 15)) continue;
     // Nothing grows out of the rock face, or over thin air.
     if (out > TRACK_HALF + 4 && out < TRACK_HALF + 16 && cliffAt(s, side) > 0.1) continue;
     if (nearCrevasse(s, 3, 3) || tunnelAt(s, 8)) continue;

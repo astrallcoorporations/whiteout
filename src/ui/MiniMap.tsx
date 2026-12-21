@@ -1,4 +1,4 @@
-import { trackCenter } from '../terrain';
+import { swingOut, trackCenter } from '../terrain';
 import type { Track } from '../tracks';
 
 export const W = 150;
@@ -9,7 +9,7 @@ const SWING = 62; // metres either side that fill the width
 /** Where a share of the course sits on the map, start at the top. */
 export function mapPoint(track: Track, share: number): [number, number] {
   const s = share * track.length;
-  const x = W / 2 + Math.max(-1, Math.min(1, trackCenter(s, track) / SWING)) * (W / 2 - PAD);
+  const x = W / 2 + Math.max(-1, Math.min(1, trackCenter(s, track) / Math.max(SWING, swingOut(track)))) * (W / 2 - PAD);
   return [x, PAD + share * (H - PAD * 2)];
 }
 

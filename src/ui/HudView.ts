@@ -224,7 +224,7 @@ export class HudView {
     // Cue on time to impact, not distance, so it reads the same at any speed.
     const soon = next.distance < Math.max(18, t.speed * 0.8);
     // Said early enough to do something about it.
-    const hot = next.type === 'bends' && t.speed > BEND_SPEED + 2 && next.distance < t.speed * 2.2;
+    const hot = next.type === 'bends' && t.speed > (next.limit ?? BEND_SPEED) + 2 && next.distance < t.speed * 2.2;
     this.attr('cue', mustJump && soon ? 'jump' : hot ? 'slow' : 'none');
     const hop = next.type === 'cable' && next.distance < Math.max(14, t.speed * 0.6);
     this.text('nextDistance', hop ? 'Jump on' : hot ? 'Slow down' : mustJump && soon ? 'Jump' : `${Math.round(next.distance / 5) * 5}m`);

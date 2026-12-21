@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BEND_SPEED, bendsNear, deckAt, lineX, surfaceHeight } from './terrain';
+import { bendSpeed, bendsNear, deckAt, lineX, surfaceHeight } from './terrain';
 
 const STEPS = 64;
 const REACH = 190; // metres ahead
@@ -72,7 +72,8 @@ export class LineView {
       const x = lineX(s);
       const lean = (lineX(s + 1) - lineX(s - 1)) / 2;
       const len = Math.hypot(1, lean);
-      const hot = bendsNear(s, 25) ? THREE.MathUtils.clamp((speed - BEND_SPEED) / 12, 0, 1) : 0;
+      const bend = bendsNear(s, 25);
+      const hot = bend ? THREE.MathUtils.clamp((speed - bendSpeed(bend)) / 12, 0, 1) : 0;
       for (const side of [0, 1]) {
         const across = side ? 1 : -1;
         const px = x + (across * WIDE) / len;

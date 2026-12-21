@@ -47,6 +47,8 @@ export interface TalkLine {
 export interface Callout {
   type: 'ramp' | 'bigRamp' | 'logs' | 'crevasse' | 'gates' | 'tunnel' | 'bends' | 'cable';
   distance: number; // metres away
+  /** Bends: the top speed that holds the line through them. */
+  limit?: number;
 }
 
 /** Sent every frame. The HUD writes this straight to the DOM, never to React state. */
