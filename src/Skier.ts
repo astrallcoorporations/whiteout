@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Outfit, Ride } from './models';
 import { makeSki } from './Ski';
 import { makeSled } from './Sled';
+import { makeSleigh, type Sleigh } from './Sleigh';
 import { dropChute, HAT_ON_MODEL, HATS, makeChute, makeHat, makeWings } from './Flight';
 import { SkierSkin, loadSkin } from './SkierSkin';
 import { height } from './terrain';
@@ -301,6 +302,8 @@ export class Skier {
   private upR = new THREE.Vector3();
   private stroke = { reach: 0, drive: 0, dip: 0, time: 0 };
   private sled: THREE.Group | null = null;
+  /** Only built the first time somebody climbs into one. */
+  private sleigh: Sleigh | null = null;
   private ride: Ride = 'skis';
   private realSkis = false;
   private tips = [new THREE.Vector3(), new THREE.Vector3()];
@@ -532,6 +535,7 @@ export class Skier {
     this.look.copy(this.j.head).sub(this.j.chest).normalize();
     for (const m of [...this.skis, ...this.poles]) m.visible = false;
     if (this.sled) this.sled.visible = false;
+    if (this.sleigh) this.sleigh.body.visible = this.sleigh.team.visible = false;
     for (const s of this.skis) s.quaternion.identity();
     this.tips.forEach((tip, side) => tip.copy(side ? this.j.haR : this.j.haL).add(tmpA.set(0, -1, -0.2)));
     this.skin();
@@ -556,18 +560,30 @@ export class Skier {
 
   setRide(ride: Ride) {
     this.ride = ride;
+    if (ride === 'sleigh' && !this.sleigh) {
+      this.sleigh = makeSleigh();
+      this.group.add(this.sleigh.body, this.sleigh.team);
+    }
     const on = this.sledding;
-    if (this.sled) this.sled.visible = on;
+    if (this.sled) this.sled.visible = on && ride === 'sledge';
+    if (this.sleigh) this.sleigh.body.visible = this.sleigh.team.visible = on && ride === 'sleigh';
     for (const m of [...this.skis, ...this.poles]) m.visible = !on && !this.onFoot;
   }
 
+  /** Sat down in something: the sledge, or the sleigh. Both use the same pose. */
   private get sledding(): boolean {
-    return this.ride === 'sledge' && this.sled !== null && !this.onFoot;
+    return ((this.ride === 'sledge' && this.sled !== null) || (this.ride === 'sleigh' && this.sleigh !== null)) && !this.onFoot;
   }
 
-  /** What flies off in a crash. */
+  /** Whatever the rider is sat in. */
+  private get hull(): THREE.Group {
+    return this.ride === 'sleigh' ? this.sleigh!.body : this.sled!;
+  }
+
+  /** What flies off in a crash. The reindeer run on without you. */
   private get gear(): THREE.Object3D[] {
-    return this.sledding ? [this.sled!] : this.skis;
+    if (!this.sledding) return this.skis;
+    return this.ride === 'sleigh' ? [this.sleigh!.body, this.sleigh!.team] : [this.sled!];
   }
 
   /** Where the camera should look: the hips, in world space. */
@@ -597,6 +613,10 @@ export class Skier {
     if (this.canopy) this.canopy.visible = false;
     this.hold = null;
     this.sled?.scale.setScalar(1);
+    if (this.sleigh) {
+      for (const o of [this.sleigh.body, this.sleigh.team]) o.scale.setScalar(1);
+      this.sleigh.team.position.set(0, 0, -1.02);
+    }
     this.setRide(this.ride);
     Object.assign(this.w, { lean: 0, brake: 0, air: 0, tuck: 0, push: 0, grab: 0 });
   }
@@ -638,7 +658,7 @@ export class Skier {
     w.grab += ((pose ? 1 : 0) - w.grab) * (1 - Math.exp(-13 * dt));
 
     if (this.sledding) {
-      this.sit(p);
+      this.sit(p, dt);
       this.fly(p);
       this.skin();
       return;
@@ -815,14 +835,22 @@ export class Skier {
   }
 
   /** On the sledge: sat low, legs out front, hands on the rails, weight thrown into the turns. */
-  private sit(p: SkierPose) {
+  private sit(p: SkierPose, dt: number) {
     const { j, w } = this;
     const ground = 1 - w.air;
     const chatter = Math.sin(p.time * 27) * 0.01 * Math.min(1, p.speed / 40) * ground;
     const lean = w.lean;
     // Lie back for speed, curl forward to brake or take a landing.
     const back = THREE.MathUtils.clamp(0.16 + w.tuck * 0.5 - w.brake * 0.35 + w.air * 0.12 + p.dip * 0.9, -0.3, 0.95) - (this.grab === 'tuck' || this.grab === 'kickflip' ? w.grab * 0.5 : 0);
-    const sled = this.sled!;
+    const sled = this.hull;
+    if (this.ride === 'sleigh') {
+      // The team runs on ahead, hitched to the nose of the sleigh.
+      const team = this.sleigh!.team;
+      team.position.set(0, w.air * 0.03, -1.02);
+      // Out in front, they swing into a turn before the sleigh does.
+      team.rotation.set(0, -lean * ground * 0.32, -lean * ground * 0.06);
+      this.sleigh!.animate(dt, p.speed, w.air);
+    }
     sled.position.set(0, w.air * 0.03, 0);
     sled.rotation.set(w.air * 0.05, -lean * 0.12 * ground, -lean * 0.14 * ground);
     const held = (name: TrickPose) => (this.grab === name ? w.grab : 0);
@@ -918,6 +946,11 @@ export class Skier {
         l.vel.copy(rollOn);
         l.spin.set(0, 0, 0);
       }
+      if (this.sleigh && ski === this.sleigh.team) {
+        // Reindeer keep their feet. They bolt on down the hill, upright.
+        l.vel.set(vel.x, 0, vel.z).multiplyScalar(0.9);
+        l.spin.set(0, 0, 0);
+      }
     });
     this.group.position.set(0, 0, 0);
     this.group.rotation.set(0, 0, 0);
@@ -965,6 +998,13 @@ export class Skier {
     }
     this.gear.forEach((ski, i) => {
       const l = this.loose[i]!;
+      if (this.sleigh && ski === this.sleigh.team) {
+        ski.position.addScaledVector(l.vel, dt);
+        ski.position.y = height(ski.position.x, ski.position.z);
+        l.vel.multiplyScalar(1 - 0.35 * dt);
+        this.sleigh.animate(dt, Math.hypot(l.vel.x, l.vel.z), 0);
+        return;
+      }
       l.vel.y -= 20 * dt;
       ski.position.addScaledVector(l.vel, dt);
       ski.rotation.x += l.spin.x * dt;

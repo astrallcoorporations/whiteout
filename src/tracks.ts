@@ -147,6 +147,14 @@ export interface Career {
 export const starsOf = (career: Career): number =>
   TRACKS.reduce((sum, t) => sum + Math.max(0, 4 - (career.results[t.id]?.place ?? 4)), 0);
 
+/** Races you need to win before the reindeer sleigh is yours. */
+export const SLEIGH_WINS = 3;
+
+/** Races won: first place on a career track. Read from the saved career, so it keeps across visits. */
+export const racesWon = (career: Career): number => TRACKS.filter((t) => career.results[t.id]?.place === 1).length;
+
+export const sleighOpen = (career: Career): boolean => racesWon(career) >= SLEIGH_WINS;
+
 /** How much slower the rivals ski after losing here: 1, then up to 14% easier. */
 export const mercy = (career: Career, id: string): number => 1 + Math.min(4, career.losses?.[id] ?? 0) * 0.035;
 

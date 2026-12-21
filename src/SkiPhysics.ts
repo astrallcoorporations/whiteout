@@ -65,6 +65,12 @@ const JUMP_BUFFER = 0.13; // a press just before landing still counts
 const COYOTE = 0.1; // and so does one just after leaving a lip
 
 const AUTO_PUSH = 17; // below this the skier poles along without being asked
+// The reindeer sleigh: slow to get going, hard to stop, and it carries its speed everywhere.
+const HAUL = 9; // m/s² the reindeer pull with on the flats, fading out as the sleigh gets going
+const HAUL_UNTIL = 30;
+const SLEIGH_GAIN = 0.65; // share of any speed gained on the snow that the weight lets through
+const SLEIGH_LOSS = 0.8; // and of any speed lost
+const SLEIGH_TOP = 2; // extra top speed, for keeping the momentum up
 const PUSH_LIMIT = 27; // above this poling is useless and holding forward means tuck
 const HARD_PUSH = 45; // and this is as fast as tapping can take you
 const PUSH_RATE = 1.25; // strokes per second
@@ -215,6 +221,8 @@ export class SkiPhysics {
   overdrive = 0;
   /** On a sledge: quicker in a straight line and hard to stop, but it slides wide in the turns. */
   sled = false;
+  /** On the reindeer sleigh (always with `sled`): heavier, wider in the turns, and it keeps its speed. */
+  heavy = false;
   /** Sliding on sheet ice: no friction and hardly any edge. */
   icy = false;
   /** Can jump on cable cars. Rivals stick to the snow. */
@@ -566,6 +574,7 @@ export class SkiPhysics {
     }
 
     const speed = this.speed || 0.001;
+    const flatBefore = Math.hypot(this.vx, this.vz);
     // The mountain gets faster the deeper you go: less drag, higher top speed.
     const pace = 1 + Math.min(0.9, this.distance / 6000);
     this.breakLoose(dt, !!input.brake, steer, speed, events);
@@ -576,7 +585,7 @@ export class SkiPhysics {
     this.tuck = this.grounded && pitchIn < -0.35 && speed >= PUSH_LIMIT - 3 && !(((input.tempo ?? 0) > 0.66) && speed < HARD_PUSH) && !this.braking && this.pushPhase < 0;
 
     this.icy = this.grounded && onIce(this.x, before);
-    const drag = (DRAG / pace) * (this.tuck ? 0.64 - 0.1 * (1 - Math.abs(steer)) : 1) * (this.sled ? 0.9 : 1) * (this.icy ? 0.7 : 1);
+    const drag = (DRAG / pace) * (this.tuck ? 0.64 - 0.1 * (1 - Math.abs(steer)) : 1) * (this.heavy ? 0.86 : this.sled ? 0.9 : 1) * (this.icy ? 0.7 : 1);
     const slow = (drag * speed * speed + (this.grounded && !this.icy ? FRICTION : 0) + this.deep(speed) + bite) * dt;
     this.scaleVelocity(Math.max(0, 1 - slow / speed));
     this.vy -= this.gravityAt(this.grounded ? 0 : this.airTime) * dt;
@@ -616,8 +625,9 @@ export class SkiPhysics {
     if (this.jumpBuffer > 0 && (this.grounded || (this.sinceGround < COYOTE && !this.jumped)) && (!this.grounded || this.snowTime >= REPOP)) {
       this.jumpBuffer = 0;
       // Timed off a lip, the pop adds to the launch, and how much depends on the speed you carried into it.
+      // The sleigh is heavy, so every pop comes off a little lower.
       const lip = !this.grounded || this.lipBehind();
-      this.vy += lip ? JUMP * Math.min(1, 0.45 + (0.55 * this.speed) / POP_SPEED) : OLLIE;
+      this.vy += (lip ? JUMP * Math.min(1, 0.45 + (0.55 * this.speed) / POP_SPEED) : OLLIE) * (this.heavy ? 0.82 : 1);
       this.y += 0.2;
       this.leaveGround(events);
       this.jumped = true;
@@ -628,7 +638,7 @@ export class SkiPhysics {
     if (this.grounded) {
       // Turns tighten as the edges load up.
       // Locked in a tuck you go faster and turn wider.
-      this.yaw -= steer * (this.tuck ? 0.78 : 1) * (this.drifting ? (this.sled ? 2.7 : 2.5) : this.braking ? 2.6 : (this.sled ? 1.75 : 1.95) + this.carve * 0.35) * dt;
+      this.yaw -= steer * (this.tuck ? 0.78 : 1) * (this.heavy ? 0.8 : 1) * (this.drifting ? (this.sled ? 2.7 : 2.5) : this.braking ? 2.6 : (this.sled ? 1.75 : 1.95) + this.carve * 0.35) * dt;
       // Let go and the skis swing back down the run, following its bends rather than a compass.
       const run = Math.atan2(trackCenter(before) - trackCenter(before + 8), 8);
       // At speed they will not take a hairpin for you.
@@ -640,7 +650,7 @@ export class SkiPhysics {
       const flat = Math.hypot(this.vx, this.vz);
       const heading = Math.atan2(-this.vx, -this.vz);
       const hold = ((this.drifting ? GRIP_DRIFT : GRIP) / Math.max(8, flat)) * (this.icy ? ICE_HOLD : 1) * dt;
-      const want = wrapAngle(this.yaw - heading) * Math.min(1, (this.drifting ? (this.sled ? 3.4 : 4.6) : (this.sled ? 6.5 : 10) + this.carve * 3) * (this.icy ? 0.3 : 1) * dt);
+      const want = wrapAngle(this.yaw - heading) * Math.min(1, (this.drifting ? (this.sled ? 3.4 : 4.6) : (this.heavy ? 4.6 : this.sled ? 6.5 : 10) + this.carve * 3) * (this.icy ? 0.3 : 1) * dt);
       const turned = heading + Math.max(-hold, Math.min(hold, want));
       // The skis point one way and you travel another: that angle is the skid, and the snow takes speed for it.
       const slip = Math.min(1.1, Math.abs(wrapAngle(this.yaw - turned)));
@@ -697,6 +707,7 @@ export class SkiPhysics {
     }
 
     this.keepGoing(dt);
+    if (this.heavy && this.grounded && this.surf <= 0) this.momentum(flatBefore);
 
     // The valley walls turn you back long before you leave the mountain.
     const mid = trackCenter(-this.z);
@@ -755,7 +766,7 @@ export class SkiPhysics {
     this.goldTest(before, events);
     this.ringTest(before, events);
 
-    const cap = Math.min(84, MAX_SPEED + this.distance / 350) + (this.rageTime > 0 ? 12 : 0) + (this.overdrive > 0 ? OVERDRIVE : 0);
+    const cap = Math.min(84, MAX_SPEED + this.distance / 350) + (this.rageTime > 0 ? 12 : 0) + (this.overdrive > 0 ? OVERDRIVE : 0) + (this.heavy ? SLEIGH_TOP : 0);
     // Extra speed bleeds off when the boost ends instead of hitting a wall.
     if (this.speed > cap) this.scaleVelocity(Math.max(cap / this.speed, 1 - 0.6 * dt));
     return events;
@@ -896,6 +907,12 @@ export class SkiPhysics {
 
   /** Double-poling: thrust comes in strokes, not as a constant push. */
   private pole(dt: number, speed: number, pitchIn: number, tempo: number, events: SkiEvent[]) {
+    if (this.heavy) {
+      // Nobody poles a sleigh. The reindeer lean into the harness until it is rolling, then let the hill take it.
+      this.pushPhase = -1;
+      if (this.grounded && !this.braking && speed < HAUL_UNTIL) this.push(HAUL * (1 - speed / HAUL_UNTIL) * dt);
+      return;
+    }
     // Working the key faster means quicker, stronger strokes that still bite at higher speed.
     const limit = PUSH_LIMIT + tempo * 24;
     // Held down, he pushes up to speed and then tucks. Tapped fast, he keeps digging in for a good while longer.
@@ -1113,6 +1130,17 @@ export class SkiPhysics {
     this.points += points;
     events.push({ type: 'land', quality, tier, air, peak: this.peak, flips, points, impact, trick: trick.name, gain: Math.max(0, this.speed - before) });
     this.clearMoves();
+  }
+
+  /** The sleigh's weight: whatever the snow did to its speed this step, only part of it sticks. */
+  private momentum(flatBefore: number) {
+    const flat = Math.hypot(this.vx, this.vz);
+    if (flat < 0.5 || flatBefore < 0.5) return;
+    const change = flat - flatBefore;
+    const want = flatBefore + change * (change > 0 ? SLEIGH_GAIN : SLEIGH_LOSS);
+    const k = want / flat;
+    this.vx *= k;
+    this.vz *= k;
   }
 
   private scaleVelocity(k: number) {

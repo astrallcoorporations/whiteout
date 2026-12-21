@@ -7,7 +7,7 @@ import { OUTFITS, type Ride } from '../models';
 import type { Ranking } from '../ranking';
 import { Board } from './Board';
 import { trackCenter, type Section } from '../terrain';
-import { GLIDE, HUNT, TODAY, TRACKS, clock, hoursLeft, starsOf, trackById, unlocked, type Career, type Track } from '../tracks';
+import { GLIDE, HUNT, SLEIGH_WINS, TODAY, TRACKS, clock, hoursLeft, racesWon, sleighOpen, starsOf, trackById, unlocked, type Career, type Track } from '../tracks';
 import { RIVALS } from '../Rival';
 import { Face, Stars } from './Medal';
 import { Settings, type SettingsProps } from './Settings';
@@ -16,6 +16,7 @@ import { ChallengeBanner } from './Challenge';
 const RIDES: [Ride, string][] = [
   ['skis', 'Skis'],
   ['sledge', 'Sledge'],
+  ['sleigh', 'Sleigh'],
 ];
 
 /** Drop focus, or Space and Enter would press the button again instead of driving the game. */
@@ -243,11 +244,23 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrob
 
           <div className="kit">
             <div className="rides" role="group" aria-label="Ride">
-              {RIDES.map(([id, name]) => (
-                <button key={id} type="button" aria-pressed={ride === id} onClick={pick(() => onRide(id))}>
-                  {name}
-                </button>
-              ))}
+              {RIDES.map(([id, name]) => {
+                // The sleigh waits behind race wins.
+                const locked = id === 'sleigh' && !sleighOpen(career);
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    disabled={locked}
+                    aria-pressed={ride === id}
+                    aria-label={locked ? `${name}, win ${SLEIGH_WINS} races to unlock. ${racesWon(career)} won` : name}
+                    onClick={pick(() => onRide(id))}
+                  >
+                    {name}
+                    {locked && <small>{racesWon(career)}/{SLEIGH_WINS} wins</small>}
+                  </button>
+                );
+              })}
             </div>
             <button type="button" className="text-btn" onClick={pick(() => setDressing(true))}>
               Wardrobe
@@ -266,7 +279,7 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrob
         <p className="keys">
           <kbd>Enter</kbd> Race <kbd>W</kbd>
           <kbd>S</kbd> Choose <kbd>A</kbd>
-          <kbd>D</kbd> Skis or sledge
+          <kbd>D</kbd> Change ride
         </p>
         <p>
           <Stars count={1} size={20} of={1} /> <b>{stars}</b> stars

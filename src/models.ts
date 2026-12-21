@@ -1,4 +1,4 @@
-export type Ride = 'skis' | 'sledge';
+export type Ride = 'skis' | 'sledge' | 'sleigh';
 
 /** Earned with stars: three for a win, two for second, one for third. */
 export const OUTFITS: (Outfit & { name: string; stars: number })[] = [

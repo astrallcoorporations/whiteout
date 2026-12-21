@@ -24,6 +24,8 @@ export interface AudioState {
   surfing: boolean;
   /** Looking out through the rider's own eyes: everything is closer to your ears. */
   eyes: boolean;
+  /** On the reindeer sleigh: the harness bells ring with the gallop. */
+  bells?: boolean;
 }
 
 const VOLUME = 0.75;
@@ -160,6 +162,7 @@ export class SkiAudio {
   private level: Record<Layer, number> = { pad: 0, bass: 0, drums: 0, hats: 0, arp: 0, stabs: 0 };
   private targets = new Map<AudioParam, number>();
   private lastWhoosh = 0;
+  private nextJingle = 0;
 
   /** Must be called from a user gesture. */
   private levels = { music: 1, effects: 1 };
@@ -276,7 +279,20 @@ export class SkiAudio {
       this.aim(rig.slow.frequency, 380 * Math.pow(20000 / 380, slow), 0.05);
 
       this.music(rig, s.active && !this.loops.race, k, danger, s.raging || surf > 0, slow);
+      if (s.bells && s.active) this.jingle(rig, Math.max(0, s.speed || 0), s.grounded);
     });
+  }
+
+  /** Sleigh bells: a shake of little bells on every stride, quicker the faster the reindeer run. */
+  private jingle(rig: Rig, speed: number, grounded: boolean) {
+    const now = rig.ctx.currentTime;
+    if (now < this.nextJingle) return;
+    const rate = grounded ? Math.min(7, 2.2 + speed / 14) : 1.6;
+    this.nextJingle = now + (1 / rate) * (0.85 + Math.random() * 0.3);
+    const loud = grounded ? 0.05 : 0.035;
+    for (let i = 0; i < 3; i++) {
+      this.bell(2500 + Math.random() * 1300, i * 0.018 + Math.random() * 0.012, 0.16, loud * (1 - i * 0.2));
+    }
   }
 
   /** Two thuds in the chest. */

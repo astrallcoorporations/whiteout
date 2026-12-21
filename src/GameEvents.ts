@@ -127,6 +127,8 @@ export interface RaceResult {
   vs?: { name: string; time: number };
   /** Eagle chase: got away or got taken, dives dodged (and how many by a feather), how far you got. */
   hunt?: { escaped: boolean; dodged: number; close: number; distance: number; length: number };
+  /** This win was the one that earned the reindeer sleigh. */
+  sleigh?: boolean;
 }
 
 export type MenuMove = 'up' | 'down' | 'back' | 'ride';

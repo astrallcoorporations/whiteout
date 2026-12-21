@@ -59,7 +59,7 @@ import {
   type Obstacle,
 } from './terrain';
 import type { TrickWay } from './tricks';
-import { TODAY, TRACKS, courseById, nextTrack, paceDistance, trackById, mercy, unlocked, visit, type Career, type Track } from './tracks';
+import { TODAY, TRACKS, courseById, nextTrack, paceDistance, trackById, mercy, sleighOpen, unlocked, visit, type Career, type Track } from './tracks';
 import { ZONES, zoneOf } from './zones';
 
 const STEP = 1 / 120;
@@ -491,10 +491,11 @@ export class GameScene {
   }
 
   setRide(ride: Ride): void {
-    // Everyone races on what you race on.
+    // Everyone races on what you race on. The sleigh is yours alone: they take sledges against it.
     this.ride = ride;
-    for (const p of [this.skier, ...this.rivals.map((r) => r.skier)]) p.sled = ride === 'sledge';
-    for (const m of this.models) m.setRide(ride);
+    const theirs: Ride = ride === 'skis' ? 'skis' : 'sledge';
+    for (const p of [this.skier, ...this.rivals.map((r) => r.skier)]) p.sled = theirs === 'sledge';
+    this.models.forEach((m, i) => m.setRide(i === 0 ? ride : theirs));
     this.gearUp();
   }
 
@@ -502,7 +503,8 @@ export class GameScene {
   private gearUp() {
     const me = this.models[0]!;
     me.onFoot = !!course.flying;
-    this.skier.sled = !course.flying && this.ride === 'sledge';
+    this.skier.sled = !course.flying && this.ride !== 'skis';
+    this.skier.heavy = !course.flying && this.ride === 'sleigh';
     me.setRide(this.ride);
   }
 
@@ -1010,13 +1012,14 @@ export class GameScene {
     const after = index < 0 ? undefined : TRACKS[index + 1];
     // An old daily track from a link keeps no ghost: it would push out today's.
     if ((!was || time < was.time) && (track === TODAY || !track.id.startsWith('daily-'))) {
-      this.ghost = this.recorder.finish(track.id, time, this.skier.sled ? 'sledge' : 'skis');
+      this.ghost = this.recorder.finish(track.id, time, this.skier.heavy ? 'sleigh' : this.skier.sled ? 'sledge' : 'skis');
       void saveGhost(this.ghost);
     }
     const vs = this.challenge?.run.id === track.id ? { name: this.challenge.name, time: this.challenge.run.time } : undefined;
     // Race again and the friend's ghost is still the one to beat.
     if (this.challenge) this.ghost = this.challenge.run;
     const wasOpen = after ? unlocked(this.career, index + 1) : true;
+    const hadSleigh = sleighOpen(this.career);
     const bestTime = Math.min(time, was?.time ?? Infinity);
     const lost = place > 2 ? (this.career.losses?.[track.id] ?? 0) + 1 : 0;
     this.career = {
@@ -1026,7 +1029,8 @@ export class GameScene {
     this.events.emit('career', this.career);
     void this.saveCareer();
     const opened = after && !wasOpen && unlocked(this.career, index + 1) ? after.name : null;
-    return { daily: track.id === TODAY.id, online: false, track: track.name, time, bestTime, newBest: !was || time < was.time, order, opened, shareable, vs };
+    const sleigh = !hadSleigh && sleighOpen(this.career);
+    return { daily: track.id === TODAY.id, online: false, track: track.name, time, bestTime, newBest: !was || time < was.time, order, opened, shareable, vs, sleigh };
   }
 
   /** Eagle chase: a medal for how far you got before it caught you, gold for getting away. */
@@ -1554,6 +1558,7 @@ export class GameScene {
       slow: this.hitStop > 0 ? 1 : scale,
       surfing: p.surf > 0,
       eyes: this.firstPerson,
+      bells: p.heavy,
     });
     this.senses(dt, riding);
     this.vapour();

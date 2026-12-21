@@ -121,6 +121,7 @@ export function RaceOverScreen({ ranking, result, race, onPlay, onMenu, onNext, 
       )}
       {race.vs && <ChallengeVerdict vs={race.vs} time={race.time} />}
       {race.opened && <p className="opened">{race.opened} unlocked</p>}
+      {race.sleigh && <p className="opened">Reindeer sleigh unlocked</p>}
       <div className="actions">
         <button type="button" className="cta" onClick={onNext ?? onPlay}>
           {race.online ? 'Next online race' : onNext ? 'Next race' : race.hunt ? 'Run again' : 'Race again'}

@@ -29,7 +29,8 @@ export function saveMode(mode: Mode): void {
 
 export async function savedRide(): Promise<Ride> {
   try {
-    return (await RundotGameAPI.deviceCache.getItem(RIDE_KEY)) === 'sledge' ? 'sledge' : 'skis';
+    const saved = await RundotGameAPI.deviceCache.getItem(RIDE_KEY);
+    return saved === 'sledge' || saved === 'sleigh' ? saved : 'skis';
   } catch {
     return 'skis';
   }
