@@ -56,6 +56,7 @@ import {
   tunnelAt,
   tunnelOf,
   zoneAt,
+  inLane,
   type Obstacle,
 } from './terrain';
 import type { TrickWay } from './tricks';
@@ -162,6 +163,8 @@ export class GameScene {
   private airDark = 0;
   private snowfall = new Snowfall();
   private debris = new Debris();
+  /** Secret lanes found this run, by where they start. Each says so once. */
+  private lanesFound = new Set<number>();
   private gold = new GoldView();
   private peakView = new PeakView();
   private shock = new Shockwave();
@@ -594,6 +597,7 @@ export class GameScene {
     this.trails.forEach((t) => t.clear());
     this.powder.clear();
     this.world.restore();
+    this.lanesFound.clear();
     this.gold.reset();
     this.peakView.clear();
     risen.clear();
@@ -1666,6 +1670,7 @@ export class GameScene {
       SkiPhysics.hazards = this.slide.boulders;
       if (done) me.grace = 1;
       for (const e of me.step(STEP, { ...input, steer: this.steer })) this.react(e);
+      this.spotLane();
       // Sparks change colour as the boost builds, with a note for each step.
       const tier = !me.drifting ? 0 : me.charge >= 1 ? 3 : me.charge > 0.6 ? 2 : me.charge > 0.28 ? 1 : 0;
       if (tier > this.driftTier) {
@@ -1961,6 +1966,12 @@ export class GameScene {
       const place = 1 + this.finishTimes.slice(0, this.rivals.length).filter((x) => x !== null).length;
       this.finishTimes[this.rivals.length] = this.runTime;
       this.sinceFinish = 0;
+      // The hidden top time: never shown until it is beaten.
+      const talon = trackById(course.id)?.talon;
+      if (talon && !this.racingOnline && this.runTime <= talon) {
+        this.audio.rating(4);
+        this.events.emit('rating', { title: 'Talon time', detail: 'Faster than the mountain allows', level: 4, tone: 'insane' });
+      }
       this.hitStop = 0.12;
       this.relish = 0.9;
       this.punch = 16;
@@ -2309,6 +2320,20 @@ export class GameScene {
     this.powder.burst(at, pieces, 11, 1, carry.multiplyScalar(0.5));
   }
 
+  /** First time down the middle of a secret lane in a run: tell them they found it. */
+  private spotLane() {
+    const me = this.skier;
+    if (!isRace() || me.dead) return;
+    const lane = inLane(me.x, me.distance, 0.5);
+    if (!lane || lane.w < 0.9 || this.lanesFound.has(lane.plan.start)) return;
+    this.lanesFound.add(lane.plan.start);
+    this.audio.gate(8);
+    this.audio.boost(0.6);
+    this.flash = Math.max(this.flash, 0.12);
+    this.events.emit('rating', { title: 'Secret route', detail: 'Hidden lane found', level: 3, tone: 'insane' });
+    buzz(this.mode, 'medium');
+  }
+
   private smash(o: Obstacle) {
     this.shatter(o, 34);
     this.hitStop = 0.06;
@@ -2404,6 +2429,34 @@ export class GameScene {
         this.shake = Math.max(this.shake, 0.5);
         this.flash = Math.max(this.flash, 0.2);
         this.powder.burst(new THREE.Vector3(me.x, me.y, me.z), 60, 9, 0.5, new THREE.Vector3(me.vx * 0.55, -9, me.vz * 0.55));
+        break;
+      case 'padBoost': {
+        this.audio.boost(0.7 + e.power * 0.3);
+        this.audio.whoosh(0, 0.6);
+        this.punch = Math.max(this.punch, 8 + e.power * 6);
+        this.flash = Math.max(this.flash, 0.05 * e.power);
+        this.shake = Math.max(this.shake, 0.12 * e.power);
+        this.powder.burst(new THREE.Vector3(me.x, me.y + 0.2, me.z), Math.round(22 * e.power), 7, 0.4, new THREE.Vector3(me.vx * 0.6, 3, me.vz * 0.6));
+        buzz(this.mode, e.power > 1 ? 'heavy' : 'medium');
+        break;
+      }
+      case 'curtain':
+        if (e.broke) {
+          this.world.hide(`curtain:${e.s}`);
+          this.debris.burst(new THREE.Vector3(me.x, me.y + 1.6, me.z - 1), new THREE.Vector3(me.vx * 0.8, 5, me.vz * 0.8), [0xbfefff, 0x7fe3ff, 0xffffff], 46);
+          this.powder.burst(new THREE.Vector3(me.x, me.y + 1, me.z), 30, 9, 0.6, new THREE.Vector3(me.vx * 0.5, 2, me.vz * 0.5));
+          this.audio.smash();
+          this.hitStop = 0.05;
+          this.shake = Math.max(this.shake, 0.45);
+          this.flash = Math.max(this.flash, 0.15);
+          buzz(this.mode, 'heavy');
+        } else {
+          this.audio.knock();
+          this.shake = Math.max(this.shake, 0.5);
+          this.dipVel -= 4;
+          this.events.emit('rating', { title: 'Too slow', detail: 'Hit the cracked ice faster', level: 1, tone: 'sloppy' });
+          buzz(this.mode, 'heavy');
+        }
         break;
       case 'ring':
         this.audio.gate(e.count + 2);

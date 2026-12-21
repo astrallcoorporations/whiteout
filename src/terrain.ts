@@ -119,14 +119,17 @@ export interface Course {
 export interface Section {
   /** leap: a sheer cliff right across the run. Fly, or fall.
    *  routes: the floor plunges away under a high bridge, with a cable car running down the other side.
-   *  split: a rock ridge forks the run. ice: no grip. canyon: walls close in. drop: the floor falls away. */
-  type: 'leap' | 'routes' | 'split' | 'ice' | 'canyon' | 'drop' | 'chicane' | 'bends';
+   *  split: a rock ridge forks the run. ice: no grip. canyon: walls close in. drop: the floor falls away.
+   *  secret: a hidden lane off one side that cuts the corner on a frozen stream, with a gap to jump. */
+  type: 'leap' | 'routes' | 'split' | 'ice' | 'canyon' | 'drop' | 'chicane' | 'bends' | 'secret';
   s: number;
   len: number;
   /** For a split, the side the gold line takes. For bends, the way the first one goes. */
   side?: 1 | -1;
   /** Metres a drop falls. */
   deep?: number;
+  /** For a secret lane, how it is hidden: a gap in the pines, a frozen creek under ice arches, or a slot through rock. */
+  kind?: 'pines' | 'ice' | 'slot';
 }
 
 const EVERYTHING: FeatureType[] = ['ramp', 'bigRamp', 'logs', 'crevasse', 'gates'];
@@ -147,7 +150,7 @@ export const isRace = () => course.length !== Infinity;
 /** Switch mountains. Everything below is a pure function of the course, so only caches need clearing. */
 export function setCourse(next: Course): void {
   course = next;
-  for (const cache of [ramps, crevasses, chunks, golds]) cache.clear();
+  for (const cache of [ramps, crevasses, chunks, golds, plans]) cache.clear();
   risen.clear();
 }
 
@@ -265,7 +268,9 @@ export const bendsNear = (s: number, ahead = 0): Section | null => sectionAt('be
 export const ICE_HALF = 12;
 
 export function onIce(x: number, s: number): boolean {
-  return sectionAt('ice', s) !== null && Math.abs(x - trackCenter(s)) < ICE_HALF;
+  if (sectionAt('ice', s) !== null && Math.abs(x - trackCenter(s)) < ICE_HALF) return true;
+  const lane = secretAt(s);
+  return lane !== null && lane.w > 0.45 && Math.abs(x - lane.x) < SECRET_HALF + 0.5;
 }
 
 export const RIDGE_HALF = 4.6;
@@ -310,7 +315,10 @@ export function featureType(id: number): FeatureType {
   for (const type of ['split', 'ice', 'canyon', 'drop', 'chicane', 'bends'] as const) if (sectionAt(type, start + 35, 65, type === 'drop' ? 110 : 70)) return 'none';
   for (const s of [start - 30, start + 50, start + FEATURE_SPACING]) if (tunnelAt(s, 25)) return 'none';
   const type = PATTERN[(id + course.seed) % PATTERN.length]!;
-  return course.mix.includes(type) ? type : course.mix[(id + course.seed) % course.mix.length]!;
+  const pick = course.mix.includes(type) ? type : course.mix[(id + course.seed) % course.mix.length]!;
+  // A crevasse runs right across the mountain, so it would swallow a secret lane too. Build a ramp there instead.
+  if (pick === 'crevasse' && sectionAt('secret', start + 55, 10, 35)) return 'ramp';
+  return pick;
 }
 const featureAt = (s: number) => Math.floor((s - FIRST_FEATURE) / FEATURE_SPACING);
 
@@ -401,6 +409,13 @@ export function logRows(id: number): [number, number] {
 }
 
 export function rimHeight(x: number, z: number): number {
+  const snow = snowHeight(x, z);
+  const lane = secretAt(-z);
+  return lane ? Math.min(snow, laneShape(lane, x)) : snow;
+}
+
+/** The mountain before any secret lane is cut into it. */
+function snowHeight(x: number, z: number): number {
   const s = -z;
   const ease = smooth(0, 80, s);
   const off = x - trackCenter(s);
@@ -419,7 +434,7 @@ export function baseHeight(x: number, z: number): number {
   const s = -z;
   const c = crevasseNear(s);
   const cut = c ? clamp01((s - c.start) / CREVASSE_WALL) * clamp01((c.end - s) / CREVASSE_WALL) : 0;
-  return rimHeight(x, z) - cut * CREVASSE_DEPTH;
+  return rimHeight(x, z) - cut * CREVASSE_DEPTH - laneHole(x, s) * CREVASSE_DEPTH;
 }
 
 /** 0..1: how much of a rock wall lines this side of the run. The sides alternate. */
@@ -457,6 +472,152 @@ export function height(x: number, z: number): number {
   const c = crevasseNear(s);
   if (c && onBridge(x, s, c)) return rimHeight(x, z);
   return baseHeight(x, z) + rampHeight(x, z);
+}
+
+// --- Secret lanes ------------------------------------------------------------
+// Off one side of the run, a narrow frozen stream cuts across the inside of the bends while the groomed run swings
+// wide. It peels away behind a bank of trees or rock, behind a pane of cracked ice that only breaks at speed, crosses a
+// hole halfway down and merges back further on. Faster (ice, boost snow, nothing in the way) and riskier (narrow,
+// little grip, the pane, the hole). The run itself is untouched.
+
+/** Half width of the lane's floor. */
+export const SECRET_HALF = 4.4;
+/** Metres along the run to peel away from it at the top, and to merge back at the bottom. */
+export const SECRET_IN = 38;
+/** Snow, trees and rock kept between the edge of the run and the wall of the lane once it has pulled away. */
+const SECRET_BERM = 4;
+/** Metres for a wall to climb out of the floor. */
+export const SECRET_WALL = 3;
+/** The hole across the floor. Fast, you skim over it. Slow, you drop in. */
+const SECRET_GAP = 15;
+
+export interface SecretPlan {
+  section: Section;
+  start: number;
+  end: number;
+  side: 1 | -1;
+  /** Metres the lane stands out from the straight line between its ends, to keep the bank between it and the run. */
+  push: number;
+  /** Where the hole opens and closes. */
+  hole: number;
+  holeEnd: number;
+}
+
+export interface LaneAt {
+  plan: SecretPlan;
+  s: number;
+  /** Middle of the lane's floor. */
+  x: number;
+  /** 0 where it is still part of the run, 1 once it has pulled fully away. */
+  w: number;
+}
+
+const plans = new Map<number, SecretPlan>();
+
+/** Where the lane leaves and rejoins: just inside the edge of the run on its side. */
+const laneEdge = (s: number, side: number) => trackCenter(s) + side * (halfAt(s) - 2.5);
+
+export function secretPlan(x: Section): SecretPlan {
+  const known = plans.get(x.s);
+  if (known) return known;
+  const side = x.side ?? 1;
+  const start = x.s;
+  const end = x.s + x.len;
+  const a = laneEdge(start, side);
+  const b = laneEdge(end, side);
+  // Straight from end to end, then bowed out just far enough that the bank between lane and run never thins out.
+  let push = 0;
+  for (let s = start + SECRET_IN; s <= end - SECRET_IN; s += 2) {
+    const chord = a + ((b - a) * (s - start)) / (end - start);
+    push = Math.max(push, halfAt(s) + SECRET_BERM + SECRET_HALF + SECRET_WALL - side * (chord - trackCenter(s)));
+  }
+  // The hole sits a little past halfway, on rows of the terrain mesh so its walls stand straight.
+  const hole = Math.round((start + x.len * 0.56) / CREVASSE_WALL) * CREVASSE_WALL;
+  const plan: SecretPlan = { section: x, start, end, side: side as 1 | -1, push, hole, holeEnd: hole + Math.round(SECRET_GAP / CREVASSE_WALL) * CREVASSE_WALL };
+  plans.set(x.s, plan);
+  return plan;
+}
+
+/** The secret lane at `s`, if one runs there. */
+export function secretAt(s: number): LaneAt | null {
+  if (!isRace()) return null;
+  const x = sectionAt('secret', s);
+  if (!x) return null;
+  const plan = secretPlan(x);
+  const u = (s - plan.start) / (plan.end - plan.start);
+  const a = laneEdge(plan.start, plan.side);
+  const b = laneEdge(plan.end, plan.side);
+  const line = a + (b - a) * u + plan.side * plan.push;
+  const w = smooth(plan.start, plan.start + SECRET_IN, s) * (1 - smooth(plan.end - SECRET_IN, plan.end, s));
+  const edge = laneEdge(s, plan.side);
+  return { plan, s, x: edge + (line - edge) * w, w };
+}
+
+/** Where the cracked-ice pane stands across a lane's mouth, once the lane has mostly pulled away from the run. */
+export const curtainS = (plan: SecretPlan): number => plan.start + SECRET_IN * 0.62;
+/** Speed in m/s it takes to shatter the pane. Any slower and it throws you back. */
+export const CURTAIN_SPEED = 24;
+
+/** True when `x` is on the lane's floor at `s`. */
+export function inLane(x: number, s: number, margin = 0): LaneAt | null {
+  const lane = secretAt(s);
+  return lane && lane.w > 0.2 && Math.abs(x - lane.x) < SECRET_HALF + margin ? lane : null;
+}
+
+let floorKey: SecretPlan | null = null;
+let floorS = NaN;
+let floorY = 0;
+
+/** The floor follows the run's own fall line: level with its edge where they meet, a little under its middle between. */
+export function laneFloor(lane: LaneAt): number {
+  if (floorKey === lane.plan && floorS === lane.s) return floorY;
+  const edge = snowHeight(lane.x, -lane.s);
+  const middle = snowHeight(trackCenter(lane.s), -lane.s) - 0.6;
+  floorKey = lane.plan;
+  floorS = lane.s;
+  floorY = edge + (middle - edge) * lane.w;
+  return floorY;
+}
+
+/** Floor and walls at `x`. The mountain is the lower of this and the untouched snow. */
+function laneShape(lane: LaneAt, x: number): number {
+  const e = Math.abs(x - lane.x) - SECRET_HALF;
+  return laneFloor(lane) + (e <= 0 ? 0 : e * e * 0.9 + e * 1.4);
+}
+
+/** 0..1: how much of the hole is under `x`, `s`. */
+export function laneHole(x: number, s: number): number {
+  const lane = secretAt(s);
+  if (!lane) return 0;
+  const { hole, holeEnd } = lane.plan;
+  if (s <= hole || s >= holeEnd) return 0;
+  const across = clamp01((SECRET_HALF + 1.2 - Math.abs(x - lane.x)) / 1.2);
+  return across * clamp01((s - hole) / CREVASSE_WALL) * clamp01((holeEnd - s) / CREVASSE_WALL);
+}
+
+/** The lane's hole at or just ahead of `s`, if any. */
+export function laneHoleNear(s: number, ahead = 0): SecretPlan | null {
+  const lane = secretAt(s) ?? secretAt(s + ahead);
+  if (!lane) return null;
+  return s <= lane.plan.holeEnd && s + ahead >= lane.plan.hole ? lane.plan : null;
+}
+
+/** The middle of whichever groomed line `x` is on: the run, or the secret lane beside it. */
+export function laneCenter(x: number, s: number): number {
+  return inLane(x, s, SECRET_WALL + 2)?.x ?? trackCenter(s);
+}
+
+/** How far out from groomed snow `x` is: 0 or less on the run or in a secret lane. */
+export function offGroomed(x: number, s: number): number {
+  const run = Math.abs(x - trackCenter(s)) - halfAt(s);
+  const lane = secretAt(s);
+  return lane && lane.w > 0.2 ? Math.min(run, Math.abs(x - lane.x) - SECRET_HALF) : run;
+}
+
+/** Furthest from the middle of the run anyone can stray at `s`. */
+export function strayAt(s: number, normal: number): number {
+  const lane = secretAt(s);
+  return lane ? Math.max(normal, Math.abs(lane.x - trackCenter(s)) + SECRET_HALF + SECRET_WALL + 2) : normal;
 }
 
 const ROUTE = 9; // metres from the middle to the bridge
@@ -666,7 +827,31 @@ export function obstaclesIn(chunk: number): Obstacle[] {
     if (nearCrevasse(s, 3, 3) || tunnelAt(s, 8)) continue;
     if (canyonAt(s) > 0.05 && out < TRACK_HALF + 16) continue;
     if (out < TRACK_HALF + 5 && peakNear(s)) continue;
-    add(n, trackCenter(s) + side * out, s, 'tree');
+    const x = trackCenter(s) + side * out;
+    // The secret lane stays clear. Its own trees come next.
+    if (inLane(x, s, SECRET_WALL + 2.5) || laneHole(x, s) > 0) continue;
+    add(n, x, s, 'tree');
+  }
+
+  // A secret lane is lined with firs on both walls: from the run it reads as one more stand of forest.
+  for (const x of course.sections) {
+    if (x.type !== 'secret' || x.kind === 'slot') continue;
+    const from = Math.max(x.s + 6, chunk * CHUNK_LEN);
+    const to = Math.min(x.s + x.len - 6, (chunk + 1) * CHUNK_LEN);
+    for (let k = Math.ceil(from / 3.4); k * 3.4 < to; k++) {
+      const s0 = k * 3.4;
+      const lane = secretAt(s0);
+      if (!lane || lane.w < 0.3) continue;
+      for (const side of [-1, 1]) {
+        const n = 7000 + k * 17.3 + side * 3.1;
+        if (hash(n) < 0.18) continue;
+        const s = s0 + (hash(n + 0.4) - 0.5) * 2.2;
+        const px = lane.x + side * (SECRET_HALF + SECRET_WALL + 0.6 + hash(n + 0.8) * 2.4);
+        // Nothing on the groomed run, or in the hole.
+        if (Math.abs(px - trackCenter(s)) < halfAt(s) + 1.5 || laneHole(px, s) > 0) continue;
+        add(n, px, s, 'tree');
+      }
+    }
   }
 
   // Fallen trunks to jump. The first row spans the whole run; the second leaves a gap.
@@ -708,6 +893,8 @@ export function obstaclesIn(chunk: number): Obstacle[] {
     if (peakNear(s, 50, 90) || sectionAt('ice', s, 10, 10) || sectionAt('bends', s, 20, 20) || sectionAt('drop', s, 10, 130)) continue;
     if (sectionAt('split', s, 12, 12) && Math.abs(x - trackCenter(s)) < 8) continue;
     if (Math.abs(x - trackCenter(s)) > halfAt(s) - 1) continue;
+    const lane = secretAt(s);
+    if (lane && Math.abs(x - lane.x) < SECRET_HALF + 3) continue;
     add(n, x, s, hash(n + 2.9) < 0.6 && !tunnelAt(s) ? 'tree' : 'rock');
   }
 

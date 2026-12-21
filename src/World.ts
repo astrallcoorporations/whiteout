@@ -15,13 +15,17 @@ import {
   course,
   featureStart,
   halfAt,
+  inLane,
+  secretAt,
+  SECRET_HALF,
   sectionsBetween,
   cableOf,
   roofAt,
   zoneAt,
 } from './terrain';
 import { ZONES, zoneOf, type Zone } from './zones';
-import { LIFT_LENGTH, Materials, buildFeature, buildLift, buildArch, buildSection, buildTunnel, type Lift } from './world/features';
+import { LIFT_LENGTH, Materials, buildCurtain, buildFeature, buildLift, buildArch, buildPads, buildSection, buildTunnel, type Lift } from './world/features';
+import { padsIn } from './boostSnow';
 import { cabinGeometry, gondolaGeometry, logGeometry, poleGeometry, rockGeometry, spireGeometry, treeGeometry } from './world/props';
 import { rnd } from './world/build';
 import { ROCK_GLSL, blankTexture, firGeometry, firMaterial, loadSurfaces, stoneMaterial } from './world/realism';
@@ -378,7 +382,7 @@ export class World {
   constructor(private phone: boolean, rich = !phone) {
     this.snow = snowTexture(phone ? 512 : 1024);
     this.snowMat = snowMaterial(this.snow, phone, rich, this.uniforms.time, this.cliffMap);
-    this.cols = phone ? 48 : 72;
+    this.cols = phone ? 56 : 88;
     this.heights = new Float32Array((ROWS + 3) * (this.cols + 3));
     this.buildSlots();
 
@@ -459,11 +463,14 @@ export class World {
   /** Remove a smashed obstacle until `restore`. */
   hide(obstacleId: string): void {
     this.hidden.add(obstacleId);
+    const piece = this.features.get(obstacleId);
+    if (piece) piece.visible = false;
     this.dirty = true;
   }
 
   restore(): void {
     this.hidden.clear();
+    for (const [key, g] of this.features) if (key.startsWith('curtain:')) g.visible = true;
     this.dirty = true;
   }
 
@@ -526,7 +533,9 @@ export class World {
   private offset(j: number): number {
     const t = (j / this.cols) * 2 - 1;
     const a = Math.abs(t);
-    return Math.sign(t) * (a < 0.45 ? (a / 0.45) * 20 : 20 + ((a - 0.45) / 0.55) * (HALF_WIDTH - 20));
+    // Fine over the run, still fine enough out to 40 m for a secret lane's walls, coarse beyond.
+    const m = a < 0.4 ? (a / 0.4) * 20 : a < 0.72 ? 20 + ((a - 0.4) / 0.32) * 20 : 40 + ((a - 0.72) / 0.28) * (HALF_WIDTH - 40);
+    return Math.sign(t) * m;
   }
 
   private buildSlots() {
@@ -584,6 +593,7 @@ export class World {
       const c = crevasseNear(s);
       const cut = c ? Math.min(1, (s - c.start) / CREVASSE_WALL, (c.end - s) / CREVASSE_WALL) : 0;
       const cave = tunnelAt(s) ? 1 : 0;
+      const lane = secretAt(s);
       for (let j = 0; j <= cols; j++, k++) {
         const off = this.offset(j);
         const x = centre + off;
@@ -612,7 +622,7 @@ export class World {
           g = 0.38 * band;
           b = 0.78 * band;
         } else {
-          const run = Math.abs(off) < halfAt(s) ? 1 : 0;
+          const run = Math.abs(off) < halfAt(s) || (lane !== null && lane.w > 0.2 && Math.abs(x - lane.x) < SECRET_HALF) ? 1 : 0;
           // The run itself keeps its snow however steep it gets. Only a sheer cliff shows rock.
           const bare = smoothstep((run ? 0.4 : 0.74) - n.y, 0, 0.14);
           const band = (0.8 + 0.2 * Math.sin(y * 1.3 + s * 0.12)) * (0.92 + 0.08 * Math.sin(y * 4.1 + x));
@@ -670,6 +680,8 @@ export class World {
         if (crevasseNear(s, 1)) continue;
         for (const side of [-1, 1]) {
           const x = trackCenter(s) + side * (halfAt(s) + 0.5);
+          // The mouth of a secret lane is left open.
+          if (inLane(x, s, 1.5)) continue;
           m.compose(p.set(x, rimHeight(x, -s) - 0.1, -s), q.setFromEuler(e.set(0, 0, -side * 0.06)), sc.setScalar(1));
           this.poles.put(m);
         }
@@ -678,8 +690,9 @@ export class World {
       // A cabin on the odd quiet bank.
       const s = (c + 0.3 + rnd(c * 3.1) * 0.4) * CHUNK_LEN;
       const side = rnd(c * 7.7) < 0.5 ? -1 : 1;
-      if (rnd(c * 1.9) < 0.34 && cliffAt(s, side) < 0.02 && !tunnelAt(s, 120) && !crevasseNear(s, 10)) {
-        const x = trackCenter(s) + side * (35 + rnd(c) * 6);
+      const cabin = trackCenter(s) + side * (35 + rnd(c) * 6);
+      if (rnd(c * 1.9) < 0.34 && cliffAt(s, side) < 0.02 && !tunnelAt(s, 120) && !crevasseNear(s, 10) && !inLane(cabin, s, 12) && !inLane(cabin, s - 8, 12) && !inLane(cabin, s + 8, 12)) {
+        const x = cabin;
         m.compose(p.set(x, rimHeight(x, -s) + 0.6, -s), q.setFromEuler(e.set(0, side * (Math.PI / 2 - 0.3), 0)), sc.setScalar(0.95));
         this.cabins.put(m);
         this.lamps.put(m);
@@ -711,7 +724,15 @@ export class World {
       if (t.start + 70 < to) want(`t${act}b`, () => buildTunnel(t, 'cave', this.mats, this.phone));
       if (t.end < to) want(`t${act}c`, () => buildTunnel(t, 'exit', this.mats, this.phone));
     }
-    for (const x of sectionsBetween(from, to)) want(`x${x.type}${x.s}`, () => buildSection(x, this.mats));
+    for (const x of sectionsBetween(from, to)) {
+      want(`x${x.type}${x.s}`, () => buildSection(x, this.mats));
+      // A secret lane's cracked-ice pane is its own piece, so it can shatter and stay gone for the rest of the run.
+      if (x.type === 'secret') {
+        want(`curtain:${x.s}`, () => buildCurtain(x, this.mats));
+        this.features.get(`curtain:${x.s}`)!.visible = !this.hidden.has(`curtain:${x.s}`);
+      }
+    }
+    for (let c = Math.floor(from / CHUNK_LEN); c * CHUNK_LEN < to; c++) want(`pads${c}`, () => buildPads(padsIn(c), this.mats));
     if (from < 20) want('start', () => buildArch(this.mats, 12));
     if (course.length > from && course.length < to) want('finish', () => buildArch(this.mats, course.length));
     for (const [key, g] of this.features) {
