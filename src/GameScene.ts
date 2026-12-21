@@ -26,7 +26,7 @@ import { challengeTrack, myName, shareChallenge, type Challenge, type ShareOutco
 import { rankRun, timeToScore } from './ranking';
 import { RIVALS, Rival } from './Rival';
 import { SkiAudio, type Song } from './SkiAudio';
-import { RAGE_TIME, SHIELD_TIME, ROCKET_TIME, HOVER_TIME, HOVER_LAST, SURF_TIME, SkiPhysics, type CrashReason, type SkiEvent, type SkiInput } from './SkiPhysics';
+import { MAX_EDGE, RAGE_TIME, SHIELD_TIME, ROCKET_TIME, HOVER_TIME, HOVER_LAST, SURF_TIME, SkiPhysics, type CrashReason, type SkiEvent, type SkiInput } from './SkiPhysics';
 import { Skier, type Act } from './Skier';
 import { SUN_DIR, World } from './World';
 import { drive } from './bot';
@@ -1548,8 +1548,10 @@ export class GameScene {
     this.audio.update({
       speed: p.speed * 1.35,
       grounded: p.grounded,
-      carve: Math.abs(this.steer),
-      skid: p.skid,
+      carve: Math.abs(p.lean),
+      skid: Math.max(p.skid, p.chatter * 0.7),
+      snow: p.snow,
+      chatter: p.chatter,
       braking: p.braking || p.drifting,
       active: riding,
       danger: this.danger,
@@ -2533,6 +2535,8 @@ export class GameScene {
 
   private pose(index: number, p: SkiPhysics, steer: number, dt: number) {
     const mine = index === 0;
+    // Your own body follows the edges, not the stick: it leans as far as the turn really is, a beat behind your thumb.
+    if (mine && p.grounded && !p.drifting && !p.braking && !p.sled) steer = p.lean;
     const lean = p.grounded ? -steer * Math.min(0.42, p.speed * 0.011) : -steer * 0.15;
     const pitch = mine ? this.viewPitch : p.pitch;
     const cocked = this.grip.side !== 0 && this.grip.held < TAP;
@@ -2558,6 +2562,8 @@ export class GameScene {
         trick: { ...p.turn, pose: p.move && p.moveAt < 0.8 ? p.move.pose : null },
         speed: p.speed,
         dip: mine ? this.dip : 0,
+        load: mine && p.grounded ? p.load : 0,
+        unweight: mine && p.grounded ? p.release : 0,
         time: this.time + index * 1.7,
       },
       dt,
@@ -2598,8 +2604,14 @@ export class GameScene {
     const p = this.skier;
     const ease = (rate: number) => 1 - Math.exp(-rate * dt);
     this.viewPitch = p.grounded || p.cable ? this.viewPitch + (p.pitch - this.viewPitch) * ease(14) : p.pitch;
-    const lean = p.grounded ? -this.steer * Math.min(0.42, p.speed * 0.011) * (p.drifting ? 1.5 : 1) : -this.steer * 0.15;
-    this.roll += (lean - this.roll) * ease(9);
+    // Carving, the lean is the edge angle itself: a hard arc at speed lays you right over. Drifting stays a throw of the stick.
+    const carving = p.grounded && !p.drifting && !p.braking && !p.sled;
+    const lean = carving
+      ? -(p.edgeAngle / MAX_EDGE) * Math.min(0.56, p.speed * 0.013)
+      : p.grounded
+        ? -this.steer * Math.min(0.42, p.speed * 0.011) * (p.drifting ? 1.5 : 1)
+        : -this.steer * 0.15;
+    this.roll += (lean - this.roll) * ease(carving ? 14 : 9);
     // Knees absorb landings like a spring.
     this.dipVel += (-this.dip * 190 - this.dipVel * 17) * dt;
     this.dip = THREE.MathUtils.clamp(this.dip + this.dipVel * dt, -0.55, 0.2);
@@ -2635,7 +2647,7 @@ export class GameScene {
     });
 
     [p, ...this.rivals.map((r) => r.skier)].forEach((s, i) => {
-      const depth = course.flying || s.dead || !s.grounded || s.surf > 0 ? 0 : 0.35 + Math.min(0.35, Math.abs(i ? this.rivals[i - 1]!.steer : this.steer) * 0.4);
+      const depth = course.flying || s.dead || !s.grounded || s.surf > 0 ? 0 : (s.snow === 'powder' ? 0.6 : s.snow === 'ice' ? 0.15 : 0.35) + Math.min(0.35, Math.abs(i ? this.rivals[i - 1]!.steer : s.lean) * 0.4);
       this.trails[i]!.add(s.x, s.z, s.yaw, depth, s.sled ? 0.24 : s.braking ? 0.46 : 0.15, (x, z) => groundUnder(x, z, s.y) + (deckAt(x, -z) === null ? 0 : 0.07));
     });
   }
@@ -2651,10 +2663,12 @@ export class GameScene {
     [this.skier, ...this.rivals.map((r) => r.skier)].forEach((p, i) => {
       if (p.dead || !p.grounded || p.speed < 6) return;
       if (i && Math.abs(p.distance - this.skier.distance) > 140) return;
-      const steer = i ? this.rivals[i - 1]!.steer : this.steer;
+      const steer = i ? this.rivals[i - 1]!.steer : p.drifting || p.braking ? this.steer : p.lean;
       const carve = Math.abs(steer);
       if (p.braking) this.plough(p, dt, i ? 0.5 : 1);
-      const rate = (p.braking ? 60 : p.drifting ? 340 : 34 + p.speed * 1.2 + carve * 200 + p.carve * 170 + p.skid * 260) * this.powder.density * (i ? 0.5 : 1);
+      // Powder explodes off the skis; ice gives up a thin hiss of shavings.
+      const kind = p.snow === 'powder' ? 1.8 : p.snow === 'ice' ? 0.35 : 1;
+      const rate = (p.braking ? 60 : p.drifting ? 340 : 34 + p.speed * 1.2 + carve * 200 + p.carve * 170 + p.skid * 260) * kind * this.powder.density * (i ? 0.5 : 1);
       const n = Math.floor(rate * dt + Math.random());
       for (let k = 0; k < n; k++) {
         // Carving throws a fan off the outside edge; straight running leaves a low cloud.
@@ -2756,7 +2770,7 @@ export class GameScene {
     // Past about 150 km/h the skis start to buck: the shake climbs steeply, in the air too, and big air buffets.
     this.hyper += ((riding ? THREE.MathUtils.clamp((p.speed - 42) / 30, 0, 1) : 0) - this.hyper) * ease(3);
     const buffet = riding && !p.grounded && !p.cable ? THREE.MathUtils.clamp((p.clearance - 8) / 25, 0, 1) * 0.04 : 0;
-    const rumble = riding ? (p.grounded ? fast * (p.sled ? 0.04 : 0.022) * (p.icy ? 2.2 : 1) * (p.tuck ? 0.8 : 1) + this.hyper * this.hyper * (p.skid > 0.3 ? 0.12 : 0.08) : this.hyper * 0.03) + buffet + this.danger * this.danger * 0.11 + (p.surf > 0 ? 0.04 : 0) + (p.rageTime > 0 ? 0.02 : 0) : 0;
+    const rumble = riding ? (p.grounded ? fast * (p.sled ? 0.04 : 0.022) * (p.icy ? 2.2 : p.snow === 'powder' ? 0.55 : 1) * (p.tuck ? 0.8 : 1) + p.chatter * (0.025 + fast * 0.04) + this.hyper * this.hyper * (p.skid > 0.3 ? 0.12 : 0.08) : this.hyper * 0.03) + buffet + this.danger * this.danger * 0.11 + (p.surf > 0 ? 0.04 : 0) + (p.rageTime > 0 ? 0.02 : 0) : 0;
     const jitter = () => (Math.random() - 0.5) * (this.shake + rumble) * 1.4 * this.shakeScale;
     const cam = this.camera;
 

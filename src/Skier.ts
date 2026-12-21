@@ -260,6 +260,10 @@ export interface SkierPose {
   reach?: number; // -1..1: an arm going out to grab someone
   tug?: number; // -1..1: being hauled over to that side
   dip: number; // knee compression, 0 or below
+  /** Sideways g of the turn: the legs fold under it at the apex. */
+  load?: number;
+  /** 0..1 just after an edge change, when the body rises and the skis go light. */
+  unweight?: number;
   time: number;
 }
 
@@ -308,7 +312,7 @@ export class Skier {
   private realSkis = false;
   private tips = [new THREE.Vector3(), new THREE.Vector3()];
   private loose = [0, 1].map(() => ({ vel: new THREE.Vector3(), spin: new THREE.Vector3() }));
-  private w = { lean: 0, brake: 0, air: 0, tuck: 0, push: 0, grab: 0 };
+  private w = { lean: 0, brake: 0, air: 0, tuck: 0, push: 0, grab: 0, load: 0, float: 0 };
   private skin_: SkierSkin | null = null;
   private look = new THREE.Vector3(0, 1, 0);
   private stride = 1; // which leg skates next
@@ -618,7 +622,7 @@ export class Skier {
       this.sleigh.team.position.set(0, 0, -1.02);
     }
     this.setRide(this.ride);
-    Object.assign(this.w, { lean: 0, brake: 0, air: 0, tuck: 0, push: 0, grab: 0 });
+    Object.assign(this.w, { lean: 0, brake: 0, air: 0, tuck: 0, push: 0, grab: 0, load: 0, float: 0 });
   }
 
   pose(p: SkierPose, dt: number) {
@@ -681,7 +685,10 @@ export class Skier {
     // Some tricks fold you up. The open ones are all about length.
     const open = this.grab === 'spread' || this.grab === 'daffy' ? w.grab : 0;
     const shut = w.grab - open;
-    let crouch = 0.09 + w.tuck * 0.62 + carve * 0.05 + w.brake * 0.2 + w.air * 0.16 + drive * 0.3 - reach * 0.2 + shut * 0.62 - open * 0.3 - p.dip * 1.1 - pop * 0.34;
+    // Pressure: through the apex of a hard turn the legs fold under the load, then extend as the edges change.
+    w.load += (Math.min(1.6, p.load ?? 0) * ground - w.load) * (1 - Math.exp(-8 * dt));
+    w.float += ((p.unweight ?? 0) * ground - w.float) * (1 - Math.exp(-16 * dt));
+    let crouch = 0.09 + w.tuck * 0.62 + carve * 0.05 + w.load * 0.09 - w.float * 0.1 + w.brake * 0.2 + w.air * 0.16 + drive * 0.3 - reach * 0.2 + shut * 0.62 - open * 0.3 - p.dip * 1.1 - pop * 0.34;
     // Through your own eyes you stand taller, so your chest and arms stay out of the view.
     crouch = THREE.MathUtils.clamp(this.fp ? crouch * 0.6 : crouch, 0, 1);
     const bend = THREE.MathUtils.clamp(
