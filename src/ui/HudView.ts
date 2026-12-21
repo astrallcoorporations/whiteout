@@ -169,6 +169,8 @@ export class HudView {
     const fresh = this.lastTrick !== '' && (t.trick !== '' || now - this.trickSeen < 2600);
     if (!fresh) this.lastTrick = '';
     this.attr('chain', t.combo > 1 || fresh ? 'on' : 'off');
+    // A x1 says nothing, so the multiplier only shows once there is one.
+    this.attr('chainx', t.combo > 1 ? 'on' : 'off');
     this.text('chainMulti', `x${t.combo}`);
     if (fresh && this.cache.get('text:chainTrick') !== this.lastTrick) this.bump('chainTrick', 1.12);
     this.text('chainTrick', this.lastTrick);

@@ -2930,7 +2930,8 @@ export class GameScene {
   /** The rivals' finish times on this run, easier after losses, for the medal card. */
   private medalTimes(): [number, number, number] | null {
     const track = isRace() && !this.racingOnline ? trackById(course.id) : null;
-    if (!track || track.flying) return null;
+    // The eagle chase has no rivals to beat on time, and gliding earns its medal from rings.
+    if (!track || track.flying || (track as { hunt?: boolean }).hunt) return null;
     return [track.pace[0] * this.ease, track.pace[1] * this.ease, track.pace[2] * this.ease];
   }
 
