@@ -101,7 +101,7 @@ export function HomeScreen({ ride, onRide, outfit, onOutfit, wardrobe, onWardrob
   return (
     <div className="screen home">
       <header>
-        <h1>Whiteout</h1>
+        <h1>Talonfall</h1>
         <button type="button" className="text-btn" aria-expanded={open} onClick={pick(() => setOpen(!open))}>
           {open ? 'Close' : 'Settings'}
         </button>
