@@ -984,26 +984,141 @@
   paint-order: stroke fill;
 }
 
-/* --- Rivals talking ------------------------------------------------------------ */
+/* --- Rivals talking: a frosted card over their head, name tag in their jacket colour ------------- */
 .say {
   position: absolute;
   top: 0;
   left: 0;
   margin: 0;
-  padding: 6px 14px;
-  border-radius: 3px;
-  background: #fff;
-  color: #0b1330;
-  font-size: 21px;
-  font-weight: 700;
-  white-space: nowrap;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 120ms;
+  transition: opacity 140ms;
 }
 
-.hud:is([data-clean], [data-cine='yes']) .say {
+.say-card,
+.talk-card {
+  position: relative;
+  padding: 6px 14px 9px;
+  border-left: 4px solid var(--who, #ffc21f);
+  border-radius: 4px;
+  background: var(--frost, rgba(246, 249, 255, 0.88));
+  box-shadow: 0 8px 26px rgba(6, 12, 30, 0.3);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--ink, #0b1428);
+  text-shadow: none;
+}
+
+.say-card {
+  margin-bottom: 12px;
+  transform-origin: 50% 100%;
+}
+
+/* The little tail that points down at whoever is talking. */
+.say-card::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -10px;
+  width: 18px;
+  height: 10px;
+  background: var(--frost, rgba(246, 249, 255, 0.88));
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  transform: translateX(-50%);
+}
+
+.say-name {
+  display: inline-block;
+  margin: 0 0 3px;
+  padding: 1px 10px;
+  background: var(--who, #ffc21f);
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
+}
+
+.say-line {
+  width: max-content;
+  max-width: 280px;
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.15;
+  white-space: normal;
+}
+
+/* Laid out but not shown yet, so the card is the right size from the first letter. */
+.say-rest {
   visibility: hidden;
+}
+
+/* Off screen, or calling in over the radio: a caller card on the left, out of the way of the run. */
+.talk {
+  position: absolute;
+  top: 40%;
+  left: 2.5%;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms;
+}
+
+.talk-card {
+  transform-origin: 0 50%;
+}
+
+.talk-radio {
+  display: none;
+  margin-left: 8px;
+  color: #56627e;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.talk-radio::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: #ff3d4f;
+  vertical-align: 1px;
+  animation: on-air 1s ease-in-out infinite alternate;
+}
+
+@keyframes on-air {
+  to {
+    opacity: 0.25;
+  }
+}
+
+.hud[data-radio='yes'] .talk-radio {
+  display: inline;
+}
+
+[data-mode='phone'] .say-line {
+  max-width: 200px;
+  font-size: 16px;
+}
+
+[data-mode='phone'] .talk {
+  top: 30%;
+}
+
+.hud:is([data-clean], [data-cine='yes']) :is(.say, .talk) {
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .talk-radio::before {
+    animation: none;
+  }
 }
 
 /* --- Daily jobs ---------------------------------------------------------------- */

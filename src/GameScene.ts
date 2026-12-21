@@ -5,7 +5,7 @@ import RundotGameAPI from '@series-inc/rundot-game-sdk/api';
 import { Avalanche } from './Avalanche';
 import { AvalancheView } from './AvalancheView';
 import { Afterburner, Shockwave, Debris, DiamondDust, Powder, SkiTrail, Snowfall } from './Effects';
-import { lineFor, type Moment } from './banter';
+import { Chatter, voiceOf, type ChatterLevel, type Moment } from './banter';
 import { Friends } from './Friends';
 import { Jobs } from './jobs';
 import { Daily } from './daily';
@@ -663,6 +663,8 @@ export class GameScene {
     this.cine.left = this.cine.wait = this.locked = 0;
     this.eagle.clear();
     this.hunt.reset();
+    this.chatter.reset();
+    this.company = 0;
     this.ceremony = null;
     this.podium.visible = this.buzzed = false;
     this.ease = mercy(this.career, course.id);
@@ -703,23 +705,78 @@ export class GameScene {
     this.audio.escaped();
     this.events.emit('rating', { title: all ? 'All jobs done' : 'Job done', detail: all ? `${state.streak} day streak. +1 star` : finished.text, level: 2, tone: 'perfect' });
   });
-  /** What each rival is shouting, and for how much longer. */
-  private shouts = [0, 1, 2].map(() => ({ text: '', left: 0 }));
-  private quiet = 0;
+  /** Who is talking, what they say, and who gets to talk next. Every other letter gets a blip of their voice. */
+  readonly chatter = Object.assign(new Chatter(), {
+    onLetter: (who: number, letter: string, index: number) => {
+      if (this.chatter.level !== 'voice' || index % 2 || !/[a-z0-9!?]/i.test(letter)) return;
+      const r = this.rivals[who];
+      if (!r) return;
+      const tag = this.chatter.now?.radio ? null : this.tagX(r.skier);
+      this.audio.speak(voiceOf(r.spec.name), letter, tag ?? 0);
+    },
+  });
+  /** Seconds a rival has ridden within earshot, for small talk. */
+  private company = 0;
 
-  private shout(i: number, moment: Moment) {
-    const r = this.rivals[i];
-    if (!r || r.away || r.skier.dead || this.quiet > 0 || this.racingOnline) return;
-    const text = lineFor(r.spec.name, moment);
-    if (!text) return;
-    this.shouts[i] = { text, left: 2.4 };
-    this.quiet = 1.6;
+  /** 'voice' talks and blips, 'text' only shows the bubbles, 'off' keeps everyone quiet. */
+  setChatter(level: ChatterLevel): void {
+    this.chatter.level = level;
+    if (level === 'off') this.chatter.reset();
   }
 
-  /** Whoever is closest says something. */
-  private shoutNear(moment: Moment) {
-    const near = this.rivals.map((r, i) => ({ i, d: Math.abs(r.skier.distance - this.skier.distance) })).sort((a, b) => a.d - b.d)[0]!;
-    if (near.d < 90) this.shout(near.i, moment);
+  /** The eagle chase and the glider fly alone: the others call in over the radio from the lodge. */
+  private get onRadio(): boolean {
+    return !!(course.hunt || course.flying) && !this.racingOnline;
+  }
+
+  private shout(i: number, moment: Moment, force = false): boolean {
+    const r = this.rivals[i];
+    if (!r || this.racingOnline || this.watching !== null) return false;
+    const radio = this.onRadio;
+    if (!radio && (r.away || r.skier.dead)) return false;
+    const where = { course: course.id, zone: course.zone, daily: course.id.startsWith('daily-'), sleigh: this.skier.heavy };
+    return this.chatter.say(i, r.spec.name, moment, { radio, where, force });
+  }
+
+  /** Whoever is closest says something. Over the radio, whoever grabs the mic first. */
+  private shoutNear(moment: Moment, force = false) {
+    if (this.onRadio) {
+      this.shout(Math.floor(Math.random() * this.rivals.length), moment, force);
+      return;
+    }
+    const near = this.rivals
+      .map((r, i) => ({ i, d: r.away || r.skier.dead ? Infinity : Math.abs(r.skier.distance - this.skier.distance) }))
+      .sort((a, b) => a.d - b.d)[0]!;
+    if (near.d < 90) this.shout(near.i, moment, force);
+  }
+
+  /** Someone has something to say about the finish. */
+  private finishChat(place: number) {
+    if (this.onRadio) {
+      this.shoutNear(course.hunt ? 'eagleEscaped' : 'touchdown', true);
+      return;
+    }
+    const track = trackById(course.id);
+    const tier = track ? medalOf(track, this.runTime) : 0;
+    const ahead = this.rivals.map((_, i) => i).filter((i) => this.finishTimes[i] !== null && !this.rivals[i]!.away);
+    const others = this.rivals.map((_, i) => i).filter((i) => !this.rivals[i]!.away);
+    const pick = (from: number[]) => from[Math.floor(Math.random() * from.length)];
+    if (place === 1) {
+      const who = pick(others);
+      if (who !== undefined) this.shout(who, tier >= 4 ? 'hex' : tier >= 3 && Math.random() < 0.5 ? 'gold' : 'won', true);
+    } else {
+      const who = pick(ahead);
+      if (who !== undefined) this.shout(who, 'lost', true);
+    }
+  }
+
+  /** Riding side by side with nobody talking: somebody fills the silence. */
+  private smallTalk(dt: number) {
+    const me = this.skier;
+    if (this.onRadio || this.racingOnline || me.dead || this.countdown > 0) return;
+    const near = this.rivals.findIndex((r) => !r.away && !r.skier.dead && Math.abs(r.skier.distance - me.distance) < 28);
+    this.company = near >= 0 ? this.company + dt : 0;
+    if (near >= 0 && this.company > 4 && this.chatter.bored && this.shout(near, 'idle')) this.company = 0;
   }
 
   /** Friends to call as soon as there is a room to call them to. */
@@ -761,7 +818,7 @@ export class GameScene {
         start: (start) => this.beginOnline(start),
         shout: (i, text) => {
           this.audio.click();
-          if (i >= 0) this.shouts[i] = { text, left: 2.6 };
+          if (i >= 0) this.chatter.put(i, this.rivals[i]?.spec.name ?? '', text);
           else if (this.state === 'playing') this.events.emit('rating', { title: text, detail: '', level: 0 });
         },
         struck: (side) => {
@@ -919,7 +976,7 @@ export class GameScene {
 
   private callCountdown(n: number) {
     this.audio.gate(n > 0 ? 1 : 9);
-    if (n === 2) this.shout(Math.floor(Math.random() * 3), 'start');
+    if (n === 2) this.shout(Math.floor(Math.random() * this.rivals.length), 'start', true);
     this.events.emit('rating', { title: n > 0 ? String(n) : 'Go', detail: '', level: n > 0 ? 3 : 4 });
   }
 
@@ -1367,6 +1424,7 @@ export class GameScene {
     this.flash = 0.5;
     this.shake = 0.35;
     this.events.emit('rating', { title: 'Unstoppable', detail: 'Smash through anything', level: 2 });
+    this.shoutNear('rage');
   }
 
   private readInput(): SkiInput {
@@ -1645,8 +1703,8 @@ export class GameScene {
     });
     this.senses(dt, riding);
     this.vapour();
-    this.quiet = Math.max(0, this.quiet - dt);
-    for (const s of this.shouts) s.left = Math.max(0, s.left - dt);
+    this.chatter.step(dt);
+    if (riding) this.smallTalk(dt);
     if (riding && this.watching === null && p.speed * 3.6 >= 260) this.jobs.add('speed');
     const deck = riding && p.grounded ? deckAt(p.x, p.distance) : null;
     const onDeck = deck !== null && p.y > deck - 1;
@@ -1794,6 +1852,7 @@ export class GameScene {
       buzz(this.mode, 'heavy');
       this.shake = Math.max(this.shake, 0.45);
       this.events.emit('rating', { title: 'Smashed through', detail: '', level: 1, tone: 'huge' });
+      this.shoutNear('smash');
     } else if (e.type === 'bounce') {
       this.audio.knock();
       buzz(this.mode, 'heavy');
@@ -1871,6 +1930,7 @@ export class GameScene {
     this.shake = Math.max(this.shake, 0.2);
     buzz(this.mode, 'light');
     this.events.emit('rating', { title: 'Eagle', detail: this.hunt.dodged < 2 ? 'Carve out of the ring' : '', level: 2 });
+    this.shoutNear('eagle');
   }
 
   /** Eagle chase: the talons reach the snow. Hand back who they caught, if anyone. */
@@ -1888,6 +1948,7 @@ export class GameScene {
       this.shake = 1;
       this.flash = 0.5;
       this.events.emit('rating', { title: 'Taken', detail: `${this.hunt.dodged} dives dodged`, level: -1, tone: 'sloppy' });
+      this.shoutNear('taken', true);
       return this.models[0]!;
     }
     const points = strike.close ? 600 : 250;
@@ -1897,6 +1958,7 @@ export class GameScene {
     this.audio.whoosh(0, strike.close ? 1 : 0.6);
     if (strike.close) buzz(this.mode, 'light');
     this.events.emit('rating', { title: strike.close ? 'Feathers!' : 'Dodged', detail: `+${points}`, level: strike.close ? 3 : 1, tone: strike.close ? 'insane' : 'nice' });
+    if (strike.close) this.shoutNear('feathers');
     return null;
   }
 
@@ -2053,7 +2115,7 @@ export class GameScene {
     const won = points * this.skier.combo;
     this.skier.points += won;
     this.skier.addRage(0.15);
-    this.shouts[index] = { text: lineFor(r.spec.name, 'kicked') ?? '', left: 2.2 };
+    this.shout(index, 'kicked', true);
     this.jobs.add('knock');
     this.audio.knock();
     buzz(this.mode, 'heavy');
@@ -2095,6 +2157,7 @@ export class GameScene {
       }
       this.audio.escaped();
       this.events.emit('rating', { title: course.flying ? 'Touchdown' : ['1st', '2nd', '3rd', '4th'][place - 1]!, detail: course.flying ? `${this.skier.ringsTaken} rings` : place <= 3 ? 'Podium' : 'Finished', level: 4 });
+      this.finishChat(place);
     }
   }
 
@@ -2208,6 +2271,7 @@ export class GameScene {
       this.flash = 0.25;
       this.audio.avalancheImpact();
     } else if (event === 'escaped') {
+      this.shoutNear('escaped');
       me.points += 2000;
       me.addRage(0.5);
       this.shake = 0.8;
@@ -2279,7 +2343,10 @@ export class GameScene {
           return;
         }
       } else r.step(STEP, me.distance, me.speed, front, track ? paceDistance(Math.max(0, this.runTime - r.lost), track.pace[i]! * this.ease, track.length) : null);
-      if (alive && r.skier.dead && !this.racingOnline) this.throwSkier(model, r.skier, 'tree');
+      if (alive && r.skier.dead && !this.racingOnline) {
+        this.throwSkier(model, r.skier, 'tree');
+        if (Math.abs(r.skier.distance - me.distance) < 60) this.shout(i, 'theyFell');
+      }
       else if (r.skier.dead) model.stepRagdoll(STEP);
       else if (model.ragdoll) {
         model.reset();
@@ -2367,6 +2434,7 @@ export class GameScene {
       this.audio.boost(0.8);
       this.punch = Math.max(this.punch, 12);
       this.events.emit('rating', { title: 'Slingshot', detail: '', level: 1, tone: 'huge' });
+      this.shoutNear('slingshot');
       this.jobs.add('slingshot');
     } else this.draft = Math.max(0, this.draft - STEP * 2);
   }
@@ -2442,6 +2510,7 @@ export class GameScene {
     this.audio.boost(0.6);
     this.flash = Math.max(this.flash, 0.12);
     this.events.emit('rating', { title: 'Secret route', detail: 'Hidden lane found', level: 3, tone: 'insane' });
+    this.shoutNear('secret');
     buzz(this.mode, 'medium');
   }
 
@@ -2471,6 +2540,7 @@ export class GameScene {
           this.dipVel -= 4;
           this.audio.rating(-1);
           this.events.emit('rating', { title: any(SLOPPY), detail: e.trick, level: 1, tone: 'sloppy' });
+          this.shoutNear('sloppy');
           break;
         }
         if (e.tier === 0 && !e.trick && e.quality !== 'perfect') break;
@@ -2480,6 +2550,7 @@ export class GameScene {
         if (e.trick) this.jobs.add('trick');
         if (e.trick) this.stomp(e.tier, e.trick.split(' + ').length);
         this.audio.rating(e.tier);
+        if (e.trick || e.tier >= 2) this.shoutNear('trick');
         this.events.emit('rating', {
           title: e.trick || (e.quality === 'perfect' && e.tier === 0 ? 'Perfect' : TIERS[e.tier]!),
           detail: (e.trick && e.tier > 0 ? `${e.quality === 'perfect' ? 'Perfect. ' : ''}${TIERS[e.tier]!}  ` : '') + (isRace() ? (e.gain > 1 ? `+${Math.round(e.gain * 3.6)} km/h` : `${e.air.toFixed(1)}s`) : `${e.air.toFixed(1)}s  +${e.points.toLocaleString()}`),
@@ -2586,6 +2657,7 @@ export class GameScene {
         this.punch = Math.max(this.punch, 12);
         this.flash = Math.max(this.flash, 0.08);
         this.events.emit('rating', { title: `Ring x${e.count}`, detail: '', level: 1, tone: e.count > 3 ? 'insane' : 'huge' });
+        if (e.count >= 3) this.shoutNear('rings');
         buzz(this.mode, 'medium');
         break;
       case 'chute':
@@ -3308,13 +3380,20 @@ export class GameScene {
     return best;
   }
 
+  /** Where a skier sits across the view, -1 left to 1 right, for panning their voice. */
+  private tagX(skier: { x: number; y: number; z: number }): number {
+    const v = new THREE.Vector3(skier.x, skier.y + 1.5, skier.z).project(this.camera);
+    return v.z < 1 && Number.isFinite(v.x) ? THREE.MathUtils.clamp(v.x, -1, 1) : 0;
+  }
+
   private racerInfo(): RacerInfo[] {
     const me = this.skier;
     const v = new THREE.Vector3();
     this.camera.updateMatrixWorld();
     const riding = this.state === 'playing' && !me.dead;
+    const talk = this.chatter.now;
     return [
-      { name: 'You', color: hex(this.outfit.jacket), distance: me.distance, x: me.x, yaw: me.yaw, away: false, tag: null, say: '' },
+      { name: 'You', color: hex(this.outfit.jacket), distance: me.distance, x: me.x, yaw: me.yaw, away: false, tag: null, say: '', shown: 0 },
       ...this.rivals.map(({ spec, skier, away }, i) => {
         v.set(skier.x, skier.y + 2.1, skier.z).project(this.camera);
         const near = riding && !away && !skier.dead && Math.abs(skier.distance - me.distance) < 130;
@@ -3326,7 +3405,8 @@ export class GameScene {
           x: skier.x,
           yaw: skier.yaw,
           away,
-          say: visible && this.shouts[i]!.left > 0 ? this.shouts[i]!.text : '',
+          say: visible && talk?.who === i && !talk.radio ? talk.text : '',
+          shown: talk?.who === i ? talk.shown : 0,
           tag: visible ? { x: (v.x + 1) / 2, y: (1 - v.y) / 2 } : null,
         };
       }),
@@ -3337,6 +3417,7 @@ export class GameScene {
     const p = this.skier;
     const airborne = !p.grounded && !p.dead && p.airTime > 0.25;
     const trick = airborne ? p.trick : null;
+    const racers = this.racerInfo();
     this.events.emit('tick', {
       watching: this.watching === null ? '' : this.rivals[this.watching]!.spec.name,
       hint: this.hint,
@@ -3374,8 +3455,18 @@ export class GameScene {
       next: p.dead ? null : this.nextFeature(),
       zone: this.zone,
       place: this.place(),
-      racers: this.racerInfo(),
+      racers,
+      talk: this.talkLine(racers),
     });
+  }
+
+  /** The line being said, as a subtitle with a name tag, when there is no bubble over the speaker to carry it. */
+  private talkLine(racers: RacerInfo[]): Tick['talk'] {
+    const s = this.chatter.now;
+    if (!s || this.state !== 'playing' || this.watching !== null || racers[s.who + 1]?.say) return null;
+    const r = this.rivals[s.who];
+    if (!r) return null;
+    return { name: s.name, color: hex(r.spec.outfit.jacket), text: s.text, shown: s.shown, radio: s.radio };
   }
 
   // --- Rendering -------------------------------------------------------------

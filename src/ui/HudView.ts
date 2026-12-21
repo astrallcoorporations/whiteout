@@ -108,10 +108,24 @@ export class HudView {
       if (!i) return;
       const on = r.tag !== null && r.say !== '';
       this.style(`say${i}`, 'opacity', on ? '1' : '0');
-      if (!on) return;
-      this.text(`say${i}`, r.say);
-      this.style(`say${i}`, 'transform', `translate(${(r.tag!.x * 100).toFixed(2)}vw, ${(r.tag!.y * 100).toFixed(2)}vh) translate(-50%, -100%)`);
+      if (!on) {
+        this.cache.delete(`line:say${i}`);
+        return;
+      }
+      this.speech(`say${i}`, r.name, r.color, r.say, r.shown);
+      // Keep the bubble on screen: a rival at the very edge still gets their whole line read.
+      const x = Math.min(0.86, Math.max(0.14, r.tag!.x));
+      const y = Math.max(0.16, r.tag!.y);
+      // The play layer is zoomed up on some screens, which would scale the move too: undo it.
+      const z = this.zoom();
+      this.style(`say${i}`, 'transform', `translate(${((x * 100) / z).toFixed(2)}vw, ${((y * 100) / z).toFixed(2)}vh) translate(-50%, -100%)`);
     });
+    const talk = t.talk;
+    this.style('talk', 'opacity', talk ? '1' : '0');
+    if (talk) {
+      this.attr('radio', talk.radio ? 'yes' : 'no');
+      this.speech('talk', talk.name, talk.color, talk.text, talk.shown);
+    } else this.cache.delete('line:talk');
 
     this.attr('air', t.airborne ? 'yes' : 'no');
     const off = Math.max(-1, Math.min(1, t.landingError / 1.35));
@@ -214,6 +228,33 @@ export class HudView {
     this.attr('cue', mustJump && soon ? 'jump' : hot ? 'slow' : 'none');
     const hop = next.type === 'cable' && next.distance < Math.max(14, t.speed * 0.6);
     this.text('nextDistance', hop ? 'Jump on' : hot ? 'Slow down' : mustJump && soon ? 'Jump' : `${Math.round(next.distance / 5) * 5}m`);
+  }
+
+  private zoomed = { at: 0, value: 1 };
+
+  /** How much the layer holding the bubbles is zoomed. Read twice a second at most: it only changes with the layout. */
+  private zoom(): number {
+    const now = performance.now();
+    if (now - this.zoomed.at > 500) {
+      const layer = this.el.get('say1')?.parentElement;
+      const z = layer ? parseFloat(getComputedStyle(layer).zoom) : 1;
+      this.zoomed = { at: now, value: Number.isFinite(z) && z > 0 ? z : 1 };
+    }
+    return this.zoomed.value;
+  }
+
+  /** A rival's line, typed out letter by letter. The untyped rest is laid out but hidden, so the card never jumps in size. */
+  private speech(key: string, name: string, color: string, line: string, shown: number) {
+    if (this.cache.get(`line:${key}`) !== `${name}:${line}`) {
+      this.cache.set(`line:${key}`, `${name}:${line}`);
+      const card = this.el.get(`${key}Card`) ?? this.el.get(key);
+      card?.style.setProperty('--who', color);
+      if (!this.calm.matches) card?.animate([{ transform: 'scale(.55) translateY(10px)', opacity: 0 }, { transform: 'scale(1.06)', opacity: 1, offset: 0.65 }, { transform: 'scale(1)', opacity: 1 }], { duration: 240, easing: 'cubic-bezier(.2,.9,.3,1.2)' });
+    }
+    const typed = this.calm.matches ? line.length : Math.min(line.length, shown);
+    this.text(`${key}Name`, name);
+    this.text(`${key}Text`, line.slice(0, typed));
+    this.text(`${key}Rest`, line.slice(typed));
   }
 
   private text(key: string, value: string) {

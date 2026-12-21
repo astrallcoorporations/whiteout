@@ -156,6 +156,7 @@ function App() {
       setSound(saved);
       game.setSound(saved.music, saved.effects);
       game.setShake(saved.shake ?? 1);
+      game.setChatter(saved.chatter ?? 'voice');
     });
     void savedClean().then(setClean);
     void savedControls().then((c) => {
@@ -358,6 +359,7 @@ function App() {
     saveSound(next);
     gameRef.current?.setSound(next.music, next.effects);
     gameRef.current?.setShake(next.shake ?? 1);
+    gameRef.current?.setChatter(next.chatter ?? 'voice');
   }, []);
 
   const changeGraphics = useCallback((level: number) => {
@@ -472,8 +474,26 @@ function App() {
             <small>{mode === 'phone' ? '' : 'Space to switch'}</small>
           </p>
           {RIVALS.map((r, i) => (
-            <p key={r.name} className="say" data-hud={`say${i + 1}`} />
+            <div key={r.name} className="say" data-hud={`say${i + 1}`}>
+              <div className="say-card" data-hud={`say${i + 1}Card`}>
+                <b className="say-name" data-hud={`say${i + 1}Name`} />
+                <p className="say-line">
+                  <span data-hud={`say${i + 1}Text`} />
+                  <span className="say-rest" data-hud={`say${i + 1}Rest`} />
+                </p>
+              </div>
+            </div>
           ))}
+          <div className="talk" data-hud="talk">
+            <div className="talk-card" data-hud="talkCard">
+              <b className="say-name" data-hud="talkName" />
+              <small className="talk-radio">Radio</small>
+              <p className="say-line">
+                <span data-hud="talkText" />
+                <span className="say-rest" data-hud="talkRest" />
+              </p>
+            </div>
+          </div>
 
           <div className="hint">
             {HINTS.map((h) => (
