@@ -9,6 +9,7 @@ import { SkierSkin, loadSkin } from './SkierSkin';
 import { height } from './terrain';
 import type { TrickPose } from './tricks';
 import acts from './acts.json';
+import { DiveAnimator, type DiveMoves } from './diveAnim';
 
 export type Act = keyof typeof acts;
 const ACT_RATE = 12; // frames a second in acts.json
@@ -268,6 +269,8 @@ export interface SkierPose {
   heel?: number;
   /** On a sledge, 0..1: just slammed over a roller. */
   jolt?: number;
+  /** The nosedive and ice-dive moves, keyed in diveAnim.ts. */
+  dive?: DiveMoves;
   time: number;
 }
 
@@ -331,6 +334,7 @@ export class Skier {
   private pin = new THREE.Vector3();
   /** The gear slides on by itself instead of tumbling. */
   private glide = false;
+  private diver = new DiveAnimator();
 
   /** `recolour` dresses the shared model in this outfit. The player keeps the original colours. */
   constructor(private outfit: Outfit, recolour = true) {
@@ -667,6 +671,7 @@ export class Skier {
 
     if (this.sledding) {
       this.sit(p, dt);
+      this.dive(p, dt);
       this.fly(p);
       this.skin();
       return;
@@ -818,8 +823,28 @@ export class Skier {
       tip.lerp(tmpB.set(ha.x + s * 0.06, 0, ha.z + planted), plant);
       tip.lerp(tmpB.set(ha.x + s * 0.1, 0.02, ha.z - 0.12), Math.min(1, tap * 1.4));
     }
+    this.dive(p, dt);
     this.fly(p);
     this.skin();
+  }
+
+  /** The nosedive and ice-dive animations, laid over the pose. */
+  private dive(p: SkierPose, dt: number) {
+    if (!p.dive || this.onFoot) return;
+    this.diver.apply(
+      {
+        j: this.j,
+        skis: this.skis,
+        tips: this.tips,
+        look: this.look,
+        hull: this.sledding ? this.hull : null,
+        sledding: this.sledding,
+        bones: { upper: UPPER_ARM, fore: FOREARM, thigh: THIGH, shin: SHIN, spine: SPINE, legDrop: LEG_DROP },
+        time: p.time,
+      },
+      p.dive,
+      dt,
+    );
   }
 
   /** Throw the whole upper body sideways behind the arm. */

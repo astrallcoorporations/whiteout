@@ -48,6 +48,8 @@ const CONTROLS: Record<Exclude<Device, 'laptop'>, [string, ReactNode][]> = {
     ['Kick', 'Tap Kick'],
     ['Pull off', 'Hold Kick'],
     ['Tricks', 'Hold Jump in the air'],
+    ['Nosedive save', 'Tap Dive as you hit the snow'],
+    ['Ice smash', 'Hold Dive into cracked ice'],
     ['Adrenaline', 'Tap the bar when it is full'],
   ],
   controller: [
@@ -58,12 +60,14 @@ const CONTROLS: Record<Exclude<Device, 'laptop'>, [string, ReactNode][]> = {
     ['Kick', <><Key>LB</Key><Key>RB</Key>tap</>],
     ['Pull off', <><Key>LB</Key><Key>RB</Key>hold</>],
     ['Tricks', <><Key>A</Key>hold in the air</>],
+    ['Nosedive save', <><Key>LT</Key>as you hit the snow</>],
+    ['Ice smash', <><Key>LT</Key>hold into cracked ice</>],
   ],
 };
 
 const MORE: Record<Exclude<Device, 'laptop'>, string> = {
-  phone: 'Steer while you hold Jump to choose the trick. Press Jump again in the air for a rocket.',
-  controller: 'Steer while you hold A to choose the trick. Press A again in the air for a rocket. Right stick looks back, X slows time, Y changes camera, Start pauses.',
+  phone: 'Steer while you hold Jump to choose the trick. Press Jump again in the air for a rocket. Tap Dive as a nosedive meets the snow, or hold it into cracked ice.',
+  controller: 'Steer while you hold A to choose the trick. Press A again in the air for a rocket. Left trigger saves a nosedive and smashes through ice. Right stick looks back, X slows time, Y changes camera, Start pauses.',
 };
 
 /** What each key does, with a name for the screen reader when two share a row. */
@@ -75,6 +79,7 @@ const KEYBOARD: [string, [Move, string][], string][] = [
   ['Drift', [['ShiftLeft', 'Drift']], 'hold in a turn'],
   ['Kick', [['KeyQ', 'Kick left'], ['KeyE', 'Kick right']], 'hold to pull, spin in the air'],
   ['Style', [['KeyG', 'Grab'], ['KeyX', 'Special trick']], 'in the air'],
+  ['Dive', [['KeyZ', 'Dive']], 'save a nosedive, smash through ice'],
   ['Adrenaline', [['KeyR', 'Adrenaline']], 'when the bar is full'],
   ['Focus', [['KeyF', 'Focus']], 'slows time'],
   ['Look back', [['KeyB', 'Look back']], ''],

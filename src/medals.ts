@@ -58,7 +58,8 @@ export const medalOf = (track: Track | null, time: number | undefined): Tier => 
 /** The quickest a saved time can honestly be. Anything faster is thrown out as a bug. */
 export function fastestFair(track: Track): number {
   const times = medalTimes(track);
-  return Math.min(track.pace[0] * 0.75, (times?.hex ?? Infinity) * 0.8);
+  // A saved nosedive can fling a run well past the gold pace, so the floor sits low.
+  return Math.min(track.pace[0] * 0.62, (times?.hex ?? Infinity) * 0.75);
 }
 
 const ghostCache = new Map<string, Promise<GhostRun | null>>();
