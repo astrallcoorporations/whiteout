@@ -43,6 +43,7 @@ import {
   TUNNEL_HALF,
   TUNNEL_ROOF,
   type Obstacle,
+  type Section,
 } from './terrain';
 import { CAVE_ROOF, inRockBand, LANE, laneX, offLedge, onLane, routeAt, routeRoom } from './shortcuts';
 import { pickMove, type Move, type TrickWay } from './tricks';
@@ -221,6 +222,7 @@ export type SkiEvent =
   | { type: 'chute' }
   | { type: 'gust' }
   | { type: 'ring'; count: number }
+  | { type: 'boss'; phase: 'takeoff' | 'land'; air?: number; points?: number; clean?: boolean }
   | { type: 'drift'; power: number }
   | { type: 'stumble'; obstacle: Obstacle | null }
   | { type: 'crash'; reason: CrashReason; obstacle?: Obstacle };
@@ -302,6 +304,10 @@ export class SkiPhysics {
   /** Standing on the roof of a cabin: which line, and how far you have leaned off the middle. */
   cable: { line: Cable; off: number; time: number } | null = null;
   private cableRest = 0;
+  /** Hanging from the eagle's talons over a chasm: carried along at `speed` until you let go. */
+  talon: { lift: number; speed: number; time: number } | null = null;
+  /** The boss jump being flown, from its lip until the snow. */
+  bossFlight: Section | null = null;
   /** Seconds of not being hittable left after a stumble. */
   grace = 0;
 
@@ -392,6 +398,7 @@ export class SkiPhysics {
     this.padsTaken.clear();
     this.cable = null;
     this.cableRest = 0;
+    this.talon = this.bossFlight = null;
     this.carve = this.carveSide = this.carveChain = 0;
     this.edgeAngle = this.edgeAsk = this.load = this.release = this.chatter = 0;
     this.snow = 'groomed';
@@ -603,7 +610,8 @@ export class SkiPhysics {
   /** How hard the mountain pulls. Long flights get heavy, so nobody can camp in the sky. */
   private gravityAt(air: number): number {
     if (this.hoverLeft > 0 || this.chute) return 0;
-    return GRAVITY * (air > HANG ? Math.min(2.4, 1 + (air - HANG) * 0.8) : this.move ? FLOAT : 1);
+    // The boss jump is the one flight the air keeps holding you up for, all the way down.
+    return GRAVITY * (air > HANG && !this.bossFlight ? Math.min(2.4, 1 + (air - HANG) * 0.8) : this.move ? FLOAT : 1);
   }
 
   private crest(x: number, z: number): number {
@@ -694,6 +702,10 @@ export class SkiPhysics {
     const before = this.distance;
     if (this.cable) {
       this.ride(dt, input, events);
+      return events;
+    }
+    if (this.talon) {
+      this.towStep(dt, input, events);
       return events;
     }
 
@@ -931,6 +943,7 @@ export class SkiPhysics {
       events.push({ type: 'takeoff' });
     }
     if (this.dead) return events;
+    if (!this.grounded && !this.bossFlight && this.surf <= 0) this.bossTakeoff(events);
     this.surfStep(dt, events);
     this.tunnelWalls();
     this.laneWalls();
@@ -962,6 +975,112 @@ export class SkiPhysics {
     // Extra speed bleeds off when the boost ends instead of hitting a wall.
     if (this.speed > cap) this.scaleVelocity(Math.max(cap / this.speed, 1 - 0.6 * dt));
     return events;
+  }
+
+  /**
+   * Just left the boss kicker: the air holds you up, and a flight that would sail past the landing hill is brought down
+   * onto it, so the fastest riders still land on the steep and nobody overshoots onto the flat.
+   */
+  private bossTakeoff(events: SkiEvent[]) {
+    const s = this.distance;
+    const boss = sectionAt('boss', s);
+    if (!boss || s > boss.s + 10 || this.airTime > 0.5) return;
+    this.bossFlight = boss;
+    const flat = Math.hypot(this.vx, this.vz) || 1;
+    const ux = this.vx / flat;
+    const uz = this.vz / flat;
+    const g = GRAVITY * (this.move ? FLOAT : 1);
+    // Where the flight comes down as it is.
+    const landsAt = (vy: number) => {
+      for (let t = 0.05; t < 9; t += 0.05) {
+        const d = flat * t;
+        if (this.y + vy * t - (g * t * t) / 2 <= height(this.x + ux * d, this.z + uz * d)) return d;
+      }
+      return Infinity;
+    };
+    const far = boss.s + boss.len * 0.84 - s;
+    if (landsAt(this.vy) > far) {
+      const t = far / flat;
+      const ground = height(this.x + ux * far, this.z + uz * far);
+      this.vy = Math.max(-6, Math.min(this.vy, (ground - this.y) / t + (g * t) / 2));
+    }
+    events.push({ type: 'boss', phase: 'takeoff' });
+  }
+
+  /** Down off the boss jump in one piece. It pays like nothing else on the mountain. */
+  private bossLand(events: SkiEvent[]) {
+    const land = events.find((e) => e.type === 'land');
+    const clean = !!land && land.type === 'land' && land.quality !== 'sloppy';
+    const points = Math.round(1000 + (land && land.type === 'land' ? land.points : 0) * (clean ? 1 : 0.4));
+    this.points += points;
+    if (clean) {
+      this.push(10);
+      this.overdrive = Math.max(this.overdrive, 2);
+    }
+    events.push({ type: 'boss', phase: 'land', air: land && land.type === 'land' ? land.air : this.airTime, points, clean });
+  }
+
+  /** Caught by the eagle: up off the lip and carried along the run. */
+  grab(speed: number) {
+    if (this.dead || this.cable) return;
+    if (this.grounded) this.leaveGround([]);
+    this.grounded = false;
+    this.jumped = true;
+    this.y += 0.4;
+    this.jumpBuffer = 0;
+    this.clearMoves();
+    this.talon = { lift: 3.5, speed: Math.max(speed, this.speed), time: 0 };
+  }
+
+  /** Open the hands. Whatever is under you now is where you come down. */
+  letGo() {
+    if (!this.talon) return;
+    this.talon = null;
+    this.vy = Math.min(this.vy, 0);
+  }
+
+  /** Hanging from the talons: the eagle sets the pace and the line, you lean a little to either side. */
+  private towStep(dt: number, input: SkiInput, events: SkiEvent[]) {
+    const t = this.talon!;
+    const before = this.distance;
+    t.time += dt;
+    // It builds speed the whole way over: you come off the far side faster than you went in.
+    t.speed += 7 * dt;
+    this.grounded = false;
+    this.sinceGround += dt;
+    this.airTime += dt;
+    const lean = (trackCenter(before + 8) - trackCenter(before - 8)) / 16;
+    const len = Math.hypot(lean, 1);
+    const k = Math.min(1, 3 * dt);
+    this.vx += ((lean / len) * t.speed + input.steer * 8 - this.vx) * k;
+    this.vz += ((-1 / len) * t.speed - this.vz) * k;
+    // A strong climb off the lip, then a long slow sink as it tires.
+    // It holds you a few metres over the line of the snow, as if the chasm were not there: up off the lip, then lower.
+    const rim = rimHeight(this.x, this.z);
+    const fall = ((rimHeight(this.x, this.z - 10) - rim) / 10) * t.speed;
+    const over = t.time < 0.6 ? 4 + t.lift * t.time : Math.max(2.8, 6 - (t.time - 0.6) * 1.5);
+    this.vy += (fall + (rim + over - this.y) * 2.2 - this.vy) * k;
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+    this.z += this.vz * dt;
+    const mid = trackCenter(-this.z);
+    const room = halfAt(-this.z) + 4;
+    if (Math.abs(this.x - mid) > room) {
+      this.x = mid + Math.sign(this.x - mid) * room;
+      this.vx *= 0.5;
+    }
+    const ground = height(this.x, this.z);
+    if (this.y < ground + 2.5) {
+      this.y = ground + 2.5;
+      this.vy = Math.max(this.vy, 0);
+    }
+    this.clearance = this.y - ground;
+    this.peak = Math.max(this.peak, this.clearance);
+    this.yaw += (wrapAngle(Math.atan2(-this.vx, -this.vz) - this.yaw)) * k;
+    // The skis hang ready for the landing.
+    this.pitchVel = 0;
+    this.pitch += (this.slopeAngle() - this.pitch) * k;
+    this.goldTest(before, events);
   }
 
   /** In the air within reach of a cabin roof: you are on it. */
@@ -1293,9 +1412,12 @@ export class SkiPhysics {
         events.push({ type: 'surf' });
       }
       // A bad landing costs speed. Only a trick you never finished puts you on your back.
+      const boss = this.bossFlight;
       if (air > RATED_AIR) this.land(error, air, impact, events);
       else if (this.move && this.moveAt < 0.6 && this.rageTime <= 0) events.push(this.kill('landing'));
       else if (air > 0.2) events.push({ type: 'touch', impact });
+      this.bossFlight = null;
+      if (boss && !this.dead) this.bossLand(events);
     }
   }
 
@@ -1331,7 +1453,7 @@ export class SkiPhysics {
     let points = 0;
     // Real legs: a big drop onto flat snow is soaked up, and the speed goes with it. Landing on a downslope keeps it.
     const flatness = Math.max(0, 1 - Math.abs(this.slopeAngle()) / 0.45);
-    const soak = Math.min(0.14, Math.max(0, impact - SOFT_IMPACT) * HARD_LANDING * flatness);
+    const soak = this.bossFlight ? 0 : Math.min(0.14, Math.max(0, impact - SOFT_IMPACT) * HARD_LANDING * flatness);
     if (soak > 0) this.scaleVelocity(1 - soak);
     if (quality === 'sloppy') {
       this.combo = 1;

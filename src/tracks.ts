@@ -1,5 +1,6 @@
 import { OUTRUN, type Course, type Section } from './terrain';
 import { withLakes } from './lakes';
+import { placeSetPieces } from './setPieces';
 
 export interface Track extends Course {
   name: string;
@@ -72,8 +73,8 @@ export const TRACKS: Track[] = [
   },
 ];
 
-// Frozen lakes join each career track's sections.
-for (const t of TRACKS) t.sections = withLakes(t.id, t.sections);
+// Frozen lakes join each career track's sections, then the eagle's chasms and the boss jump find their places.
+for (const t of TRACKS) t.sections = placeSetPieces({ ...t, sections: withLakes(t.id, t.sections) });
 
 const DAY = 86_400_000;
 export const dayNumber = (now = Date.now()): number => Math.floor(now / DAY);
@@ -119,7 +120,8 @@ export function dailyTrack(day: number): Track {
     pace: [39.5, 43, 49],
   };
   const twist = TWISTS[twistIndex(day)]!;
-  return { ...twist.apply(base), twist: twist.name, about: twist.about };
+  const today = twist.apply(base);
+  return { ...today, sections: placeSetPieces(today), twist: twist.name, about: twist.about };
 }
 
 interface Twist {
@@ -193,6 +195,7 @@ export const HUNT: Track = {
   slideAt: null, slidePace: 0, peaks: [1500], mix: ['ramp', 'bigRamp', 'logs', 'gates'], pace: [60, 66, 75],
   sections: [{ type: 'bends', s: 320, len: 200, side: 1 }, { type: 'canyon', s: 760, len: 150 }, { type: 'ice', s: 1120, len: 110 }, { type: 'bends', s: 1800, len: 220, side: -1 }, { type: 'secret', s: 2040, len: 170, side: 1, kind: 'pines' }],
 };
+HUNT.sections = placeSetPieces(HUNT);
 
 export const trackById = (id: string): Track | null =>
   TRACKS.find((t) => t.id === id) ?? (id === TODAY.id ? TODAY : id === GLIDE.id ? GLIDE : id === HUNT.id ? HUNT : id === visiting?.id ? visiting : null);

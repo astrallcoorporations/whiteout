@@ -8,6 +8,7 @@
  *   surfaceHeight rim plus ramps (used for slopes and height above the run)
  *   height        everything solid, including bridges (used for contact)
  */
+import { BOSS_EASE_IN, BOSS_EASE_OUT, bossDeep } from './setPieces';
 import { inRockBand, kickerHeight, laneMask, laneX, LANE as LANE_HALF, routeAt, routesBetween, routeFall, routeIce, routeRelief, routeSections, routeSwing } from './shortcuts';
 
 export const CHUNK_LEN = 60;
@@ -78,6 +79,8 @@ export interface Crevasse {
   bridgeX: number;
   /** A broken bridge has lost its middle, so it only shortens the jump. */
   broken: boolean;
+  /** Set for the gap of a chasm: far wider, deeper, and its rope bridge follows the run. */
+  chasm?: Section;
 }
 
 export interface Gate {
@@ -123,8 +126,10 @@ export interface Section {
    *  routes: the floor plunges away under a high bridge, with a cable car running down the other side.
    *  split: a rock ridge forks the run. ice: no grip. canyon: walls close in. drop: the floor falls away.
    *  secret: a hidden lane off one side that cuts the corner on a frozen stream, with a gap to jump.
-   *  lake: the run opens onto a wide frozen lake that lies almost flat. Glass ice from shore to shore. */
-  type: 'leap' | 'routes' | 'split' | 'ice' | 'canyon' | 'drop' | 'chicane' | 'bends' | 'secret' | 'lake';
+   *  lake: the run opens onto a wide frozen lake that lies almost flat. Glass ice from shore to shore.
+   *  chasm: a gap right across the mountain. Grab the eagle's talons to glide over, or take the rope bridge on `side`.
+   *  boss: the last big leap. A kicker across the run at `s`, then a landing hill `len` long that falls `deep`. */
+  type: 'leap' | 'routes' | 'split' | 'ice' | 'canyon' | 'drop' | 'chicane' | 'bends' | 'secret' | 'lake' | 'chasm' | 'boss';
   s: number;
   len: number;
   /** For a split, the side the gold line takes. For bends, the way the first one goes. */
@@ -132,7 +137,7 @@ export interface Section {
   /** Metres a drop falls. */
   deep?: number;
   /** For a secret lane, how it is hidden: a gap in the pines, a frozen creek under ice arches, or a slot through rock. */
-  kind?: 'pines' | 'ice' | 'slot';
+  kind?: 'pines' | 'ice' | 'slot' | 'cliff' | 'lake';
   /** Bends: how far each one swings, if not the usual. */
   swing?: number;
   /** Bends: banked gently, so a lane can cut straight through them. */
@@ -157,7 +162,7 @@ export const isRace = () => course.length !== Infinity;
 /** Switch mountains. Everything below is a pure function of the course, so only caches need clearing. */
 export function setCourse(next: Course): void {
   course = next;
-  for (const cache of [ramps, crevasses, chunks, golds, plans]) cache.clear();
+  for (const cache of [ramps, crevasses, chunks, golds, plans, chasms]) cache.clear();
   risen.clear();
 }
 
@@ -262,13 +267,32 @@ const CLIFF = 24; // metres along the run from the edge of a leap to the foot of
 const PLUNGE = 68; // metres the steep way down takes to fall
 
 /** Share of a section's extra fall behind you by `s`. */
-const fallBy = (x: Section, s: number) => (x.type === 'leap' ? smooth(x.s, x.s + CLIFF, s) : x.type === 'routes' ? smooth(x.s + 8, x.s + 8 + PLUNGE, s) : smooth(x.s, x.s + x.len, s));
+const fallBy = (x: Section, s: number) =>
+  x.type === 'leap' ? smooth(x.s, x.s + CLIFF, s) : x.type === 'routes' ? smooth(x.s + 8, x.s + 8 + PLUNGE, s) : x.type === 'boss' ? bossFall(x, s) / (x.deep || 1) : smooth(x.s, x.s + x.len, s);
+
+/** Metres the boss jump's landing hill has fallen by `s`: eases in off the lip, holds steep, eases out onto the run out. */
+export function bossFall(x: Section, s: number): number {
+  const d = s - x.s;
+  if (d <= 0) return 0;
+  const e1 = BOSS_EASE_IN;
+  const e2 = BOSS_EASE_OUT;
+  const len = x.len;
+  // The integral of a smoothstep in, flat top, smoothstep out slope, worked out exactly.
+  const f = (u: number) => u * u * u - (u * u * u * u) / 2;
+  const u1 = clamp01(d / e1);
+  const u2 = clamp01((d - (len - e2)) / e2);
+  const area = e1 * f(u1) + Math.max(0, Math.min(d, len - e2) - e1) + e2 * (u2 - f(u2));
+  return (x.deep ?? bossDeep(len)) * (area / (len - (e1 + e2) / 2));
+}
 
 /** Total extra fall so far. */
 function fallen(s: number): number {
   if (isRace()) {
     let y = 0;
-    for (const x of course.sections) if (x.type === 'drop' || x.type === 'routes' || x.type === 'leap') y += (x.deep ?? DROP) * fallBy(x, s);
+    for (const x of course.sections) {
+      if (x.type === 'boss') y += bossFall(x, s);
+      else if (x.type === 'drop' || x.type === 'routes' || x.type === 'leap' || x.type === 'chasm') y += (x.deep ?? DROP) * fallBy(x, s);
+    }
     return y;
   }
   const d = ACT_SECTIONS[0]!;
@@ -369,6 +393,8 @@ export function featureType(id: number): FeatureType {
   if (peakNear(start + 40, 80, 130)) return 'none';
   if (sectionAt('routes', start + 35, 70, 120) || sectionAt('leap', start + 35, 75, 30)) return 'none';
   for (const type of ['split', 'ice', 'canyon', 'drop', 'chicane', 'bends', 'lake'] as const) if (sectionAt(type, start + 35, 65, type === 'drop' ? 110 : 70)) return 'none';
+  // The eagle's run in to a chasm, and the boss jump's kicker and landing hill, stay clear.
+  if (sectionAt('chasm', start + 35, 150, 80) || sectionAt('boss', start + 35, 120, 40)) return 'none';
   for (const s of [start - 30, start + 50, start + FEATURE_SPACING]) if (tunnelAt(s, 25)) return 'none';
   const type = PATTERN[(id + course.seed) % PATTERN.length]!;
   const pick = course.mix.includes(type) ? type : course.mix[(id + course.seed) % course.mix.length]!;
@@ -445,14 +471,34 @@ export function getCrevasse(id: number): Crevasse | null {
   return c;
 }
 
-/** The crevasse at or just ahead of `s`, if any. */
+/** The crevasse or chasm at or just ahead of `s`, if any. */
 export function crevasseNear(s: number, ahead = 0): Crevasse | null {
   for (const id of [featureAt(s), featureAt(s + ahead)]) {
     const c = getCrevasse(id);
     if (c && s <= c.end && s + ahead >= c.start) return c;
   }
-  return null;
+  const k = isRace() ? sectionAt('chasm', s, ahead, 0) : null;
+  return k ? chasmOf(k) : null;
 }
+
+/** Metres from the middle of the run to a chasm's rope bridge. */
+export const CHASM_BRIDGE = 10.5;
+/** How deep a chasm goes below its lips. */
+const CHASM_DEPTH = 70;
+const chasms = new Map<Section, Crevasse>();
+
+/** A chasm section as a gap with a bridge, so everything that knows crevasses knows chasms too. */
+export function chasmOf(k: Section): Crevasse {
+  let c = chasms.get(k);
+  if (!c) {
+    c = { id: -1 - Math.round(k.s), start: k.s, end: k.s + k.len, bridgeX: trackCenter(k.s) + (k.side ?? 1) * CHASM_BRIDGE, broken: false, chasm: k };
+    chasms.set(k, c);
+  }
+  return c;
+}
+
+/** Middle of a crevasse's bridge at `s`. A chasm's long bridge follows the run; a crevasse's short one runs straight. */
+export const bridgeX = (c: Crevasse, s: number): number => (c.chasm ? trackCenter(s) + (c.chasm.side ?? 1) * CHASM_BRIDGE : c.bridgeX);
 
 export function gatesOf(id: number): Gate[] {
   if (id < 0 || featureType(id) !== 'gates') return [];
@@ -500,7 +546,7 @@ export function baseHeight(x: number, z: number): number {
   const s = -z;
   const c = crevasseNear(s);
   const cut = c ? clamp01((s - c.start) / CREVASSE_WALL) * clamp01((c.end - s) / CREVASSE_WALL) : 0;
-  return rimHeight(x, z) - cut * CREVASSE_DEPTH - laneHole(x, s) * CREVASSE_DEPTH;
+  return rimHeight(x, z) - cut * (c?.chasm ? CHASM_DEPTH : CREVASSE_DEPTH) - laneHole(x, s) * CREVASSE_DEPTH;
 }
 
 /** 0..1: how much of a rock wall lines this side of the run. The sides alternate. */
@@ -520,16 +566,34 @@ export function rampHeight(x: number, z: number): number {
     const side = 1 - smooth(4.5, 6, Math.abs(x - r.x));
     if (side > 0) return r.height * u * u * side;
   }
+  const boss = isRace() ? sectionAt('boss', s, BOSS_KICK_LEN, 0) : null;
+  if (boss && s <= boss.s) return bossKicker(x, s, boss);
   return kickerHeight(x, s);
+}
+
+/** Length and height of the boss jump's kicker, right across the run. */
+export const BOSS_KICK_LEN = 30;
+export const BOSS_KICK = 6;
+
+/** Height of the boss kicker at a point: curves up to its lip, the full width of the run. */
+export function bossKicker(x: number, s: number, boss: Section): number {
+  const u = (s - (boss.s - BOSS_KICK_LEN)) / BOSS_KICK_LEN;
+  if (u <= 0 || u > 1) return 0;
+  const half = halfAt(s);
+  const side = 1 - smooth(half - 1.5, half + 1.5, Math.abs(x - trackCenter(s)));
+  return BOSS_KICK * u * u * side;
 }
 
 export function surfaceHeight(x: number, z: number): number {
   return rimHeight(x, z) + rampHeight(x, z);
 }
 
+/** Half width of a bridge's deck. A chasm's long bridge is a little wider. */
+export const bridgeHalf = (c: Crevasse): number => (c.chasm ? 3.6 : BRIDGE_HALF);
+
 export function onBridge(x: number, s: number, c: Crevasse): boolean {
-  if (Math.abs(x - c.bridgeX) > BRIDGE_HALF) return false;
-  const u = (s - c.start) / CREVASSE_LEN;
+  if (Math.abs(x - bridgeX(c, s)) > bridgeHalf(c)) return false;
+  const u = (s - c.start) / (c.end - c.start);
   return !c.broken || u < 0.3 || u > 0.7;
 }
 
@@ -801,6 +865,12 @@ export function lineX(s: number): number {
     const w = smooth(ways.s - 70, ways.s - 8, s) * (1 - smooth(ways.s + ways.len + 5, ways.s + ways.len + 45, s));
     x += (trackCenter(s) + ways.side! * ROUTE - x) * w;
   }
+  // Over a chasm by the rope bridge. The eagle is the quick way, but the line only promises what is always there.
+  const gap = sectionAt('chasm', s, 90, 40);
+  if (gap) {
+    const w = smooth(gap.s - 90, gap.s - 25, s) * (1 - smooth(gap.s + gap.len + 5, gap.s + gap.len + 40, s));
+    x += (trackCenter(s) + (gap.side ?? 1) * CHASM_BRIDGE - x) * w;
+  }
   // Keep clear of closing walls.
   const narrow = canyonAt(s);
   if (narrow > 0) x = trackCenter(s) + (x - trackCenter(s)) * (1 - narrow * 0.35);
@@ -880,7 +950,7 @@ export function obstaclesIn(chunk: number): Obstacle[] {
     featuresNear(s).some((id) => {
       const c = getCrevasse(id);
       return c !== null && s > c.start - before && s < c.end + after;
-    });
+    }) || (isRace() && sectionAt('chasm', s, before, after) !== null);
 
   // Hidden lanes: trees wall them in where they leave the run, and hide them behind the hump between.
   const lanes = routesBetween(chunk * CHUNK_LEN, (chunk + 1) * CHUNK_LEN);
@@ -997,7 +1067,7 @@ export function obstaclesIn(chunk: number): Obstacle[] {
     if (tunnelAt(s, 40) && !tunnelAt(s, -30)) continue;
     const ways = sectionAt('routes', s, 12, 110);
     if (ways && (s > ways.s + ways.len || s < ways.s + PLUNGE + 20 || Math.abs(x - trackCenter(s)) > 5)) continue;
-    if (sectionAt('leap', s, 40, 20)) continue;
+    if (sectionAt('leap', s, 40, 20) || sectionAt('boss', s, 70, 20) || sectionAt('chasm', s, 120, 60)) continue;
     if (peakNear(s, 50, 90) || sectionAt('ice', s, 10, 10) || sectionAt('lake', s, 15, 15) || sectionAt('bends', s, 20, 20) || sectionAt('drop', s, 10, 130)) continue;
     if (sectionAt('split', s, 12, 12) && Math.abs(x - trackCenter(s)) < 8) continue;
     if (Math.abs(x - trackCenter(s)) > halfAt(s) - 1) continue;

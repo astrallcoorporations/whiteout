@@ -8,7 +8,11 @@ const GRIP = 1.25; // talons sit this far below its back, above whoever it carri
 const PASS = 3.6; // seconds from picking someone up to flying past the player
 
 /** Eagle chase adds four of its own: shadow the player, climb to strike, dive, and pull up after a miss. */
-type Phase = 'away' | 'circle' | 'swoop' | 'carry' | 'leave' | 'greet' | 'stalk' | 'mark' | 'dive' | 'miss';
+type Phase = 'away' | 'circle' | 'swoop' | 'carry' | 'leave' | 'greet' | 'stalk' | 'mark' | 'dive' | 'miss' | 'offer' | 'tow';
+
+/** How high over the player's feet it flies while offering its talons, and while carrying them under it. */
+const OFFER_HIGH = 4.6;
+const TOW_HIGH = 2.15 + GRIP;
 type Job = 'rival' | 'player' | 'taken';
 
 const tmp = new THREE.Vector3();
@@ -56,6 +60,52 @@ export class Eagle {
         this.ready = true;
       })
       .catch((err: unknown) => console.warn('Eagle unavailable', err));
+  }
+
+  /** At a chasm: low over the player with its talons down, or carrying them over. */
+  get offering(): boolean {
+    return this.phase === 'offer';
+  }
+
+  get towing(): boolean {
+    return this.phase === 'tow';
+  }
+
+  /** Free to answer a chasm. Never while it has a rival in its talons. */
+  get free(): boolean {
+    return this.ready && this.phase !== 'swoop' && this.phase !== 'carry' && this.phase !== 'greet';
+  }
+
+  /**
+   * Down from behind to fly low over the player with its talons out, arriving in `time` seconds. It stays there until
+   * it is grabbed or sent away.
+   */
+  offer(me: { x: number; y: number; z: number }, time: number): boolean {
+    if (!this.free) return false;
+    this.drop();
+    this.side = Math.random() < 0.5 ? -1 : 1;
+    this.from.set(me.x + this.side * 10, me.y + 20, me.z + 34);
+    if (this.phase !== 'away') this.from.copy(this.position);
+    this.position.copy(this.from);
+    this.last.copy(this.from);
+    this.swoopTime = Math.max(0.6, time);
+    this.phase = 'offer';
+    this.t = 0;
+    return true;
+  }
+
+  /** Grabbed: carry the player under it. */
+  tow() {
+    if (this.phase !== 'offer') return;
+    this.phase = 'tow';
+    this.t = 0;
+  }
+
+  /** Let go of, or never grabbed: up and away over the far side. */
+  away(speed: number) {
+    if (this.phase !== 'offer' && this.phase !== 'tow') return;
+    this.leave(speed);
+    this.vel.y = 9;
   }
 
   /** Busy with a rival: worth looking back at. */
@@ -250,6 +300,24 @@ export class Eagle {
           const a = this.t * 0.45;
           p.set(this.from.x + Math.sin(a) * 15 * k, this.from.y + 15 * k + Math.sin(time) * 0.5, this.from.z - 22 * k + (1 - Math.cos(a)) * 15 * k);
         }
+        break;
+      }
+      case 'offer': {
+        // A long dive that levels out just over their head, talons dropped and wings wide.
+        const k = Math.min(1, this.t / this.swoopTime);
+        goal.set(me.x, me.y + OFFER_HIGH + Math.sin(time * 7) * 0.12, me.z - 1.2);
+        const u = 1 - k;
+        const low = tmp.copy(goal).add({ x: this.side * 4, y: 3, z: 16 } as THREE.Vector3);
+        if (k < 1) p.copy(this.from).multiplyScalar(u * u).addScaledVector(low, 2 * u * k).addScaledVector(goal, k * k);
+        else p.lerp(goal, 1 - Math.exp(-14 * dt));
+        work = k > 0.6 ? 1.4 : 0.15;
+        break;
+      }
+      case 'tow': {
+        // Heavy now. Big slow beats, and the rider swings under it.
+        work = 1.7;
+        goal.set(me.x, me.y + TOW_HIGH, me.z - 0.3);
+        p.lerp(goal, 1 - Math.exp(-(this.t < 0.25 ? 10 : 30) * dt));
         break;
       }
       case 'stalk': {

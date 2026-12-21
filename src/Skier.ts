@@ -252,6 +252,8 @@ export interface SkierPose {
   /** Flying on the wings, or hanging from the parachute. */
   wings?: boolean;
   chute?: boolean;
+  /** Hanging from the eagle's talons: arms up like under the canopy, but no canopy and the skis stay on. */
+  hang?: boolean;
   tuck: number; // 0..1
   pushPhase: number; // 0..1, or below 0 when not poling
   trick?: { pose: TrickPose | null; spin: number; flip: number; roll: number; board: number };
@@ -302,6 +304,7 @@ export class Skier {
   private cuffs: THREE.Mesh[];
   private fp = false;
   private air = { wings: 0, chute: 0 };
+  private hangOnly = false;
   private wingSet: THREE.Group | null = null;
   private canopy: THREE.Group | null = null;
   private hat: THREE.Group | null = null;
@@ -440,11 +443,11 @@ export class Skier {
       const k = 1 + 2.7 * Math.pow(wings - 1, 3) + 1.7 * Math.pow(wings - 1, 2);
       this.wingSet.scale.set(Math.max(0.02, k), Math.max(0.02, Math.min(1, wings * 1.5)), Math.max(0.02, Math.min(1, wings * 1.5)));
     }
-    if (chute > 0.02 && !this.canopy) {
+    if (chute > 0.02 && !this.canopy && !this.hangOnly) {
       this.canopy = makeChute(this.outfit);
       this.group.add(this.canopy);
     }
-    if (this.canopy) this.canopy.visible = chute > 0.02;
+    if (this.canopy) this.canopy.visible = chute > 0.02 && !this.hangOnly;
     for (const pole of this.poles) pole.visible = on < 0.3 && !this.sledding && !this.onFoot;
     if (this.fp && this.wingSet) this.wingSet.visible = false;
     if (on < 0.01) return;
@@ -489,7 +492,7 @@ export class Skier {
       this.canopy.rotation.set(0.06 + Math.sin(p.time * 1.3) * 0.02, 0, -sway * 0.7 - p.steer * 0.16);
     }
     if (!this.sledding) for (const ski of this.skis) ski.visible = !this.onFoot;
-    if (on > 0.35 && !this.sledding && !(this.fp && chute >= wings)) {
+    if (on > 0.35 && !this.sledding && !this.hangOnly && !(this.fp && chute >= wings)) {
       this.skis.forEach((ski, i) => {
         ski.position.copy(mid).addScaledVector(back, wings > chute ? 0.02 : 0.24).addScaledVector(right, (i ? 1 : -1) * 0.1);
         ski.quaternion.copy(along);
@@ -660,7 +663,11 @@ export class Skier {
     if (p.pushPhase >= 0 && p.pushPhase < this.lastPhase) this.stride *= -1;
     this.lastPhase = p.pushPhase;
     this.air.wings += ((p.wings ? 1 : 0) - this.air.wings) * (1 - Math.exp(-(p.wings ? 9 : 12) * dt));
-    this.air.chute += ((p.chute ? 1 : 0) - this.air.chute) * (1 - Math.exp(-(p.chute ? 5 : 14) * dt));
+    const hanging = !!p.chute || !!p.hang;
+    // Up under the talons fast; the hands open faster still.
+    this.air.chute += ((hanging ? 1 : 0) - this.air.chute) * (1 - Math.exp(-(p.hang ? 9 : hanging ? 5 : 14) * dt));
+    if (hanging) this.hangOnly = !p.chute;
+    else if (this.air.chute < 0.02) this.hangOnly = false;
     const pose = trick?.pose ?? null;
     if (pose) this.grab = pose;
     w.grab += ((pose ? 1 : 0) - w.grab) * (1 - Math.exp(-13 * dt));

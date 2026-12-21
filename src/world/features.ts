@@ -1,7 +1,5 @@
 import * as THREE from 'three';
 import {
-  BRIDGE_HALF,
-  CREVASSE_LEN,
   ICE_HALF,
   RIDGE_HALF,
   halfAt,
@@ -12,6 +10,10 @@ import {
   TUNNEL_ROOF,
   gatesOf,
   getCrevasse,
+  chasmOf,
+  bridgeHalf,
+  bridgeX,
+  BOSS_KICK_LEN,
   getRamp,
   onBridge,
   rampHeight,
@@ -121,6 +123,8 @@ export function buildSection(x: Section, mats: Materials): THREE.Group | null {
   else if (x.type === 'drop' || x.type === 'canyon') addWarning(x, l);
   else if (x.type === 'bends') addCorners(x, l);
   else if (x.type === 'secret') addSecret(x, l);
+  else if (x.type === 'chasm') addBridge(chasmOf(x), l);
+  else if (x.type === 'boss') addBoss(x, l);
   else return null;
   return assemble(l, mats);
 }
@@ -605,27 +609,98 @@ export function addRamp(r: Ramp, l: Pick<Layers, 'solid' | 'ice' | 'glow'>) {
   }
 }
 
+/** The boss jump: a kicker of blue ice right across the run, its lip lit up, and tall flags marking the edge of the drop. */
+function addBoss(b: Section, l: Layers) {
+  const from = b.s - BOSS_KICK_LEN;
+  const rows = 20;
+  const cols = 24;
+  const verts: number[] = [];
+  const idx: number[] = [];
+  const colors: number[] = [];
+  const pale = new THREE.Color(0xd6f2ff);
+  const deep = new THREE.Color(0x3f9fe0);
+  const c = new THREE.Color();
+  for (let i = 0; i <= rows; i++) {
+    const s = from + (BOSS_KICK_LEN * i) / rows - (i === rows ? 0.02 : 0);
+    const half = halfAt(s) + 1.5;
+    for (let j = 0; j <= cols; j++) {
+      const x = trackCenter(s) - half + (2 * half * j) / cols;
+      verts.push(x, rimHeight(x, -s) + rampHeight(x, -s) + 0.04, -s);
+      c.copy(pale).lerp(deep, (i / rows) * 0.75 + wobble(x, 0, -s) * 0.1);
+      colors.push(c.r, c.g, c.b);
+      if (i < rows && j < cols) {
+        const a = i * (cols + 1) + j;
+        idx.push(a, a + 1, a + cols + 1, a + 1, a + cols + 2, a + cols + 1);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  l.ice.add(geo, (p) => c.copy(pale).lerp(deep, THREE.MathUtils.clamp((-p.z - from) / BOSS_KICK_LEN, 0, 1) * 0.75 + wobble(p.x, 0, p.z) * 0.1));
+  // A hot line along the lip, and the face under it.
+  const s = b.s - 0.05;
+  const half = halfAt(s) + 1.5;
+  const mid = trackCenter(s);
+  for (let k = 0; k < 16; k++) {
+    const x0 = mid - half + (2 * half * k) / 16;
+    const x1 = mid - half + (2 * half * (k + 1)) / 16;
+    const a = v3(x0, rimHeight(x0, -s) + rampHeight(x0, -s) + 0.06, -s);
+    const bb = v3(x1, rimHeight(x1, -s) + rampHeight(x1, -s) + 0.06, -s);
+    l.glow.beam(a, bb, 0.3, 0xffb81f, 2.6);
+    const a0 = v3(a.x, rimHeight(a.x, a.z) - 0.6, a.z);
+    const b0 = v3(bb.x, rimHeight(bb.x, bb.z) - 0.6, bb.z);
+    const tint = new THREE.Color(k % 2 ? 0x2f86cc : 0x5fb6ea);
+    l.ice.tri(a, a0, bb, tint).tri(a0, b0, bb, tint);
+  }
+  // Chevrons up the kicker.
+  for (const u of [0.3, 0.55, 0.8]) {
+    const at0 = from + u * BOSS_KICK_LEN;
+    for (const side of [-1, 1]) {
+      const px = trackCenter(at0) + side * 3;
+      const y = rimHeight(px, -at0) + rampHeight(px, -at0) + 0.1;
+      l.glow.beam(v3(px, y, -at0), v3(trackCenter(at0), rimHeight(trackCenter(at0), -at0) + rampHeight(trackCenter(at0), -at0) + 0.1, -at0 - 2.2), 0.35, 0xff5a1f, 1.8);
+    }
+  }
+  // Tall striped flags either side of the lip, with beacons on top, seen from far up the hill.
+  for (const side of [-1, 1]) {
+    const x = mid + side * (half + 1.2);
+    const base = rimHeight(x, -s);
+    const tall = 14;
+    for (let k = 0; k < 8; k++) l.solid.add(new THREE.CylinderGeometry(0.16, 0.16, tall / 8, 7, 1, true), k % 2 ? 0xffffff : 0xffb81f, at(x, base + (tall * (k + 0.5)) / 8, -s));
+    const f0 = v3(x, base + tall, -s);
+    l.ice.tri(f0, v3(x, base + tall - 2.4, -s), v3(x + side * 3.6, base + tall - 1, -s + 0.8), new THREE.Color(0xff5a1f));
+    l.glow.add(new THREE.IcosahedronGeometry(0.4, 1), 0xffb81f, at(x, base + tall + 0.3, -s), 3.5);
+  }
+}
+
 function addBridge(c: Crevasse, l: Layers) {
   const wood = [0x8a5a34, 0x7a4d2b, 0x9a6840];
+  const span = c.end - c.start;
+  const half = bridgeHalf(c);
+  const bx = (s: number) => bridgeX(c, s);
   const x = c.bridgeX;
   const place = (px: number, s: number, lift: number) => v3(px, rimHeight(px, -s) + lift, -s);
-  const count = Math.floor(CREVASSE_LEN / 0.6) + 3;
+  const count = Math.floor(span / 0.6) + 3;
   for (let i = 0; i < count; i++) {
     const s = c.start - 0.6 + i * 0.6;
+    const x = bx(s);
     if (s > c.start && s < c.end && !onBridge(x, s, c)) continue;
     const along = Math.atan2(rimHeight(x, -(s + 0.5)) - rimHeight(x, -(s - 0.5)), 1);
     const tilt = Math.atan2(rimHeight(x + 1, -s) - rimHeight(x - 1, -s), 2);
     const p = place(x, s, -0.05);
     const ragged = (rnd(i + c.id) - 0.5) * 0.35;
-    l.solid.add(new THREE.BoxGeometry(BRIDGE_HALF * 2 + ragged, 0.12, 0.52), wood[i % 3]!, at(p.x + ragged * 0.3, p.y, p.z, along, (rnd(i * 3) - 0.5) * 0.05, tilt));
+    l.solid.add(new THREE.BoxGeometry(half * 2 + ragged, 0.12, 0.52), wood[i % 3]!, at(p.x + ragged * 0.3, p.y, p.z, along, (rnd(i * 3) - 0.5) * 0.05, tilt));
   }
   // Posts and two rope rails. A broken bridge leaves its ropes hanging into the gap.
   for (const side of [-1, 1]) {
-    const px = x + side * (BRIDGE_HALF + 0.12);
+    const posts = Math.max(8, Math.round(span / 3.2));
     let last: THREE.Vector3 | null = null;
-    for (let i = 0; i <= 8; i++) {
-      const s = c.start - 0.4 + (i * (CREVASSE_LEN + 0.8)) / 8;
-      if (s > c.start && s < c.end && !onBridge(x, s, c)) {
+    for (let i = 0; i <= posts; i++) {
+      const s = c.start - 0.4 + (i * (span + 0.8)) / posts;
+      const px = bx(s) + side * (half + 0.12);
+      if (s > c.start && s < c.end && !onBridge(bx(s), s, c)) {
         if (last) l.solid.beam(last, v3(px, last.y - 5, last.z - 0.8), 0.06, 0xd8c49a);
         last = null;
         continue;
@@ -638,10 +713,16 @@ function addBridge(c: Crevasse, l: Layers) {
     }
     // Main beams under the deck.
     for (const [u0, u1] of c.broken ? ([[0, 0.3], [0.7, 1]] as const) : ([[0, 1]] as const)) {
-      l.solid.beam(place(x + side * 1.7, c.start + u0 * CREVASSE_LEN - 0.5, -0.3), place(x + side * 1.7, c.start + u1 * CREVASSE_LEN + 0.5, -0.3), 0.3, 0x4a2d19);
+      // In lengths, so a long bridge can follow the run.
+      const pieces = Math.max(1, Math.round(((u1 - u0) * span) / 8));
+      for (let k = 0; k < pieces; k++) {
+        const a = c.start + (u0 + ((u1 - u0) * k) / pieces) * span - (k === 0 ? 0.5 : 0);
+        const b = c.start + (u0 + ((u1 - u0) * (k + 1)) / pieces) * span + (k === pieces - 1 ? 0.5 : 0);
+        l.solid.beam(place(bx(a) + side * 1.7, a, -0.3), place(bx(b) + side * 1.7, b, -0.3), 0.3, 0x4a2d19);
+      }
     }
     // Lamps on the bridge mouth show where it is from far up the run.
-    const lamp = place(px + side * 0.35, c.start - 1.6, 0);
+    const lamp = place(bx(c.start) + side * (half + 0.47), c.start - 1.6, 0);
     l.solid.beam(lamp, v3(lamp.x, lamp.y + 4.4, lamp.z), 0.16, 0x3a2416);
     l.glow.add(new THREE.IcosahedronGeometry(0.34, 1), 0xffb347, at(lamp.x, lamp.y + 4.5, lamp.z), 3.5);
   }
@@ -649,14 +730,14 @@ function addBridge(c: Crevasse, l: Layers) {
   const mid = trackCenter(c.start);
   for (let i = -5; i <= 5; i++) {
     const fx = mid + i * 3.1;
-    if (Math.abs(fx - x) < BRIDGE_HALF + 1.2) continue;
+    if (Math.abs(fx - x) < half + 1.2) continue;
     const f = place(fx, c.start - 2.2, 0);
     l.solid.beam(f, v3(f.x, f.y + 1.5, f.z), 0.07, 0x22242c);
     l.ice.tri(v3(f.x, f.y + 1.5, f.z), v3(f.x, f.y + 0.85, f.z), v3(f.x + 0.9, f.y + 1.2, f.z + 0.1), new THREE.Color(0xff2a2a));
   }
   for (let i = 0; i < 34; i++) {
-    const ix = mid + (i / 33 - 0.5) * 44;
     const far = i % 2 === 0;
+    const ix = (far ? trackCenter(c.end) : mid) + (i / 33 - 0.5) * (c.chasm ? 64 : 44);
     const len = 2 + rnd(i * 7 + c.id) * 6;
     const p = place(ix, far ? c.end - 0.3 : c.start + 0.3, 0);
     l.ice.add(new THREE.ConeGeometry(0.5 + rnd(i) * 0.5, len, 5, 1, true), 0x8fdcff, at(p.x, p.y - len / 2 - 0.2, p.z + (far ? 1 : -1) * -0.1, Math.PI, 0, 0));

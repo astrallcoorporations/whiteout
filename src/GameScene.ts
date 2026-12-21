@@ -33,6 +33,7 @@ import { Skier, type Act } from './Skier';
 import { SUN_DIR, World } from './World';
 import { drive } from './bot';
 import { ROUTE_INFO, RouteRun, type RouteEvent } from './RouteRun';
+import { TalonRun, type TalonEvent } from './TalonRun';
 import { laneX } from './shortcuts';
 import {
   TUNNEL_ROOF,
@@ -219,6 +220,12 @@ export class GameScene {
   private buzzed = false;
   /** The hidden lanes on this endless run. */
   private routes = new RouteRun();
+  /** The eagle at the chasms: called down, grabbed, carried, dropped. */
+  private talons = new TalonRun();
+  /** Camera and clock through the boss jump: seconds left of the swing, out of how many, and which side it goes. */
+  private bossCam = { left: 0, length: 1, side: 1 };
+  /** 0..1: how far the camera has dropped under the eagle while it carries you. */
+  private towView = 0;
   private arch = new THREE.Vector3();
   /** The kick button is down: which side, for how long, who it has hold of and for how long. */
   private grip = { side: 0, held: 0, target: -1, pull: 0 };
@@ -650,6 +657,9 @@ export class GameScene {
     this.world.restore();
     this.lanesFound.clear();
     this.routes.reset();
+    this.talons.reset();
+    this.talons.wide = this.mode === 'phone';
+    this.bossCam.left = this.towView = 0;
     this.gold.reset();
     this.peakView.clear();
     risen.clear();
@@ -1599,6 +1609,11 @@ export class GameScene {
     if (this.hitStop > 0) return 0.06;
     // Time to enjoy the view.
     if (this.lookingBack && this.eagle.hunting) return 0.4;
+    if (this.bossCam.left > 0 && !this.skier.dead) {
+      // Out over the boss drop: slowest in the middle of the swing.
+      const u = 1 - this.bossCam.left / this.bossCam.length;
+      return 0.3 + 0.7 * Math.pow(Math.abs(u * 2 - 1), 1.3);
+    }
     if (this.cine.left > 0) {
       // Slowest at the top of the trick, quick in and out.
       const u = 1 - this.cine.left / this.cine.length;
@@ -1626,6 +1641,8 @@ export class GameScene {
       this.cinematic = Math.max(0, this.cinematic - dt);
       this.cine.left = this.skier.move && !this.skier.dead ? Math.max(0, this.cine.left - dt) : 0;
       this.cine.wait = Math.max(0, this.cine.wait - dt);
+      this.bossCam.left = this.skier.dead ? 0 : Math.max(0, this.bossCam.left - dt);
+      this.towView += ((this.skier.talon && !this.firstPerson ? 1 : 0) - this.towView) * (1 - Math.exp(-3 * dt));
       this.accumulator += gameDt;
       while (this.accumulator >= STEP) {
         this.accumulator -= STEP;
@@ -1803,7 +1820,12 @@ export class GameScene {
       this.stepHint();
       SkiPhysics.hazards = this.slide.boulders;
       if (done) me.grace = 1;
-      for (const e of me.step(STEP, { ...input, steer: this.steer })) this.react(e);
+      // At a chasm the jump button reaches for the talons instead, and lets go of them.
+      const talon: TalonEvent[] = [];
+      const grabbed = !done && isRace() && this.talons.press(me, !!input.jump, talon);
+      for (const e of me.step(STEP, { ...input, jump: grabbed ? false : input.jump, steer: this.steer })) this.react(e);
+      if (isRace() && !done) talon.push(...this.talons.step(me));
+      for (const e of talon) this.reactTalon(e);
       this.spotLane();
       // Sparks change colour as the boost builds, with a note for each step.
       const tier = !me.drifting ? 0 : me.charge >= 1 ? 3 : me.charge > 0.6 ? 2 : me.charge > 0.28 ? 1 : 0;
@@ -1833,6 +1855,58 @@ export class GameScene {
     if (this.online?.racing) this.online.report(STEP, me, this.steer);
     this.stepRivals();
     if (isRace()) this.stepLine();
+  }
+
+  /** The eagle at a chasm. */
+  private reactTalon(e: TalonEvent) {
+    const me = this.skier;
+    const phone = this.mode === 'phone';
+    switch (e.type) {
+      case 'call':
+        if (!this.eagle.offer(me, e.arrive)) {
+          // Busy with someone else. The bridge it is.
+          this.talons.cancel();
+          break;
+        }
+        this.audio.screech();
+        this.events.emit('rating', { title: 'The eagle comes down', detail: phone ? 'Tap jump at the edge to grab on' : 'Jump at the edge to grab its talons', level: 2 });
+        break;
+      case 'reach':
+        this.audio.coin(6);
+        buzz(this.mode, 'light');
+        this.events.emit('rating', { title: 'Grab!', detail: '', level: 3, tone: 'huge' });
+        break;
+      case 'grab': {
+        this.eagle.tow();
+        this.audio.screech();
+        this.audio.boost(e.perfect ? 1 : 0.6);
+        buzz(this.mode, 'heavy');
+        this.hitStop = 0.05;
+        this.relish = e.perfect ? 0.7 : 0.45;
+        this.shake = Math.max(this.shake, 0.35);
+        this.flash = Math.max(this.flash, e.perfect ? 0.25 : 0.12);
+        this.puffAtFeet(40, 9);
+        this.events.emit('rating', { title: e.perfect ? 'Perfect grab' : 'Talon grab', detail: phone ? 'Tap again to let go' : 'Jump again to let go', level: 3, tone: e.perfect ? 'perfect' : 'insane' });
+        break;
+      }
+      case 'miss':
+        this.eagle.away(me.speed);
+        if (!me.dead) this.events.emit('rating', { title: 'Missed the talons', detail: 'Take the bridge', level: -1, tone: 'sloppy' });
+        break;
+      case 'letGo':
+        this.eagle.away(me.speed);
+        this.audio.whoosh(0, 1);
+        if (e.early) this.events.emit('rating', { title: 'Let go', detail: '', level: 1 });
+        break;
+      case 'over':
+        this.audio.rating(3);
+        this.audio.boost(1);
+        buzz(this.mode, 'medium');
+        this.flash = Math.max(this.flash, 0.15);
+        this.events.emit('rating', { title: e.perfect ? 'Talonfall' : 'Over the chasm', detail: `+${e.points.toLocaleString()}`, level: 3, tone: e.perfect ? 'perfect' : 'insane' });
+        this.shoutNear('trick');
+        break;
+    }
   }
 
   /** A hidden lane: pointed out, smashed into, bounced off, ridden or missed. */
@@ -1924,6 +1998,8 @@ export class GameScene {
   private stepHunt() {
     const me = this.skier;
     if (this.hunt.caught) return;
+    // A truce at the chasms: it carries you over the one it would have dropped you into.
+    if (this.talons.busy || this.eagle.offering || this.eagle.towing) return;
     if (this.eagle.idle) this.eagle.stalk(me);
     if (!this.hunt.step(STEP, me, this.eagle, Math.min(1, me.distance / course.length))) return;
     this.audio.screech();
@@ -2651,6 +2727,32 @@ export class GameScene {
           buzz(this.mode, 'heavy');
         }
         break;
+      case 'boss':
+        if (e.phase === 'takeoff') {
+          // Everyone else's clock keeps running online, so the slow motion and the swing are for solo races.
+          if (!this.racingOnline && !this.firstPerson) this.bossCam = { left: 2.4, length: 2.4, side: this.steer >= 0 ? 1 : -1 };
+          this.audio.dropIn(1);
+          this.audio.screech();
+          buzz(this.mode, 'medium');
+          this.flash = Math.max(this.flash, 0.18);
+          this.punch = Math.max(this.punch, 8);
+          this.events.emit('rating', { title: 'Boss jump', detail: 'Stick the landing', level: 4, tone: 'insane' });
+          break;
+        }
+        this.bossCam.left = Math.min(this.bossCam.left, 0.12);
+        this.shake = Math.max(this.shake, e.clean ? 0.6 : 0.4);
+        this.flash = Math.max(this.flash, e.clean ? 0.3 : 0.1);
+        this.hitStop = Math.max(this.hitStop, e.clean ? 0.09 : 0.04);
+        this.audio.rating(e.clean ? 3 : 1);
+        buzz(this.mode, 'heavy');
+        this.events.emit('rating', {
+          title: e.clean ? 'Boss jump landed' : 'Boss jump, just',
+          detail: `${(e.air ?? 0).toFixed(1)}s  +${(e.points ?? 0).toLocaleString()}`,
+          level: e.clean ? 4 : 2,
+          tone: e.clean ? 'perfect' : 'sloppy',
+        });
+        if (e.clean) this.shoutNear('trick');
+        break;
       case 'ring':
         this.audio.gate(e.count + 2);
         this.audio.boost(0.5);
@@ -2802,6 +2904,7 @@ export class GameScene {
         air: p.grounded || p.cable ? 0 : 1,
         wings: p.hoverLeft > 0 && !p.dead,
         chute: p.chute && !p.dead,
+        hang: !!p.talon && !p.dead,
         tuck: p.grounded && (p.tuck || p.rageTime > 0 || (!mine && p.speed > 34 && Math.abs(steer) < 0.3)) ? 1 : 0,
         // A sledge is paddled off with the hands. Nobody paddles the reindeer.
         pushPhase: p.heavy || course.flying ? -1 : p.pushPhase,
@@ -3248,7 +3351,7 @@ export class GameScene {
     }
 
     // Chase camera follows the line of travel, not the skier's spin, so tricks stay readable.
-    const back = (p.sled ? 4.4 : 4.2) + (p.chute ? 4.2 : 0) - (p.hoverLeft > 0 ? 0.5 : 0) + fast * 0.7 + (p.grounded ? 0 : p.move ? 1.9 : 1) + this.punch * 0.05 + this.thrust * 1.3 - this.locked * 2.1 - this.focusShown * 0.7;
+    const back = (p.sled ? 4.4 : 4.2) + (p.chute ? 4.2 : 0) + this.towView * 4.5 - (p.hoverLeft > 0 ? 0.5 : 0) + fast * 0.7 + (p.grounded ? 0 : p.move ? 1.9 : 1) + this.punch * 0.05 + this.thrust * 1.3 - this.locked * 2.1 - this.focusShown * 0.7;
     const cos = Math.cos(this.chasePitch);
     const sin = Math.sin(this.chasePitch);
     const x = p.x - fx * cos * back;
@@ -3256,7 +3359,7 @@ export class GameScene {
     const ground = height(x, z);
     const floor = p.surf > 0 ? p.y - 1 : Math.max(ground, tunnelAt(-z) ? ground : surfaceHeight(x, z));
     // Sinks closer to the snow with speed, which makes the ground rush.
-    let y = Math.max(p.y - sin * back + 3.35 + (p.sled ? 0.45 : 0) - fast * 0.35 + (p.chute ? 1.6 : 0) + this.soar * 2.3 - this.thrust * 0.3 - this.locked * 0.85 + this.dip * 0.95, floor + 0.9);
+    let y = Math.max(p.y - sin * back + 3.35 + (p.sled ? 0.45 : 0) - fast * 0.35 + (p.chute ? 1.6 : 0) - this.towView * 2.2 + this.soar * 2.3 - this.thrust * 0.3 - this.locked * 0.85 + this.dip * 0.95, floor + 0.9);
     if (tunnelAt(-z)) y = Math.min(y, rimHeight(x, z) + TUNNEL_ROOF - 2);
     cam.position.set(x + jitter(), y + jitter(), z);
     // Snow close behind pushes the camera up onto the rider's shoulder and keeps it out in the open.
@@ -3275,6 +3378,8 @@ export class GameScene {
     const into = this.steer * (p.grounded ? 1.5 : 0.6);
     // On the wings the view swings out to the side of the turn, so you see the whole span bank.
     cam.position.x += this.soar * (1.6 - this.steer * 1.8);
+    // Under the eagle, off to one side: rider, wings and the drop below all in frame.
+    cam.position.x += this.towView * 2.4;
     this.lookAt.set(p.x + fx * cos * 9 - fz * into, p.y + sin * 9 + 1.7 - this.soar * 3.4, p.z + fz * cos * 9 + fx * into);
     cam.up.set(0, 1, 0);
     const focus = new THREE.Vector3().copy(this.lookAt);
@@ -3288,6 +3393,29 @@ export class GameScene {
     cam.rotateZ(this.roll * 0.42);
     this.golden = 0;
     if (this.cine.left > 0) this.swingRound(cam);
+    else if (this.bossCam.left > 0) this.bossSwing(cam);
+  }
+
+  /** Off the boss jump: the camera swings out wide and round to the front, so the whole drop opens up under the rider. */
+  private bossSwing(cam: THREE.PerspectiveCamera) {
+    const p = this.skier;
+    const c = this.models[0]!.centre.clone();
+    const u = 1 - this.bossCam.left / this.bossCam.length;
+    const w = THREE.MathUtils.smoothstep(u, 0, 0.14) * (1 - THREE.MathUtils.smoothstep(u, 0.72, 1));
+    const flat = Math.hypot(p.vx, p.vz) || 1;
+    const fwd = new THREE.Vector3(p.vx / flat, 0, p.vz / flat);
+    const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+    const turn = this.bossCam.side * THREE.MathUtils.lerp(0.7, 2.3, THREE.MathUtils.smootherstep(u, 0, 1));
+    const d = 10.5;
+    const at = c.clone().addScaledVector(fwd, -Math.cos(turn) * d).addScaledVector(right, Math.sin(turn) * d);
+    at.y += 1.2 - u * 2.5;
+    at.y = Math.max(at.y, surfaceHeight(at.x, at.z) + 0.8);
+    const look = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion).multiplyScalar(6).add(cam.position).lerp(c.clone().addScaledVector(fwd, 3), w);
+    cam.position.lerp(at, w);
+    cam.lookAt(look);
+    cam.rotateZ(this.bossCam.side * 0.06 * w);
+    cam.fov = THREE.MathUtils.lerp(cam.fov, 68, w);
+    cam.updateProjectionMatrix();
   }
 
   /**
