@@ -59,8 +59,8 @@ export class Powder {
             float lit = clamp(dot(normalize(vec3(p.x, -p.y, 0.7)), normalize(toSun)) * 0.5 + 0.5, 0.0, 1.0);
             vec3 c = mix(vec3(0.56, 0.68, 0.9), vec3(1.15, 1.08, 1.0), lit);
             // Powder thrown up against the sun glows from behind, brightest where the cloud is thin.
-            float back = pow(clamp(-normalize(toSun).z, 0.0, 1.0), 6.0);
-            c += vec3(1.0, 0.88, 0.7) * back * (0.16 + 0.22 * (1.0 - m));
+            float back = pow(clamp(-normalize(toSun).z, 0.0, 1.0), 5.0);
+            c += vec3(1.0, 0.86, 0.66) * back * (0.25 + 0.35 * (1.0 - m));
             gl_FragColor = vec4(c, m * a);
           }`,
       }),
@@ -182,9 +182,9 @@ export class DiamondDust {
             float toward = max(dot(normalize(p - eye + vec3(0.0, 1e-3, 0.0)), sun), 0.0);
             // Each crystal is a flat plate that flashes when it tilts just right.
             float flash = pow(0.5 + 0.5 * sin(time * (2.5 + seed.w * 4.0) + seed.w * 40.0), 10.0);
-            glint = (0.18 + 1.7 * pow(toward, 3.0)) * (0.25 + flash);
+            glint = (0.35 + 2.6 * pow(toward, 2.0)) * (0.35 + flash * 1.3);
             fade = smoothstep(0.8, 3.0, d) * (1.0 - smoothstep(BOX * 0.3, BOX * 0.5, d));
-            gl_PointSize = clamp(scale * 0.045 / d, 1.0, 5.0) * (1.0 + flash * 0.8);
+            gl_PointSize = clamp(scale * 0.09 / d, 1.5, 9.0) * (1.0 + flash);
           }`,
         fragmentShader: `
           uniform float strength; uniform vec3 tint;
