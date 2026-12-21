@@ -107,7 +107,7 @@ function racePads(chunk: number): BoostPad[] {
 function quiet(s: number): boolean {
   if (crevasseNear(s, PAD_LEN + 20) || crevasseNear(s - 20, 20)) return false;
   if (peakNear(s, 30, 30)) return false;
-  for (const type of ['routes', 'split', 'ice', 'canyon', 'drop', 'leap', 'bends'] as const) if (sectionAt(type, s, 25, 25)) return false;
+  for (const type of ['routes', 'split', 'ice', 'canyon', 'drop', 'leap', 'bends', 'ravine'] as const) if (sectionAt(type, s, 25, 25)) return false;
   for (const id of featuresNear(s)) {
     const r = getRamp(id);
     if (r && s > r.lip - r.len - 15 && s < r.lip + 45) return false;

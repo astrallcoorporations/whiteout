@@ -129,8 +129,9 @@ export interface Section {
    *  secret: a hidden lane off one side that cuts the corner on a frozen stream, with a gap to jump.
    *  lake: the run opens onto a wide frozen lake that lies almost flat. Glass ice from shore to shore.
    *  chasm: a gap right across the mountain. Grab the eagle's talons to glide over, or take the rope bridge on `side`.
-   *  boss: the last big leap. A kicker across the run at `s`, then a landing hill `len` long that falls `deep`. */
-  type: 'leap' | 'routes' | 'split' | 'ice' | 'canyon' | 'drop' | 'chicane' | 'bends' | 'secret' | 'lake' | 'chasm' | 'boss';
+   *  boss: the last big leap. A kicker across the run at `s`, then a landing hill `len` long that falls `deep`.
+   *  ravine: the snow falls away into black gaps either side of a narrow spine down the middle. Miss it and you are gone. */
+  type: 'leap' | 'routes' | 'split' | 'ice' | 'canyon' | 'drop' | 'chicane' | 'bends' | 'secret' | 'lake' | 'chasm' | 'boss' | 'ravine';
   s: number;
   len: number;
   /** For a split, the side the gold line takes. For bends, the way the first one goes. */
@@ -470,7 +471,7 @@ export function featureType(id: number): FeatureType {
   // Nothing is built in a tunnel, at its mouth, or where you would land on its exit.
   if (peakNear(start + 40, 80, 130)) return 'none';
   if (sectionAt('routes', start + 35, 70, 120) || sectionAt('leap', start + 35, 75, 30)) return 'none';
-  for (const type of ['split', 'ice', 'canyon', 'drop', 'chicane', 'bends', 'lake'] as const) if (sectionAt(type, start + 35, 65, type === 'drop' ? 110 : 70)) return 'none';
+  for (const type of ['split', 'ice', 'canyon', 'drop', 'chicane', 'bends', 'lake', 'ravine'] as const) if (sectionAt(type, start + 35, 65, type === 'drop' ? 110 : 70)) return 'none';
   // The eagle's run in to a chasm, and the boss jump's kicker and landing hill, stay clear.
   if (sectionAt('chasm', start + 35, 150, 80) || sectionAt('boss', start + 35, 120, 40)) return 'none';
   for (const s of [start - 30, start + 50, start + FEATURE_SPACING]) if (tunnelAt(s, 25)) return 'none';
@@ -624,7 +625,20 @@ export function baseHeight(x: number, z: number): number {
   const s = -z;
   const c = crevasseNear(s);
   const cut = c ? clamp01((s - c.start) / CREVASSE_WALL) * clamp01((c.end - s) / CREVASSE_WALL) : 0;
-  return rimHeight(x, z) - cut * (c?.chasm ? CHASM_DEPTH : CREVASSE_DEPTH) - laneHole(x, s) * CREVASSE_DEPTH;
+  return rimHeight(x, z) - cut * (c?.chasm ? CHASM_DEPTH : CREVASSE_DEPTH) - laneHole(x, s) * CREVASSE_DEPTH - ravineHole(x, s) * CREVASSE_DEPTH;
+}
+
+/** Half width of the spine of snow down the middle of a ravine. */
+export const SPINE_HALF = 4.5;
+
+/** 0..1: how much of a ravine's gap is under `x`, `s`. Everything off the spine, out to just past the run, is gone. */
+export function ravineHole(x: number, s: number): number {
+  const r = sectionAt('ravine', s);
+  if (!r) return 0;
+  const off = Math.abs(x - trackCenter(s));
+  const edge = halfAt(s) + 4;
+  const across = clamp01((off - SPINE_HALF) / 1.2) * (1 - clamp01((off - edge) / 2));
+  return across * clamp01((s - r.s) / CREVASSE_WALL) * clamp01((r.s + r.len - s) / CREVASSE_WALL);
 }
 
 /** 0..1: how much of a rock wall lines this side of the run. The sides alternate. */
@@ -949,6 +963,12 @@ export function lineX(s: number): number {
     const w = smooth(gap.s - 90, gap.s - 25, s) * (1 - smooth(gap.s + gap.len + 5, gap.s + gap.len + 40, s));
     x += (trackCenter(s) + (gap.side ?? 1) * CHASM_BRIDGE - x) * w;
   }
+  // Down the spine of a ravine, dead centre.
+  const spine = sectionAt('ravine', s, 70, 10);
+  if (spine) {
+    const w = smooth(spine.s - 70, spine.s - 15, s) * (1 - smooth(spine.s + spine.len, spine.s + spine.len + 10, s));
+    x += (trackCenter(s) - x) * w;
+  }
   // Keep clear of closing walls.
   const narrow = canyonAt(s);
   if (narrow > 0) x = trackCenter(s) + (x - trackCenter(s)) * (1 - narrow * 0.35);
@@ -1154,7 +1174,7 @@ export function obstaclesIn(chunk: number): Obstacle[] {
     const ways = sectionAt('routes', s, 12, 110);
     if (ways && (s > ways.s + ways.len || s < ways.s + PLUNGE + 20 || Math.abs(x - trackCenter(s)) > 5)) continue;
     if (sectionAt('leap', s, 40, 20) || sectionAt('boss', s, 70, 20) || sectionAt('chasm', s, 120, 60)) continue;
-    if (peakNear(s, 50, 90) || sectionAt('ice', s, 10, 10) || sectionAt('lake', s, 15, 15) || sectionAt('bends', s, 20, 20) || sectionAt('drop', s, 10, 130)) continue;
+    if (peakNear(s, 50, 90) || sectionAt('ice', s, 10, 10) || sectionAt('lake', s, 15, 15) || sectionAt('ravine', s, 40, 20) || sectionAt('bends', s, 20, 20) || sectionAt('drop', s, 10, 130)) continue;
     if (sectionAt('split', s, 12, 12) && Math.abs(x - trackCenter(s)) < 8) continue;
     if (Math.abs(x - trackCenter(s)) > halfAt(s) - 1) continue;
     const secret = secretAt(s);

@@ -7,7 +7,7 @@ import { TRACKS, HUNT, dailyTrack, dayNumber, type Track } from '../src/tracks';
 
 const DT = 1 / 120;
 const room = (x: Section): [number, number] => {
-  const before = x.type === 'drop' ? 45 : x.type === 'lake' ? 35 : 20;
+  const before = x.type === 'drop' ? 45 : x.type === 'lake' ? 35 : x.type === 'ravine' ? 25 : 20;
   const after = x.type === 'drop' ? 25 : x.type === 'routes' ? 60 : x.type === 'lake' ? 30 : 15;
   return [x.s - before, x.s + x.len + after];
 };

@@ -47,6 +47,7 @@ import {
   type Obstacle,
   type Section,
   dropLip,
+  ravineHole,
 } from './terrain';
 import { CAVE_ROOF, inRockBand, LANE, laneX, offLedge, onLane, routeAt, routeRoom } from './shortcuts';
 import { pickMove, type Move, type TrickWay } from './tricks';
@@ -1089,7 +1090,7 @@ export class SkiPhysics {
     this.clearance = this.y - (this.surf > 0 ? ground : this.top(this.x, this.z));
 
     // Too far below the rim of a crevasse: you are not making it out.
-    if (this.surf <= 0 && this.clearance < -3 && (crevasseNear(-this.z, 1) || laneHole(this.x, -this.z) > 0.3)) {
+    if (this.surf <= 0 && this.clearance < -3 && (crevasseNear(-this.z, 1) || laneHole(this.x, -this.z) > 0.3 || ravineHole(this.x, -this.z) > 0.3)) {
       events.push(this.kill('crevasse'));
       return events;
     }
