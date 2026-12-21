@@ -130,6 +130,7 @@ function App() {
     void savedSound().then((saved) => {
       setSound(saved);
       game.setSound(saved.music, saved.effects);
+      game.setShake(saved.shake ?? 1);
     });
     void savedClean().then(setClean);
     void savedControls().then((c) => {
@@ -293,6 +294,7 @@ function App() {
     setSound(next);
     saveSound(next);
     gameRef.current?.setSound(next.music, next.effects);
+    gameRef.current?.setShake(next.shake ?? 1);
   }, []);
 
   const changeGraphics = useCallback((level: number) => {

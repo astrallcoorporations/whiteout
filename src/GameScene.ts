@@ -257,6 +257,9 @@ export class GameScene {
   private firstPerson = false;
   /** 0..1: how far the first-person view has handed itself to the body's own spin. */
   private spinView = 0;
+  private shakeScale = 1;
+  /** 0..1: how deep into top speed you are. Past ~150 km/h the mountain starts fighting back. */
+  private hyper = 0;
   private graphics = 0;
   /** 0..1.4: how hard a boost is throwing you back right now. */
   private beacon = new Beacon();
@@ -413,7 +416,7 @@ export class GameScene {
     }
     this.world = new World(lite);
     this.slideView = new AvalancheView(lite);
-    this.powder = new Powder(lite ? 900 : 1500);
+    this.powder = new Powder(lite ? 1300 : 2600);
     this.powder.density = lite ? 0.55 : 1;
     this.scene.add(this.world.group, this.slideView.group, this.powder.mesh);
     this.scene.environment = this.world.environment(this.renderer);
@@ -454,6 +457,11 @@ export class GameScene {
 
   courseId(): string {
     return course.id;
+  }
+
+  /** 0..1 from the settings: how hard speed and hits shake the view. */
+  setShake(amount: number): void {
+    this.shakeScale = Math.max(0, Math.min(1, amount));
   }
 
   setSound(music: number, effects: number): void {
@@ -2494,6 +2502,28 @@ export class GameScene {
           1.1,
         );
       }
+      // The rooster tail: at speed a cloud of powder lifts off the skis and hangs in the air behind you.
+      const tail = Math.max(0, p.speed - 22) * (i ? 1.5 : 5) * (1 + p.skid + p.carve) * this.powder.density;
+      const m = Math.floor(tail * dt + Math.random());
+      const cos = Math.cos(p.yaw);
+      const sin = Math.sin(p.yaw);
+      for (let k = 0; k < m; k++) {
+        const side = (Math.random() - 0.5) * 0.9;
+        const back = 0.6 + Math.random() * 1.2;
+        this.powder.spawn(
+          p.x + cos * side + sin * back,
+          p.y + 0.15 + Math.random() * 0.3,
+          p.z - sin * side + cos * back,
+          p.vx * 0.38 + (Math.random() - 0.5) * 2.2,
+          p.vy * 0.4 + 1.4 + Math.random() * 2.6,
+          p.vz * 0.38 + (Math.random() - 0.5) * 2.2,
+          0.35 + Math.random() * 0.45,
+          0.9 + Math.random() * 1.1,
+          0.38,
+          4.2,
+          2.2,
+        );
+      }
     });
   }
 
@@ -2548,8 +2578,11 @@ export class GameScene {
     const riding = this.state === 'playing' && !p.dead;
     const fast = Math.min(1, p.speed / 56);
     // Snow talks through the skis: ice chatters hard, a tuck rides it smoother.
-    const rumble = riding ? (p.grounded ? fast * (p.sled ? 0.04 : 0.022) * (p.icy ? 2.2 : 1) * (p.tuck ? 0.8 : 1) : 0) + this.danger * this.danger * 0.11 + (p.surf > 0 ? 0.04 : 0) + (p.rageTime > 0 ? 0.02 : 0) : 0;
-    const jitter = () => (Math.random() - 0.5) * (this.shake + rumble) * 1.4;
+    // Past about 150 km/h the skis start to buck: the shake climbs steeply, in the air too, and big air buffets.
+    this.hyper += ((riding ? THREE.MathUtils.clamp((p.speed - 42) / 30, 0, 1) : 0) - this.hyper) * ease(3);
+    const buffet = riding && !p.grounded && !p.cable ? THREE.MathUtils.clamp((p.clearance - 8) / 25, 0, 1) * 0.04 : 0;
+    const rumble = riding ? (p.grounded ? fast * (p.sled ? 0.04 : 0.022) * (p.icy ? 2.2 : 1) * (p.tuck ? 0.8 : 1) + this.hyper * this.hyper * (p.skid > 0.3 ? 0.12 : 0.08) : this.hyper * 0.03) + buffet + this.danger * this.danger * 0.11 + (p.surf > 0 ? 0.04 : 0) + (p.rageTime > 0 ? 0.02 : 0) : 0;
+    const jitter = () => (Math.random() - 0.5) * (this.shake + rumble) * 1.4 * this.shakeScale;
     const cam = this.camera;
 
     // While the mountain falls, the camera swings up to watch it.
@@ -2563,7 +2596,7 @@ export class GameScene {
     const power = riding ? (p.overdrive > 0 ? 1 : 0) + (p.boost > 0 ? 0.35 : 0) + (p.rageTime > 0 ? 0.5 : 0) : 0;
     this.thrust += (Math.min(1.4, power) - this.thrust) * ease(power > this.thrust ? 9 : 2.2);
     this.focusShown += ((this.focusing ? 1 : 0) - this.focusShown) * ease(9);
-    const fov = this.baseFov + fast * fast * (this.firstPerson ? 26 : 15) + this.locked * 5 + (p.drifting ? 3 + p.charge * 5 : 0) + this.thrust * (this.firstPerson ? 11 : 8) + this.punch * (this.firstPerson ? 1 : 0.6) - this.focusShown * 15 - (this.firstPerson ? 0 : this.aloft * 8) + (p.rageTime > 0 ? 9 : 0) + (this.firstPerson ? 8 + this.float * 9 : 0);
+    const fov = this.baseFov + fast * fast * (this.firstPerson ? 26 : 15) + this.locked * 5 + (p.drifting ? 3 + p.charge * 5 : 0) + this.thrust * (this.firstPerson ? 11 : 8) + this.punch * (this.firstPerson ? 1 : 0.6) - this.focusShown * 15 - (this.firstPerson ? 0 : this.aloft * 8) + (p.rageTime > 0 ? 9 : 0) + (this.firstPerson ? 8 + this.float * 9 : 0) + this.hyper * this.hyper * (this.firstPerson ? 10 : 7);
     // Up there a longer lens: the rider big, the mountains close behind.
     this.aloft += ((riding && (p.chute || p.hoverLeft > 0) ? 1 : 0) - this.aloft) * ease(2.5);
     this.soar += ((riding && p.hoverLeft > 0 ? 1 : 0) - this.soar) * ease(3);
@@ -2944,10 +2977,10 @@ export class GameScene {
     this.post.render({
       sun,
       sunColor: this.sun.color,
-      blur: riding && this.cinematic <= 0 ? fast * fast * 0.06 + (p.rageTime > 0 ? 0.05 : 0) + this.thrust * 0.05 : 0,
+      blur: riding && this.cinematic <= 0 ? fast * fast * 0.06 + (p.rageTime > 0 ? 0.05 : 0) + this.thrust * 0.05 + this.hyper * 0.05 : 0,
       amber: this.zone % ZONES.length === 2 ? 1 : 0,
       golden: riding && this.cine.left > 0 ? this.golden : 0,
-      rush: riding && this.cine.left <= 0 && this.cinematic <= 0 ? THREE.MathUtils.clamp((p.speed - 38) / 40, 0, 0.55) + this.thrust * 0.5 + this.draft * 0.45 + (this.skier.move ? 0.35 : 0) : 0,
+      rush: riding && this.cine.left <= 0 && this.cinematic <= 0 ? THREE.MathUtils.clamp((p.speed - 38) / 40, 0, 0.55) + this.hyper * 0.35 + this.thrust * 0.5 + this.draft * 0.45 + (this.skier.move ? 0.35 : 0) : 0,
       frost: this.state === 'playing' ? p.frost : 0,
       rage: riding ? Math.min(1, p.rageTime * 2) : 0,
       danger: riding && this.slide.active ? this.danger : 0,

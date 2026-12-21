@@ -5,6 +5,8 @@ import { DEFAULT_CONTROLS, SIZES, bind, canBind, keyFor, keyName, type Controls,
 export interface Sound {
   music: number;
   effects: number;
+  /** 0..1: how much the camera shakes with speed and hits. Missing means full. */
+  shake?: number;
 }
 
 export interface SettingsProps {
@@ -184,6 +186,7 @@ export function Settings({ mode, sound, onMode, onSound, clean, onClean, graphic
     <div className="settings">
       <Volume name="Music" value={sound.music} onChange={(music) => onSound({ ...sound, music })} />
       <Volume name="Sound" value={sound.effects} onChange={(effects) => onSound({ ...sound, effects })} />
+      <Volume name="Shake" value={sound.shake ?? 1} onChange={(shake) => onSound({ ...sound, shake })} />
       <label className="volume graphics">
         <span>Graphics</span>
         <input type="range" min="0" max="4" step="1" value={graphics} aria-valuetext={LOOKS[graphics]} onChange={(e) => onGraphics(Number(e.currentTarget.value))} onPointerUp={(e) => e.currentTarget.blur()} />
