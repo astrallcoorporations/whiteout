@@ -199,6 +199,13 @@
   stroke: #43b8ff;
 }
 
+/* A frozen lake: a wide pool of pale ice the run crosses. */
+.track-map .lake,
+.home .track-map .lake {
+  stroke: #9fdcf5;
+  stroke-width: 24;
+}
+
 .track-map .alert {
   fill: var(--color-primary);
   stroke-width: 2.5;

@@ -24,6 +24,8 @@ import {
   deckLine,
   DECK_HALF,
   roofAt,
+  lakeShore,
+  lineX,
   type Crevasse,
   type Ramp,
   type Section,
@@ -38,23 +40,42 @@ export class Materials {
   ice = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, metalness: 0.05, side: THREE.DoubleSide });
   glow = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
   cave = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24, side: THREE.DoubleSide, emissive: 0x123a55, emissiveIntensity: 1 });
+  lake = lakeMaterial();
 
   dispose() {
-    for (const m of [this.solid, this.ice, this.glow, this.cave]) m.dispose();
+    for (const m of [this.solid, this.ice, this.glow, this.cave, this.lake]) m.dispose();
   }
 }
 
-interface Layers {
+/** Frozen lake: near mirror-smooth, with the sky caught in it at a glance and its depth showing straight down. */
+function lakeMaterial(): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.07, metalness: 0.18 });
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `{
+        float lakeFacing = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+        // Looking straight down you see into the ice; at a glance it turns into a mirror of the sky.
+        outgoingLight = outgoingLight * (0.72 + 0.28 * lakeFacing) + vec3(0.42, 0.6, 0.86) * pow(1.0 - lakeFacing, 3.0) * 0.85;
+      }
+      #include <opaque_fragment>`,
+    );
+  };
+  return mat;
+}
+
+export interface Layers {
   solid: Build;
   ice: Build;
   glow: Build;
+  lake: Build;
 }
 
-const layers = (): Layers => ({ solid: new Build(), ice: new Build(), glow: new Build() });
+export const layers = (): Layers => ({ solid: new Build(), ice: new Build(), glow: new Build(), lake: new Build() });
 
-function assemble(l: Layers, mats: Materials): THREE.Group {
+export function assemble(l: Layers, mats: Materials): THREE.Group {
   const g = new THREE.Group();
-  for (const k of ['solid', 'ice', 'glow'] as const) {
+  for (const k of ['solid', 'ice', 'glow', 'lake'] as const) {
     if (!l[k].triangles) continue;
     const mesh = new THREE.Mesh(l[k].geometry(), mats[k]);
     mesh.receiveShadow = k !== 'glow';
@@ -88,6 +109,7 @@ export function buildSection(x: Section, mats: Materials): THREE.Group | null {
   else if (x.type === 'routes') addRoutes(x, l);
   else if (x.type === 'split') addRidge(x, l);
   else if (x.type === 'ice') addIce(x, l);
+  else if (x.type === 'lake') addLake(x, l);
   else if (x.type === 'drop' || x.type === 'canyon') addWarning(x, l);
   else if (x.type === 'bends') addCorners(x, l);
   else return null;
@@ -295,6 +317,186 @@ function addIce(x: Section, l: Layers) {
       a.y += 0.06;
       b.y += 0.06;
       l.glow.beam(a, b, 0.2, 0x6fe6ff, 1.3);
+    }
+  }
+}
+
+/**
+ * A frozen lake: clear blue-black ice over the deep middle, frosted and drifted toward the shore, crazed with cracks.
+ * Reeds, rocks, fishing holes, a jetty and a couple of fishing huts round the edge. Nothing solid on the ice itself.
+ */
+function addLake(x: Section, l: Layers) {
+  const end = x.s + x.len;
+  const seed = x.s * 0.013;
+  const deep = new THREE.Color(0x06466f);
+  const mid = new THREE.Color(0x1f8cc0);
+  const pale = new THREE.Color(0x9fdcf5);
+  const frost = new THREE.Color(0xe2f4ff);
+  // Shores wander a little, and never past the flat ground the terrain lays out for them.
+  const shore = (s: number, side: number) => Math.max(0, lakeShore(s) - 0.6 + wobble(s * 0.07, side * 2.3 + seed, 1.7) * 1.1);
+  const surface = (px: number, s: number, lift = 0.05) => v3(px, rimHeight(px, -s) + lift, -s);
+  const point = (s: number, u: number) => surface(trackCenter(s) + u * shore(s, Math.sign(u) || 1), s);
+  const c = new THREE.Color();
+  const tint = (p: THREE.Vector3, u: number) => {
+    const a = Math.abs(u);
+    // Deep and dark down the middle, paler as it shallows toward the shore.
+    c.copy(mid).lerp(deep, Math.max(0, 1 - a * 1.15) * 0.85).lerp(pale, THREE.MathUtils.smoothstep(a, 0.55, 0.95) * 0.85);
+    // Patches of black ice so clear it looks like open water, and milky frost where the surface froze rough.
+    const n = wobble(p.x * 0.05, 1.3, p.z * 0.05);
+    if (n > 0.45) c.lerp(deep, Math.min(1, (n - 0.45) * 3) * 0.5);
+    if (n < -0.4) c.lerp(frost, Math.min(1, (-n - 0.4) * 2.5) * 0.45);
+    // Wind-blown streaks of powder, combed the same way across the whole lake.
+    const streak = Math.sin(p.x * 0.31 + p.z * 0.11 + wobble(p.x * 0.04, 0, p.z * 0.04) * 3);
+    if (streak > 0.86) c.lerp(frost, (streak - 0.86) * 4);
+    return c.clone();
+  };
+  const rows = Math.ceil(x.len / 2.5);
+  const cols = 24;
+  for (let i = 0; i < rows; i++) {
+    const s0 = x.s + (x.len * i) / rows;
+    const s1 = x.s + (x.len * (i + 1)) / rows;
+    for (let j = 0; j < cols; j++) {
+      const u0 = (j / cols) * 2 - 1;
+      const u1 = ((j + 1) / cols) * 2 - 1;
+      const [a, b, d, e] = [point(s0, u0), point(s0, u1), point(s1, u0), point(s1, u1)];
+      const [ta, tb, td, te] = [tint(a, u0), tint(b, u1), tint(d, u0), tint(e, u1)];
+      l.lake.tri(a, b, d, ta, tb, td).tri(b, e, d, tb, te, td);
+    }
+  }
+
+  // Cracks: thin pale lines that wander out from a few points and fork.
+  const crack = new THREE.Color(0xe8f8ff);
+  const inside = (px: number, s: number) => s > x.s + 4 && s < end - 4 && Math.abs(px - trackCenter(s)) < shore(s, Math.sign(px - trackCenter(s)) || 1) - 0.8;
+  const walk = (px: number, s: number, heading: number, steps: number, width: number, n: number) => {
+    for (let k = 0; k < steps; k++) {
+      const step = 1.4 + rnd(n + k * 1.7) * 1.8;
+      heading += (rnd(n + k * 3.1) - 0.5) * 0.9;
+      const nx = px + Math.sin(heading) * step;
+      const ns = s + Math.cos(heading) * step;
+      if (!inside(nx, ns)) return;
+      const side = v3(Math.cos(heading), 0, Math.sin(heading)).multiplyScalar(width / 2);
+      const a = surface(px, s, 0.075);
+      const b = surface(nx, ns, 0.075);
+      l.ice.tri(a.clone().sub(side), a.clone().add(side), b.clone().add(side), crack).tri(a.clone().sub(side), b.clone().add(side), b.clone().sub(side), crack);
+      if (rnd(n + k * 5.3) < 0.28 && steps > 4) walk(nx, ns, heading + (rnd(n + k) < 0.5 ? -1 : 1) * (0.6 + rnd(n + k * 9) * 0.6), Math.floor(steps / 2), width * 0.7, n + k * 13 + 7);
+      px = nx;
+      s = ns;
+      width *= 0.94;
+    }
+  };
+  const origins = Math.round(x.len / 9);
+  for (let i = 0; i < origins; i++) {
+    const n = x.s + i * 17.3;
+    const s = x.s + 10 + rnd(n) * (x.len - 20);
+    const px = trackCenter(s) + (rnd(n + 1) - 0.5) * 1.6 * lakeShore(s);
+    if (!inside(px, s)) continue;
+    for (let k = 0; k < 3; k++) walk(px, s, rnd(n + k * 2.2) * Math.PI * 2, 6 + Math.floor(rnd(n + k) * 8), 0.16, n * 3 + k * 31);
+  }
+
+  // Fishing holes near the shore, well off the line: a dark eye of water, a ring of slush and a little flag.
+  const water = new THREE.Color(0x041c2e);
+  const slush = new THREE.Color(0xd5ecf8);
+  for (let i = 0; i < 7; i++) {
+    const n = x.s * 1.7 + i * 9.1;
+    const s = x.s + 14 + rnd(n) * (x.len - 28);
+    const side = rnd(n + 2) < 0.5 ? -1 : 1;
+    const px = trackCenter(s) + side * shore(s, side) * (0.7 + rnd(n + 3) * 0.16);
+    if (Math.abs(px - lineX(s)) < 9) continue;
+    const p = surface(px, s, 0.07);
+    l.lake.add(new THREE.CircleGeometry(0.55, 14), water, at(p.x, p.y + 0.005, p.z, -Math.PI / 2, 0, 0));
+    l.solid.add(new THREE.RingGeometry(0.55, 1.0, 14), slush, at(p.x, p.y, p.z, -Math.PI / 2, 0, 0));
+    l.solid.beam(v3(p.x + 0.8, p.y, p.z), v3(p.x + 0.8, p.y + 0.9, p.z), 0.04, 0x3a2416);
+    l.ice.tri(v3(p.x + 0.8, p.y + 0.9, p.z), v3(p.x + 0.8, p.y + 0.6, p.z), v3(p.x + 1.25, p.y + 0.78, p.z), new THREE.Color(0xff5a1f));
+  }
+
+  // Blue and white marker poles round the shore, so the edge of the ice reads at speed.
+  for (const side of [-1, 1]) {
+    for (let s = x.s + 10; s < end - 8; s += 11) {
+      if (lakeShore(s) < 6) continue;
+      const px = trackCenter(s) + side * (lakeShore(s) + 1.3);
+      const y = rimHeight(px, -s);
+      for (let k = 0; k < 4; k++) l.solid.add(new THREE.CylinderGeometry(0.06, 0.06, 0.45, 5, 1, true), k % 2 ? 0xffffff : 0x1f6fe0, at(px, y + 0.22 + k * 0.45, -s));
+    }
+  }
+
+  // Frozen reeds and snow-capped rocks along both shores.
+  const reed = new THREE.Color(0xb48c4c);
+  const reedDark = new THREE.Color(0x7d5e32);
+  for (const side of [-1, 1]) {
+    for (let s = x.s + 6; s < end - 6; s += 5) {
+      const n = s * 3.3 + side * 7;
+      if (rnd(n) < 0.35 || lakeShore(s) < 4) continue;
+      const base = trackCenter(s) + side * (shore(s, side) + 0.5 + rnd(n + 1) * 1.6);
+      const y = rimHeight(base, -s);
+      const blades = 5 + Math.floor(rnd(n + 2) * 6);
+      for (let k = 0; k < blades; k++) {
+        const tall = 0.7 + rnd(n + k) * 0.9;
+        const lean = (rnd(n + k * 2) - 0.5) * 0.5;
+        const ox = (rnd(n + k * 3) - 0.5) * 0.7;
+        const oz = (rnd(n + k * 4) - 0.5) * 0.7;
+        l.solid.add(new THREE.ConeGeometry(0.035, tall, 3, 1, true), k % 3 ? reed : reedDark, at(base + ox, y + tall / 2 - 0.05, -s + oz, lean, 0, lean * 0.6));
+      }
+    }
+    for (let k = 0; k < 4; k++) {
+      const n = x.s * 0.7 + side * 31 + k * 5.7;
+      const s = x.s + 12 + rnd(n) * (x.len - 24);
+      const px = trackCenter(s) + side * (shore(s, side) + 3 + rnd(n + 1) * 3);
+      const y = rimHeight(px, -s);
+      const r = 0.6 + rnd(n + 2) * 0.9;
+      l.solid.add(new THREE.DodecahedronGeometry(r, 0), 0x6f7480, at(px, y + r * 0.25, -s, rnd(n + 3), rnd(n + 4) * 3, 0, [1, 0.6, 1.1]), 1, true);
+      l.solid.add(new THREE.SphereGeometry(r * 0.85, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), 0xf4f8ff, at(px, y + r * 0.42, -s, 0, 0, 0, [1.05, 0.35, 1.15]));
+    }
+  }
+
+  // A timber jetty running out from one shore, and two fishing huts up on the bank.
+  const dockSide = rnd(seed * 31) < 0.5 ? -1 : 1;
+  const ds = x.s + x.len * (0.35 + rnd(seed * 7) * 0.3);
+  const root = trackCenter(ds) + dockSide * (lakeShore(ds) + 1.5);
+  const tip = trackCenter(ds) + dockSide * (lakeShore(ds) - 6.5);
+  const dy = rimHeight(root, -ds) + 0.45;
+  const wood = [0x8a5a34, 0x7a4d2b, 0x9a6840];
+  for (let k = 0; k <= 10; k++) {
+    const px = root + (tip - root) * (k / 10);
+    l.solid.add(new THREE.BoxGeometry(0.75, 0.12, 2.4), wood[k % 3]!, at(px, dy, -ds));
+  }
+  for (const k of [0, 0.5, 1]) {
+    const px = root + (tip - root) * k;
+    for (const o of [-1.05, 1.05]) l.solid.beam(v3(px, rimHeight(px, -ds) - 0.3, -ds + o), v3(px, dy + 0.9, -ds + o), 0.16, 0x4a2d19);
+  }
+  l.solid.add(new THREE.BoxGeometry(Math.abs(tip - root) + 0.6, 0.05, 2.2), 0xf4f8ff, at((root + tip) / 2, dy + 0.085, -ds));
+
+  const huts = [0xc8312b, 0x1f8a8a];
+  for (let k = 0; k < 2; k++) {
+    const side = k === 0 ? -dockSide : dockSide;
+    const s = x.s + x.len * (k === 0 ? 0.3 : 0.75);
+    const px = trackCenter(s) + side * (lakeShore(s) + 5.5);
+    const y = rimHeight(px, -s);
+    const m = at(px, y, -s, 0, -side * (Math.PI / 2), 0);
+    const part = (geo: THREE.BufferGeometry, tint: number, lx: number, ly: number, lz: number, rx = 0) => l.solid.add(geo, tint, m.clone().multiply(at(lx, ly, lz, rx)));
+    part(new THREE.BoxGeometry(2.2, 3.2, 2.6), huts[k]!, 0, 0.4, 0);
+    for (const sd of [-1, 1]) {
+      part(new THREE.BoxGeometry(2.6, 0.12, 1.7), 0x3a2416, 0, 2.3, sd * 0.7, sd * 0.5);
+      part(new THREE.BoxGeometry(2.7, 0.18, 1.7), 0xf7fbff, 0, 2.42, sd * 0.72, sd * 0.5);
+    }
+    part(new THREE.CylinderGeometry(0.09, 0.09, 1.4, 6), 0x2a2c33, 0.6, 3.0, -0.4);
+    part(new THREE.BoxGeometry(0.8, 1.5, 0.08), 0x4a2d19, 0, 0.75, 1.32);
+    l.glow.add(new THREE.BoxGeometry(0.6, 0.5, 0.06), 0xffb13d, m.clone().multiply(at(-0.7, 1.4, 1.32)), 2.2);
+  }
+
+  // Yellow thin-ice boards either side at the way in: a cracked sheet on a diamond.
+  const s = x.s + 4;
+  for (const side of [-1, 1]) {
+    const px = trackCenter(s) + side * (halfAt(s) + 1.4);
+    const y = rimHeight(px, -s);
+    l.solid.beam(v3(px, y - 0.4, -s), v3(px, y + 2.4, -s), 0.1, 0x27304a);
+    const m = at(px, y + 2.4, -s, 0, 0, Math.PI / 4);
+    l.solid.add(new THREE.BoxGeometry(1.05, 1.05, 0.06), 0x14161e, m);
+    l.solid.add(new THREE.BoxGeometry(0.9, 0.9, 0.08), 0xffc21f, m);
+    const zig = [v3(-0.5, -0.05, 0), v3(-0.15, 0.08, 0), v3(0.05, -0.12, 0), v3(0.5, 0.06, 0)];
+    for (let k = 0; k < zig.length - 1; k++) {
+      const a = zig[k]!.clone().applyMatrix4(at(px, y + 2.4, -s + 0.06));
+      const b = zig[k + 1]!.clone().applyMatrix4(at(px, y + 2.4, -s + 0.06));
+      l.solid.beam(a, b, 0.07, 0x1f6fe0);
     }
   }
 }
@@ -657,7 +859,8 @@ export function buildLift(start: number, mats: Materials): Lift {
   const flip = rnd(start) < 0.5 ? 1 : -1;
   const path = LIFT_SIDES.map((side, i) => {
     const s = start + i * LIFT_STEP;
-    const x = trackCenter(s) + side * flip * 27;
+    // Towers stand back from the run, and further still where a frozen lake opens it out.
+    const x = trackCenter(s) + side * flip * Math.max(27, halfAt(s) + 8);
     const ground = rimHeight(x, -s);
     const y = Math.max(rimHeight(trackCenter(s), -s) + 21, ground + 9);
     l.solid.beam(v3(x, ground - 2, -s), v3(x, y + 0.6, -s), 0.75, 0x55606e);
@@ -665,8 +868,42 @@ export function buildLift(start: number, mats: Materials): Lift {
     l.glow.add(new THREE.IcosahedronGeometry(0.25, 1), 0xff3b2a, at(x, y + 1.1, -s), 3);
     return v3(x, y, -s);
   });
+  addStation(path[0]!, l, 1);
+  addStation(path[path.length - 1]!, l, -1);
   for (let i = 0; i < path.length - 1; i++) {
     for (const o of [-1.7, 1.7]) l.solid.beam(v3(path[i]!.x + o, path[i]!.y, path[i]!.z), v3(path[i + 1]!.x + o, path[i + 1]!.y, path[i + 1]!.z), 0.09, 0x1c1f2a);
   }
   return { group: assemble(l, mats), path };
+}
+
+/**
+ * A lift station where the rope turns: a yellow housing over the bull wheel on four legs, a timber loading deck and
+ * the operator's hut with its window lit. `dir` is +1 where the rope runs on downhill, -1 where it arrives.
+ */
+function addStation(top: THREE.Vector3, l: Layers, dir: number) {
+  const s = -top.z;
+  const ground = rimHeight(top.x, -s);
+  const back = dir * -3.2; // the housing sits past the last span, so the rope wraps the wheel
+  const z = top.z - back;
+  for (const ox of [-2.3, 2.3]) {
+    for (const oz of [-1.3, 1.3]) l.solid.beam(v3(top.x + ox, ground - 1.5, z + oz), v3(top.x + ox * 0.7, top.y + 0.4, z + oz * 0.7), 0.36, 0x55606e);
+  }
+  l.solid.add(new THREE.BoxGeometry(5.2, 1.7, 3.4), 0xffb81f, at(top.x, top.y + 1.2, z));
+  l.solid.add(new THREE.BoxGeometry(5.6, 0.3, 3.8), 0xf7fbff, at(top.x, top.y + 2.2, z));
+  l.solid.add(new THREE.BoxGeometry(5.3, 0.25, 3.5), 0x2a2c33, at(top.x, top.y + 0.28, z));
+  // The bull wheel, laid flat, with the rope round it at the same spread as the spans.
+  l.solid.add(new THREE.TorusGeometry(1.7, 0.16, 6, 28), 0x1c1f2a, at(top.x, top.y, z, Math.PI / 2, 0, 0));
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * Math.PI;
+    l.solid.beam(v3(top.x + Math.cos(a) * 1.6, top.y, z + Math.sin(a) * 1.6), v3(top.x - Math.cos(a) * 1.6, top.y, z - Math.sin(a) * 1.6), 0.1, 0x3a3f4c);
+  }
+  l.glow.add(new THREE.IcosahedronGeometry(0.25, 1), 0xff3b2a, at(top.x + 2.4, top.y + 2.5, z), 3);
+  // Loading deck and the operator's hut beside it.
+  l.solid.add(new THREE.BoxGeometry(6.5, 0.3, 4.4), 0x7a4d2b, at(top.x, ground + 0.25, z));
+  l.solid.add(new THREE.BoxGeometry(6.6, 0.08, 4.5), 0xf4f8ff, at(top.x, ground + 0.43, z));
+  const hx = top.x + 4.8;
+  const hy = rimHeight(hx, z);
+  l.solid.add(new THREE.BoxGeometry(2.6, 4.4, 2.6), 0x8a5a34, at(hx, hy + 0.9, z));
+  l.solid.add(new THREE.BoxGeometry(3.1, 0.35, 3.1), 0xf7fbff, at(hx, hy + 3.25, z));
+  l.glow.add(new THREE.BoxGeometry(1.7, 0.9, 2.7), 0xffc866, at(hx, hy + 2.2, z), 1.8);
 }

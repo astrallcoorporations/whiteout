@@ -1,4 +1,5 @@
 import { OUTRUN, type Course, type Section } from './terrain';
+import { withLakes } from './lakes';
 
 export interface Track extends Course {
   name: string;
@@ -66,6 +67,9 @@ export const TRACKS: Track[] = [
     ],
   },
 ];
+
+// Frozen lakes join each career track's sections.
+for (const t of TRACKS) t.sections = withLakes(t.id, t.sections);
 
 const DAY = 86_400_000;
 export const dayNumber = (now = Date.now()): number => Math.floor(now / DAY);

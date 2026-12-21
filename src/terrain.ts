@@ -119,8 +119,9 @@ export interface Course {
 export interface Section {
   /** leap: a sheer cliff right across the run. Fly, or fall.
    *  routes: the floor plunges away under a high bridge, with a cable car running down the other side.
-   *  split: a rock ridge forks the run. ice: no grip. canyon: walls close in. drop: the floor falls away. */
-  type: 'leap' | 'routes' | 'split' | 'ice' | 'canyon' | 'drop' | 'chicane' | 'bends';
+   *  split: a rock ridge forks the run. ice: no grip. canyon: walls close in. drop: the floor falls away.
+   *  lake: the run opens onto a wide frozen lake that lies almost flat. Glass ice from shore to shore. */
+  type: 'leap' | 'routes' | 'split' | 'ice' | 'canyon' | 'drop' | 'chicane' | 'bends' | 'lake';
   s: number;
   len: number;
   /** For a split, the side the gold line takes. For bends, the way the first one goes. */
@@ -223,6 +224,24 @@ export function sectionsBetween(from: number, to: number): Section[] {
 /** 0..1..0 across a section, easing over `edge` metres at each end. */
 const within = (x: Section, s: number, edge: number) => smooth(x.s, x.s + edge, s) * (1 - smooth(x.s + x.len - edge, x.s + x.len, s));
 
+/** Height the mountain gives back over frozen lakes behind you, because a lake falls less than the slope around it. */
+function lakeLift(s: number): number {
+  if (!isRace()) return 0;
+  let y = 0;
+  for (const k of course.sections) {
+    if (k.type !== 'lake' || s <= k.s) continue;
+    // The integral of `within` from the lake's start to s, worked out exactly: smoothstep in, flat middle, smoothstep out.
+    const a = k.s;
+    const b = k.s + k.len;
+    const e = Math.min(LAKE_EDGE, k.len / 2);
+    const u1 = clamp01((s - a) / e);
+    const u2 = clamp01((s - (b - e)) / e);
+    const f = (u: number) => u * u * u - (u * u * u * u) / 2;
+    y += LAKE_SLOPE * (e * f(u1) + Math.max(0, Math.min(s, b - e) - (a + e)) + e * (u2 - f(u2)));
+  }
+  return y;
+}
+
 const DROP = 15; // metres of extra fall in a drop
 const CLIFF = 24; // metres along the run from the edge of a leap to the foot of it
 const PLUNGE = 68; // metres the steep way down takes to fall
@@ -251,7 +270,7 @@ export function canyonAt(s: number): number {
 /** Half width of the groomed run. Measured straight across, so it opens out where the run turns sideways. */
 export const halfAt = (s: number): number => {
   const wide = sectionAt('bends', s) ? Math.hypot(1, (trackCenter(s + 2) - trackCenter(s - 2)) / 4) : 1;
-  return (TRACK_HALF - 6.5 * canyonAt(s)) * Math.min(1.5, wide);
+  return Math.max((TRACK_HALF - 6.5 * canyonAt(s)) * Math.min(1.5, wide), lakeShore(s) + 2.5);
 };
 
 /** Top speed, in m/s, that holds the line through hairpins. */
@@ -265,7 +284,27 @@ export const bendsNear = (s: number, ahead = 0): Section | null => sectionAt('be
 export const ICE_HALF = 12;
 
 export function onIce(x: number, s: number): boolean {
-  return sectionAt('ice', s) !== null && Math.abs(x - trackCenter(s)) < ICE_HALF;
+  const off = Math.abs(x - trackCenter(s));
+  return (sectionAt('ice', s) !== null && off < ICE_HALF) || off < lakeShore(s) - 0.4;
+}
+
+/** Half width of a frozen lake's ice at its widest. */
+export const LAKE_HALF = 30;
+/** Metres the shore takes to open out at each end of a lake. */
+export const LAKE_EDGE = 45;
+/** How much less a lake falls per metre than the mountain around it. The ice reads flat, but you keep rolling. */
+const LAKE_SLOPE = 0.2;
+
+/** 0..1..0 along a frozen lake: how far its shores have opened out. */
+export function lakeAt(s: number): number {
+  const k = sectionAt('lake', s);
+  return k ? within(k, s, Math.min(LAKE_EDGE, k.len / 2)) : 0;
+}
+
+/** Half width of the lake ice at `s`, measured from the middle of the run. 0 away from a lake. */
+export function lakeShore(s: number): number {
+  const w = lakeAt(s);
+  return w > 0 ? LAKE_HALF * Math.sqrt(w) : 0;
 }
 
 export const RIDGE_HALF = 4.6;
@@ -307,7 +346,7 @@ export function featureType(id: number): FeatureType {
   // Nothing is built in a tunnel, at its mouth, or where you would land on its exit.
   if (peakNear(start + 40, 80, 130)) return 'none';
   if (sectionAt('routes', start + 35, 70, 120) || sectionAt('leap', start + 35, 75, 30)) return 'none';
-  for (const type of ['split', 'ice', 'canyon', 'drop', 'chicane', 'bends'] as const) if (sectionAt(type, start + 35, 65, type === 'drop' ? 110 : 70)) return 'none';
+  for (const type of ['split', 'ice', 'canyon', 'drop', 'chicane', 'bends', 'lake'] as const) if (sectionAt(type, start + 35, 65, type === 'drop' ? 110 : 70)) return 'none';
   for (const s of [start - 30, start + 50, start + FEATURE_SPACING]) if (tunnelAt(s, 25)) return 'none';
   const type = PATTERN[(id + course.seed) % PATTERN.length]!;
   return course.mix.includes(type) ? type : course.mix[(id + course.seed) % course.mix.length]!;
@@ -404,12 +443,14 @@ export function rimHeight(x: number, z: number): number {
   const s = -z;
   const ease = smooth(0, 80, s);
   const off = x - trackCenter(s);
-  let y = -0.34 * s - fallen(s) + (1.4 * Math.sin(s / 19) + 6 * Math.sin(s / 70)) * ease;
-  y += banking(s) * Math.max(-26, Math.min(26, off)) * ease;
+  // A frozen lake lies flat: no rollers, no banking, and the cliffs stand back from its shores.
+  const calm = 1 - lakeAt(s);
+  let y = -0.34 * s - fallen(s) + lakeLift(s) + (1.4 * Math.sin(s / 19) + 6 * Math.sin(s / 70)) * ease * calm;
+  y += banking(s) * Math.max(-26, Math.min(26, off)) * ease * calm;
   const e = Math.max(0, Math.abs(off) - halfAt(s));
   y += e < 14 ? e * e * 0.035 : 6.86 + (e - 14) * 0.98;
   if (e > 6) {
-    const cliff = cliffAt(s, off > 0 ? 1 : -1);
+    const cliff = cliffAt(s, off > 0 ? 1 : -1) * calm;
     if (cliff > 0) y += cliff * (17 * smooth(6, 13, e) + 3 * smooth(8, 18, e) * Math.sin(s / 7) * Math.sin(x / 5));
   }
   return y;
@@ -666,6 +707,8 @@ export function obstaclesIn(chunk: number): Obstacle[] {
     if (nearCrevasse(s, 3, 3) || tunnelAt(s, 8)) continue;
     if (canyonAt(s) > 0.05 && out < TRACK_HALF + 16) continue;
     if (out < TRACK_HALF + 5 && peakNear(s)) continue;
+    // Nothing grows on a frozen lake.
+    if (out < halfAt(s) + 3 && sectionAt('lake', s, 8, 8)) continue;
     add(n, trackCenter(s) + side * out, s, 'tree');
   }
 
@@ -705,7 +748,7 @@ export function obstaclesIn(chunk: number): Obstacle[] {
     const ways = sectionAt('routes', s, 12, 110);
     if (ways && (s > ways.s + ways.len || s < ways.s + PLUNGE + 20 || Math.abs(x - trackCenter(s)) > 5)) continue;
     if (sectionAt('leap', s, 40, 20)) continue;
-    if (peakNear(s, 50, 90) || sectionAt('ice', s, 10, 10) || sectionAt('bends', s, 20, 20) || sectionAt('drop', s, 10, 130)) continue;
+    if (peakNear(s, 50, 90) || sectionAt('ice', s, 10, 10) || sectionAt('lake', s, 15, 15) || sectionAt('bends', s, 20, 20) || sectionAt('drop', s, 10, 130)) continue;
     if (sectionAt('split', s, 12, 12) && Math.abs(x - trackCenter(s)) < 8) continue;
     if (Math.abs(x - trackCenter(s)) > halfAt(s) - 1) continue;
     add(n, x, s, hash(n + 2.9) < 0.6 && !tunnelAt(s) ? 'tree' : 'rock');
