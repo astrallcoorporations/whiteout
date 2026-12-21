@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Outfit, Ride } from './models';
 import { makeSki } from './Ski';
 import { makeSled } from './Sled';
-import { dropChute, HATS, makeChute, makeHat, makeWings } from './Flight';
+import { dropChute, HAT_ON_MODEL, HATS, makeChute, makeHat, makeWings } from './Flight';
 import { SkierSkin, loadSkin } from './SkierSkin';
 import { height } from './terrain';
 import type { TrickPose } from './tricks';
@@ -1055,6 +1055,7 @@ export class Skier {
       basis.makeBasis(right, up, tmpC.crossVectors(right, up));
       this.hat.quaternion.setFromRotationMatrix(basis);
       this.hat.position.copy(j.head).addScaledVector(up, fit.lift).addScaledVector(tmpC, fit.back);
+      this.hat.scale.setScalar(1);
     }
     if (this.skin_ && this.fp) {
       this.sleeve();
@@ -1081,7 +1082,9 @@ export class Skier {
         right.addScaledVector(up, -right.dot(up)).normalize();
         basis.makeBasis(right, up, tmpC.crossVectors(right, up));
         this.hat.quaternion.setFromRotationMatrix(basis);
-        this.hat.position.copy(top).addScaledVector(up, -fit.crown).addScaledVector(tmpC, fit.back);
+        // Sized for the bigger stick helmet, the hat would float round this head as a loose ring.
+        this.hat.scale.setScalar(HAT_ON_MODEL);
+        this.hat.position.copy(top).addScaledVector(up, -fit.crown).addScaledVector(tmpC, fit.back * HAT_ON_MODEL);
       }
       this.placePoles();
       return;

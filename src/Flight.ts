@@ -13,12 +13,18 @@ interface Fit {
 const WINGS: Fit = { id: 'wings', turn: [0, -Math.PI / 2, 0], width: 2.7 };
 
 /** Things to wear on your head, earned with stars. */
-/** `lift` places it on the old stick body's head joint; `crown` is metres below the top of the real model's head. */
+/**
+ * `width`, `lift` and `back` were sized for the old stick body's round helmet, 0.30 m across. `crown` is metres below
+ * the top of the real model's head bone, where the hat's rim sits so it comes down over the brow like it did there.
+ */
 export const HATS: { name: string; stars: number; fit: Fit | null; lift: number; back: number; crown: number }[] = [
   { name: 'Helmet', stars: 0, fit: null, lift: 0, back: 0, crown: 0 },
-  { name: 'Bobble hat', stars: 1, fit: { id: 'bobble', turn: [0, Math.PI, 0], width: 0.37 }, lift: -0.03, back: 0.01, crown: 0.09 },
-  { name: 'Viking', stars: 4, fit: { id: 'viking', turn: [0, Math.PI, 0], width: 0.53 }, lift: -0.1, back: 0.012, crown: 0.12 },
+  { name: 'Bobble hat', stars: 1, fit: { id: 'bobble', turn: [0, Math.PI, 0], width: 0.37 }, lift: -0.03, back: 0.01, crown: 0.13 },
+  { name: 'Viking', stars: 4, fit: { id: 'viking', turn: [0, Math.PI, 0], width: 0.53 }, lift: -0.1, back: 0.012, crown: 0.185 },
 ];
+
+/** The real model's head is about 0.24 m across, so a hat sized for the 0.30 m stick helmet is shrunk by this on it. */
+export const HAT_ON_MODEL = 0.78;
 
 const templates = new Map<string, Promise<THREE.Group>>();
 
