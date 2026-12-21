@@ -764,7 +764,7 @@ export class SkiPhysics {
       const bite = this.drifting || this.braking || this.sled ? 1 : 0.55 + 0.45 * Math.min(1, Math.max(lean / 0.45, 1 - Math.abs(steer)));
       const grip = (this.drifting ? GRIP_DRIFT : this.braking || this.sled ? GRIP : CARVE_GRIP) * snow.grip * bite * (1 - this.release * 0.3);
       const hold = (grip / Math.max(8, flat)) * dt;
-      const track = this.drifting ? (this.sled ? 3.4 : 4.6) : (this.heavy ? 4.6 : this.sled ? 6.5 : 28) + this.carve * 3;
+      const track = this.drifting ? (this.sled ? 3.4 : 4.6) : (this.heavy ? 6 : this.sled ? 6.5 : 28) + this.carve * 3;
       const want = wrapAngle(this.yaw - heading) * Math.min(1, track * (this.drifting || this.sled ? (this.icy ? 0.3 : 1) : snow.track) * dt);
       const turned = heading + Math.max(-hold, Math.min(hold, want));
       // The skis point one way and you travel another: that angle is the skid, and the snow takes speed for it.

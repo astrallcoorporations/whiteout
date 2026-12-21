@@ -30,6 +30,8 @@ export interface RacerInfo {
   tag: { x: number; y: number } | null;
   /** What they are shouting right now. */
   say: string;
+  /** Where to draw what they are shouting, 0..1 across the view: over their head, or pinned to the edge nearest them when they are off screen. */
+  talk?: { x: number; y: number; edge: boolean } | null;
 }
 
 /** Co-driver callout: the next thing on the course. */

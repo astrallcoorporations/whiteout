@@ -106,11 +106,26 @@ export class HudView {
 
     t.racers.forEach((r, i) => {
       if (!i) return;
-      const on = r.tag !== null && r.say !== '';
-      this.style(`say${i}`, 'opacity', on ? '1' : '0');
-      if (!on) return;
-      this.text(`say${i}`, r.say);
-      this.style(`say${i}`, 'transform', `translate(${(r.tag!.x * 100).toFixed(2)}vw, ${(r.tag!.y * 100).toFixed(2)}vh) translate(-50%, -100%)`);
+      const talk = r.talk ?? (r.tag && r.say ? { ...r.tag, edge: false } : null);
+      this.style(`say${i}`, 'opacity', talk && r.say ? '1' : '0');
+      if (!talk || !r.say) return;
+      // A new line pops in.
+      if (this.cache.get(`text:sayText${i}`) !== r.say) this.pop(`sayBox${i}`);
+      this.text(`sayText${i}`, r.say);
+      this.text(`sayName${i}`, r.name);
+      this.flag(`say${i}`, 'edge', talk.edge ? (talk.x < 0.5 ? 'left' : 'right') : 'no');
+      this.paint(`say${i}`, r.color);
+      // Over their head, the bubble sits above the tag. At the edge it hangs inward from the side.
+      const shift = !talk.edge
+        ? 'translate(-50%, -100%)'
+        : talk.x < 0.5
+          ? 'translate(0, -50%)'
+          : 'translate(-100%, -50%)';
+      this.style(
+        `say${i}`,
+        'transform',
+        `translate(${(talk.x * 100).toFixed(2)}vw, ${(talk.y * 100).toFixed(2)}vh) ${shift}`,
+      );
     });
 
     this.attr('air', t.airborne ? 'yes' : 'no');
@@ -244,6 +259,35 @@ export class HudView {
     if (this.cache.get(`attr:${key}`) === value) return;
     this.cache.set(`attr:${key}`, value);
     this.root.dataset[key] = value;
+  }
+
+  /** A data attribute on one element, not the whole HUD. */
+  private flag(key: string, name: string, value: string) {
+    const id = `flag:${key}:${name}`;
+    if (this.cache.get(id) === value) return;
+    this.cache.set(id, value);
+    const el = this.el.get(key);
+    if (el) el.dataset[name] = value;
+  }
+
+  /** The speaker's own colour, for their name tag. */
+  private paint(key: string, color: string) {
+    const id = `paint:${key}`;
+    if (this.cache.get(id) === color) return;
+    this.cache.set(id, color);
+    this.el.get(key)?.style.setProperty('--who', color);
+  }
+
+  private pop(key: string) {
+    if (this.calm.matches) return;
+    this.el.get(key)?.animate(
+      [
+        { transform: 'scale(0.6)', opacity: 0 },
+        { transform: 'scale(1.06)', opacity: 1, offset: 0.6 },
+        { transform: 'scale(1)', opacity: 1 },
+      ],
+      { duration: 240, easing: 'cubic-bezier(.2,.9,.3,1)' },
+    );
   }
 
   private bump(key: string, scale: number) {

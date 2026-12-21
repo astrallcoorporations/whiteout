@@ -472,7 +472,14 @@ function App() {
             <small>{mode === 'phone' ? '' : 'Space to switch'}</small>
           </p>
           {RIVALS.map((r, i) => (
-            <p key={r.name} className="say" data-hud={`say${i + 1}`} />
+            <div key={r.name} className="say" data-hud={`say${i + 1}`}>
+              <div className="say-box" data-hud={`sayBox${i + 1}`}>
+                <b className="say-name" data-hud={`sayName${i + 1}`}>
+                  {r.name}
+                </b>
+                <span className="say-text" data-hud={`sayText${i + 1}`} />
+              </div>
+            </div>
           ))}
 
           <div className="hint">

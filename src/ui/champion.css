@@ -984,22 +984,89 @@
   paint-order: stroke fill;
 }
 
-/* --- Rivals talking ------------------------------------------------------------ */
+/* --- Rivals talking: a frosted card with their name in their own colour, a tail down to them --- */
 .say {
   position: absolute;
   top: 0;
   left: 0;
   margin: 0;
-  padding: 6px 14px;
-  border-radius: 3px;
-  background: #fff;
-  color: #0b1330;
-  font-size: 21px;
-  font-weight: 700;
-  white-space: nowrap;
+  padding-bottom: 10px;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 120ms;
+  transition: opacity 160ms;
+  --who: #2f9e3a;
+}
+
+.say-box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-width: min(62vw, 300px);
+  padding: 6px 12px 7px;
+  border-radius: 4px;
+  background: rgba(246, 249, 255, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-left: 4px solid var(--who);
+  box-shadow: 0 2px 10px rgba(7, 14, 32, 0.25);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: #0b1330;
+  transform-origin: 50% 100%;
+}
+
+.say-name {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--who);
+  filter: brightness(0.8) saturate(1.2);
+}
+
+.say-text {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* The tail points down at whoever is talking. */
+.say[data-edge='no'] .say-box::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -9px;
+  margin-left: -8px;
+  border: 8px solid transparent;
+  border-bottom: 0;
+  border-top-color: rgba(246, 249, 255, 0.9);
+}
+
+/* Off screen they shout from the edge, with an arrow to say which way they are. */
+.say[data-edge='left'] .say-box,
+.say[data-edge='right'] .say-box {
+  font-size: 15px;
+}
+.say[data-edge='left'] .say-name::before {
+  content: '\25C0  ';
+}
+.say[data-edge='right'] .say-name::after {
+  content: '  \25B6';
+}
+.say[data-edge='right'] .say-box {
+  border-left: 1px solid rgba(255, 255, 255, 0.6);
+  border-right: 4px solid var(--who);
+  text-align: right;
+}
+.say[data-edge='left'] .say-text,
+.say[data-edge='right'] .say-text {
+  font-size: 15px;
+}
+
+@media (max-width: 600px) {
+  .say-text {
+    font-size: 15px;
+  }
 }
 
 .hud:is([data-clean], [data-cine='yes']) .say {
