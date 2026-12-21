@@ -385,6 +385,7 @@
 .hud[data-hint='look'] [data-for='look'],
 .hud[data-hint='drift'] [data-for='drift'],
 .hud[data-hint='ghost'] [data-for='ghost'],
+.hud[data-hint='hex'] [data-for='hex'],
 .hud[data-hint='hit'] [data-for='hit'] {
   display: block;
   animation: lesson 260ms cubic-bezier(0.16, 1, 0.3, 1);

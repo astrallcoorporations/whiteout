@@ -6,7 +6,9 @@ import type { Ranking } from '../ranking';
 import { clock } from '../tracks';
 import { Board } from './Board';
 import { pick } from './Home';
-import { Medal } from './Medal';
+import { HexMedal, Medal } from './Medal';
+import { MedalLadder } from './Medals';
+import { HEX_BY } from '../medals';
 import { Settings, type SettingsProps } from './Settings';
 
 const PLACES = ['1st', '2nd', '3rd', '4th'];
@@ -62,17 +64,31 @@ export function RaceOverScreen({ ranking, result, race, onPlay, onMenu, onNext, 
     onMeet(id);
     setMet([...met, id]);
   };
+  const medal = race.medal;
+  // First time under the Hex time: it takes the podium.
+  const hexed = !!medal && medal.tier === 4 && medal.was < 4 && !race.online;
   return (
-    <div className="screen over">
+    <div className={hexed ? 'screen over hexed' : 'screen over'}>
       <p className="reason">{race.track}</p>
-      <div className="podium">
-        {result.place <= 3 && <Medal place={result.place} size={190} />}
-        <div className="final">{race.hunt ? (race.hunt.escaped ? 'Escaped' : 'Taken') : race.rings ? ['Gold', 'Silver', 'Bronze', 'No medal'][result.place - 1] : PLACES[result.place - 1]}</div>
-      </div>
+      {hexed ? (
+        <div className="podium hex-reveal">
+          <HexMedal size={190} />
+          <div className="final">HEX</div>
+          <p>You beat {HEX_BY}'s time</p>
+        </div>
+      ) : (
+        <div className="podium">
+          {result.place <= 3 && <Medal place={result.place} size={190} />}
+          <div className="final">{race.hunt ? (race.hunt.escaped ? 'Escaped' : 'Taken') : race.rings ? ['Gold', 'Silver', 'Bronze', 'No medal'][result.place - 1] : PLACES[result.place - 1]}</div>
+        </div>
+      )}
       <p className={race.newBest ? 'best new' : 'best'}>
         {clock(race.time)}
         {race.newBest ? ' Personal best' : ` Best ${clock(race.bestTime)}`}
       </p>
+      {medal && <MedalLadder times={medal.times} best={Math.max(medal.tier, medal.was) as typeof medal.tier} was={race.online ? undefined : medal.was} />}
+      {medal && !race.online && medal.tier === 3 && medal.was < 3 && <p className="medal-hint">Gold. A hidden medal just showed up</p>}
+      {race.hexSaved && <p className="medal-hint">Kept as your Hex record here</p>}
       {race.hunt ? (
         <p className="best">
           {race.hunt.dodged} dives dodged{race.hunt.close ? `, ${race.hunt.close} by a feather` : ''}

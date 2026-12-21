@@ -15,6 +15,7 @@ import type { DailyJobs } from './jobs';
 import { sentToRun, type FriendList, type Ping } from './Friends';
 import type { Lobby } from './Online';
 import { Toast } from './ui/Toast';
+import { HexRecPill } from './ui/Medals';
 import { LobbyScreen } from './ui/LobbyScreen';
 import RundotGameAPI from '@series-inc/rundot-game-sdk/api';
 import { DEFAULT_CONTROLS, keyFor, keyName, type Controls, type Keys, type Move } from './keys';
@@ -37,7 +38,7 @@ type Button = Parameters<GameScene['press']>[0];
 const css = (color: number) => `#${color.toString(16).padStart(6, '0')}`;
 
 type Hint = NonNullable<Tick['hint']>;
-const HINTS: Hint[] = ['steer', 'jump', 'rocket', 'trick', 'look', 'drift', 'fly', 'ghost', 'rival', 'hit'];
+const HINTS: Hint[] = ['steer', 'jump', 'rocket', 'trick', 'look', 'drift', 'fly', 'ghost', 'rival', 'hex', 'hit'];
 
 const TOUCH_HINTS: Record<Hint, string> = {
   steer: 'Slide your thumb to steer',
@@ -49,6 +50,7 @@ const TOUCH_HINTS: Record<Hint, string> = {
   fly: 'Slide your thumb: up dives, down climbs. Fly the rings',
   ghost: 'That is your best run. Beat it',
   rival: 'That is your friend\'s run. Beat it',
+  hex: 'That is the Hex run. Beat it',
   hit: 'Tap Kick, or hold it to pull them off',
 };
 
@@ -112,6 +114,8 @@ function App() {
   const [jobs, setJobs] = useState<DailyJobs | null>(null);
   /** The friend whose ghost you are racing from their link. */
   const [rival, setRival] = useState<GameScene['challenger']>(null);
+  /** Racing the Hex record run's ghost where you have gold. */
+  const [hexOn, setHexOn] = useState(false);
 
   const press = useCallback((button: Button, down: boolean) => gameRef.current?.press(button, down), []);
 
@@ -370,6 +374,7 @@ function App() {
       <div ref={mountScene} className="scene-container" onPointerDown={skipCrash} />
 
       {cut > 0 && <div key={cut} className="cut" />}
+      <HexRecPill />
 
       <div
         ref={mountHud}
@@ -570,6 +575,11 @@ function App() {
             ranking={ranking}
             onPlay={play}
             rival={rival?.track === selected ? rival : null}
+            hexGhost={{ open: !!gameRef.current?.hexGhostOpen(selected), on: hexOn }}
+            onHexGhost={(on) => {
+              gameRef.current?.raceHex(on);
+              setHexOn(on);
+            }}
           />
         )}
         {gameState === 'gameover' && result?.race && <RaceOverScreen onWatch={result.race.online && gameRef.current?.othersRacing ? () => gameRef.current?.watchRest() : null} onMeet={(id) => gameRef.current?.friends.meet(id)} ranking={ranking} result={result} race={result.race} onPlay={result.race.online ? () => gameRef.current?.onlineAgain() : play} onMenu={toMenu} onNext={result.race.online ? null : next && (() => playNext(next.id))} onShare={() => gameRef.current?.shareRun() ?? Promise.resolve('failed' as const)} />}

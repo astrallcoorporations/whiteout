@@ -1,0 +1,201 @@
+/* Time medals: the ladder on the race card and after a race, and the Hex reveal. */
+.medal-ladder {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  margin: 6px 0 2px;
+  padding: 0;
+  list-style: none;
+}
+
+.medal-ladder li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 52px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.55);
+  opacity: 0.5;
+  filter: grayscale(0.85);
+  transition: opacity 200ms ease, filter 200ms ease;
+}
+
+.medal-ladder li[data-got] {
+  opacity: 1;
+  filter: none;
+  color: #fff;
+}
+
+.medal-ladder li[data-now] {
+  animation: medal-pop 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.medal-ladder li span {
+  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+
+.medal-ladder .hex-slot {
+  color: #e6b8ff;
+  opacity: 0.85;
+  filter: none;
+}
+
+.medal-ladder .hex-slot .mystery {
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 30px;
+  font-size: 20px;
+  font-weight: 800;
+  color: #d58bff;
+  text-shadow: 0 0 10px rgba(213, 139, 255, 0.8);
+}
+
+.medal-ladder .hex-slot[data-got] .hex-medal,
+.hex-reveal .hex-medal {
+  filter: drop-shadow(0 0 8px rgba(213, 139, 255, 0.85));
+}
+
+.medal-hint {
+  margin: 2px 0 0;
+  text-align: center;
+  font-size: 13px;
+  color: #e6b8ff;
+}
+
+/* After a race: the Hex medal takes the podium. */
+.hex-reveal {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  animation: hex-in 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.hex-reveal .hex-medal {
+  animation: hex-glow 1.8s ease-in-out 900ms infinite alternate;
+}
+
+.hex-reveal .final {
+  color: #f3d2ff;
+  text-shadow: 0 0 18px rgba(213, 139, 255, 0.9);
+  letter-spacing: 0.12em;
+}
+
+.hex-reveal p {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: #e6b8ff;
+}
+
+.screen.over.hexed {
+  background: radial-gradient(ellipse at 50% 30%, rgba(120, 40, 190, 0.45), rgba(10, 4, 24, 0.6) 70%);
+}
+
+.race-toggle[aria-pressed='true'] {
+  border-color: #d58bff;
+  color: #f3d2ff;
+  box-shadow: 0 0 12px rgba(213, 139, 255, 0.55);
+}
+
+.tiles button[data-hex] {
+  box-shadow: inset 0 0 0 2px #d58bff, 0 0 10px rgba(213, 139, 255, 0.6);
+}
+
+/* Recording the Hex runs. */
+.hexrec-pill {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(27, 9, 48, 0.85);
+  border: 1px solid #d58bff;
+  color: #f3d2ff;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  pointer-events: none;
+}
+
+.hexrec {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(27, 9, 48, 0.7);
+  border: 1px solid rgba(213, 139, 255, 0.6);
+  backdrop-filter: blur(4px);
+}
+
+.hexrec h3 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #f3d2ff;
+}
+
+.hexrec p {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.hexrec ul {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.hexrec li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.hexrec li b {
+  color: #f3d2ff;
+}
+
+.hexrec li[data-none] b {
+  color: rgba(255, 255, 255, 0.35);
+}
+
+.hexrec .hexrec-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@keyframes medal-pop {
+  0% { transform: scale(0.4); opacity: 0; }
+  60% { transform: scale(1.25); opacity: 1; }
+  100% { transform: scale(1); }
+}
+
+@keyframes hex-in {
+  0% { transform: scale(0.2) rotate(-30deg); opacity: 0; filter: brightness(3); }
+  55% { transform: scale(1.15) rotate(4deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0); filter: none; }
+}
+
+@keyframes hex-glow {
+  from { filter: drop-shadow(0 0 6px rgba(213, 139, 255, 0.6)); }
+  to { filter: drop-shadow(0 0 22px rgba(213, 139, 255, 1)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .medal-ladder li[data-now],
+  .hex-reveal,
+  .hex-reveal .hex-medal {
+    animation: none;
+  }
+}

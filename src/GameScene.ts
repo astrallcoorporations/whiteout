@@ -22,6 +22,7 @@ import { OUTFITS, packLook, unpackLook, type Outfit, type Ride } from './models'
 import { buildPodium, SPOTS, STAGE } from './podium';
 import { Post } from './Post';
 import { GhostRecorder, ghostAt, loadGhost, saveGhost, type GhostRun } from './ghost';
+import { HEX_BY, fastestFair, hasHexGhost, hexGhost, isRecording, medalOf, medalTimes, recordHex, tierFor } from './medals';
 import { challengeTrack, myName, shareChallenge, type Challenge, type ShareOutcome } from './challenge';
 import { rankRun, timeToScore } from './ranking';
 import { RIVALS, Rival } from './Rival';
@@ -59,7 +60,7 @@ import {
   type Obstacle,
 } from './terrain';
 import type { TrickWay } from './tricks';
-import { TODAY, TRACKS, courseById, nextTrack, paceDistance, trackById, mercy, sleighOpen, unlocked, visit, type Career, type Track } from './tracks';
+import { TODAY, TRACKS, clock, courseById, nextTrack, paceDistance, trackById, mercy, sleighOpen, unlocked, visit, type Career, type Track } from './tracks';
 import { ZONES, zoneOf } from './zones';
 
 const STEP = 1 / 120;
@@ -180,6 +181,9 @@ export class GameScene {
   private challenge: Challenge | null = null;
   /** Your last finished race, ready to send to friends as a challenge. */
   private lastRun: GhostRun | null = null;
+  /** Racing the Hex record run's ghost instead of your own, on tracks where you have gold. */
+  private racingHex = false;
+  private hexRun: GhostRun | null = null;
   private driftTier = 0;
   private slideLead = (off: number) => this.slide.leadAt(off);
   /** Seconds spent fighting inside the snow. Long enough and it has you. */
@@ -548,12 +552,52 @@ export class GameScene {
       });
     }
     if (this.challenge) this.ghost = this.challenge.run;
+    else this.callHex(id);
     this.gearUp();
     if (!this.online) this.castRivals(course.flying || course.hunt ? [] : null);
     this.toGate();
     this.setState('ready');
     this.placeSkiers(1);
     this.advance(0);
+  }
+
+  /** The Hex ghost can race you here: a record run exists and you have gold. */
+  hexGhostOpen(id: string): boolean {
+    const track = trackById(id);
+    return hasHexGhost(id) && medalOf(track, this.career.results[id]?.time) >= 3;
+  }
+
+  get hexRacing(): boolean {
+    return this.racingHex;
+  }
+
+  /** Race the Hex record run's ghost (on) or your own best again (off). */
+  raceHex(on: boolean): void {
+    if (this.state === 'playing') return;
+    this.racingHex = on;
+    this.metGhost = false;
+    if (on) this.callHex(course.id);
+    else {
+      this.hexRun = null;
+      if (!this.challenge) {
+        this.ghost = null;
+        const id = course.id;
+        void loadGhost(id).then((run) => {
+          if (course.id === id && !this.ghost) this.ghost = run;
+        });
+      }
+    }
+  }
+
+  /** Line up the Hex ghost on this track when it is the one to race. */
+  private callHex(id: string) {
+    if (this.hexRun?.id !== id) this.hexRun = null;
+    if (!this.racingHex || this.challenge || !this.hexGhostOpen(id)) return;
+    void hexGhost(id).then((run) => {
+      if (!run || course.id !== id || !this.racingHex || this.challenge) return;
+      this.hexRun = run;
+      this.ghost = run;
+    });
   }
 
   /** The friend whose ghost you are racing, if any. */
@@ -838,7 +882,7 @@ export class GameScene {
     }
     // Introduce the ghost the first time it turns up.
     if (this.ghost && isRace() && !this.metGhost) {
-      this.hints = [this.challenge ? 'rival' : 'ghost'];
+      this.hints = [this.challenge ? 'rival' : this.ghost === this.hexRun ? 'hex' : 'ghost'];
       this.metGhost = true;
     }
     this.releaseInput();
@@ -1008,7 +1052,13 @@ export class GameScene {
     // Only a run that reached the line can be sent as a challenge.
     if (this.finishTimes[this.rivals.length] != null) this.lastRun = this.recorder.finish(track.id, time, this.skier.sled ? 'sledge' : 'skis');
     const shareable = this.lastRun !== null;
-    if (this.online?.racing) return { daily: false, online: true, track: track.name, time, bestTime: was?.time ?? time, newBest: false, order, opened: null, shareable };
+    const times = medalTimes(track);
+    const tier = shareable ? tierFor(times, time) : 0;
+    if (this.online?.racing) return { daily: false, online: true, track: track.name, time, bestTime: was?.time ?? time, newBest: false, order, opened: null, shareable, medal: times ? { tier, was: tier, times } : undefined };
+    const before = medalOf(track, was?.time);
+    // Recording the Hex times: the quickest finish on each track is kept to export.
+    const hexSaved = !!this.lastRun && isRecording() && recordHex(track, time, this.lastRun);
+    if (hexSaved) this.events.emit('rating', { title: 'Hex record', detail: clock(time), level: 4, tone: 'perfect' });
     const index = TRACKS.indexOf(track);
     const after = index < 0 ? undefined : TRACKS[index + 1];
     // An old daily track from a link keeps no ghost: it would push out today's.
@@ -1016,9 +1066,11 @@ export class GameScene {
       this.ghost = this.recorder.finish(track.id, time, this.skier.heavy ? 'sleigh' : this.skier.sled ? 'sledge' : 'skis');
       void saveGhost(this.ghost);
     }
-    const vs = this.challenge?.run.id === track.id ? { name: this.challenge.name, time: this.challenge.run.time } : undefined;
+    const hexVs = !this.challenge && this.racingHex && this.hexRun?.id === track.id ? this.hexRun : null;
+    const vs = this.challenge?.run.id === track.id ? { name: this.challenge.name, time: this.challenge.run.time } : hexVs ? { name: `${HEX_BY}'s Hex run`, time: times?.hex ?? hexVs.time } : undefined;
     // Race again and the friend's ghost is still the one to beat.
     if (this.challenge) this.ghost = this.challenge.run;
+    else if (hexVs) this.ghost = hexVs;
     const wasOpen = after ? unlocked(this.career, index + 1) : true;
     const hadSleigh = sleighOpen(this.career);
     const bestTime = Math.min(time, was?.time ?? Infinity);
@@ -1031,7 +1083,8 @@ export class GameScene {
     void this.saveCareer();
     const opened = after && !wasOpen && unlocked(this.career, index + 1) ? after.name : null;
     const sleigh = !hadSleigh && sleighOpen(this.career);
-    return { daily: track.id === TODAY.id, online: false, track: track.name, time, bestTime, newBest: !was || time < was.time, order, opened, shareable, vs, sleigh };
+    const medal = times ? { tier, was: before, times } : undefined;
+    return { daily: track.id === TODAY.id, online: false, track: track.name, time, bestTime, newBest: !was || time < was.time, order, opened, shareable, vs, sleigh, medal, hexSaved };
   }
 
   /** Eagle chase: a medal for how far you got before it caught you, gold for getting away. */
@@ -1070,7 +1123,7 @@ export class GameScene {
         // So are times nobody could ski: a bug once saved some.
         const keep = Object.entries(saved.results).filter(([id, r]) => {
           const track = trackById(id);
-          return track !== null && (!!track.hunt || r.time > track.pace[0] * 0.75);
+          return track !== null && (!!track.hunt || r.time > fastestFair(track));
         });
         this.career = { results: Object.fromEntries(keep), losses: saved.losses ?? {} };
       }
@@ -2030,6 +2083,7 @@ export class GameScene {
     const ready = {
       ghost: true,
       rival: true,
+      hex: true,
       fly: false,
       steer: true,
       jump: me.grounded && !!ramp && ramp.lip - me.distance < 60,
@@ -2049,6 +2103,7 @@ export class GameScene {
       fly: true,
       ghost: this.hintFor > 3.2,
       rival: this.hintFor > 3.2,
+      hex: this.hintFor > 3.2,
       steer: this.hintFor > 1.2 && Math.abs(this.steer) > 0.4,
       jump: !me.grounded,
       rocket: me.rocketWait > 0,
