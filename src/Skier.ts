@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Outfit, Ride } from './models';
 import { makeSki } from './Ski';
 import { makeSled } from './Sled';
-import { makeSleigh, type Sleigh } from './Sleigh';
+import { makeSleigh, SLEIGH_SEAT_LIFT, type Sleigh } from './Sleigh';
 import { dropChute, HAT_ON_MODEL, HATS, makeChute, makeHat, makeWings } from './Flight';
 import { SkierSkin, loadSkin } from './SkierSkin';
 import { height } from './terrain';
@@ -836,6 +836,8 @@ export class Skier {
 
   /** On the sledge: sat low, legs out front, hands on the rails, weight thrown into the turns. */
   private sit(p: SkierPose, dt: number) {
+    // The sleigh's seat is higher than the sledge's cushion.
+    const SEAT_AT = SEAT + (this.ride === 'sleigh' ? SLEIGH_SEAT_LIFT : 0);
     const { j, w } = this;
     const ground = 1 - w.air;
     const chatter = Math.sin(p.time * 27) * 0.01 * Math.min(1, p.speed / 40) * ground;
@@ -863,7 +865,7 @@ export class Skier {
     sled.rotation.z += this.board;
 
     // Down in the cockpit, back against the seat.
-    j.hip.set(lean * 0.06, SEAT + 0.08 + chatter + p.dip * 0.1, 0.3);
+    j.hip.set(lean * 0.06, SEAT_AT + 0.08 + chatter + p.dip * 0.1, 0.3);
     const tilt = lean * 0.42 * ground;
     j.chest.set(j.hip.x + Math.sin(tilt) * SPINE, j.hip.y + Math.cos(back) * Math.cos(tilt) * SPINE, j.hip.z + Math.sin(back) * SPINE);
     this.look.set(Math.sin(tilt) * 0.4, 1, -0.12 - back * 0.25);
@@ -873,8 +875,8 @@ export class Skier {
     }
     if (fly) {
       // Stretched out flat behind, holding on by the hands.
-      j.hip.lerp(tmpA.set(0, SEAT + 0.44, 0.66), fly);
-      j.chest.lerp(tmpA.set(0, SEAT + 0.5, 0.2), fly);
+      j.hip.lerp(tmpA.set(0, SEAT_AT + 0.44, 0.66), fly);
+      j.chest.lerp(tmpA.set(0, SEAT_AT + 0.5, 0.2), fly);
       this.look.lerp(tmpA.set(0, 0.6, -0.8), fly);
     }
     this.look.normalize();
@@ -894,23 +896,23 @@ export class Skier {
       const outside = Math.max(0, -lean * s) * ground;
       const flail = w.air * Math.sin(p.time * 6 + i * 2.4) * 0.05;
       // Heels on the front bar. Braking digs them into the snow either side.
-      const foot = tmpA.set(s * (0.15 + w.brake * 0.22 + loose * 0.18), SEAT + 0.07 - w.brake * 0.2 + w.air * 0.06 + flail, -0.46 - w.brake * 0.02);
+      const foot = tmpA.set(s * (0.15 + w.brake * 0.22 + loose * 0.18), SEAT_AT + 0.07 - w.brake * 0.2 + w.air * 0.06 + flail, -0.46 - w.brake * 0.02);
       // Legs run out under the nose, where the hull hides them.
       foot.lerp(tmpB.set(s * 0.1, 0.2, -0.52), 1 - Math.max(w.air * 0.25, free, fly, w.brake * 0.9));
-      foot.lerp(tmpB.set(s * 0.17, SEAT + 0.62, -0.22), free);
-      foot.lerp(tmpB.set(s * 0.16, SEAT + 0.5 + flail, 1.5), fly);
-      foot.lerp(tmpB.set(s * 0.82, SEAT + 0.24, -0.2), Math.max(0, p.kick * s));
+      foot.lerp(tmpB.set(s * 0.17, SEAT_AT + 0.62, -0.22), free);
+      foot.lerp(tmpB.set(s * 0.16, SEAT_AT + 0.5 + flail, 1.5), fly);
+      foot.lerp(tmpB.set(s * 0.82, SEAT_AT + 0.24, -0.2), Math.max(0, p.kick * s));
       solve(i ? j.hpR : j.hpL, foot, THIGH, SHIN, tmpB.set(s * 0.18, fly > 0.5 ? -1 : 1, 0), i ? j.knR : j.knL, i ? j.anR : j.anL);
       this.skis[i]!.quaternion.setFromEuler(feet.set(0.95 - w.brake * 0.4, -s * 0.14, 0));
 
-      const hand = tmpA.set(s * 0.17, SEAT + 0.3, -0.1);
+      const hand = tmpA.set(s * 0.17, SEAT_AT + 0.3, -0.1);
       // The inside hand trails in the snow through a turn while the outside one hauls on the rail.
       hand.lerp(tmpB.set(s * 0.56, 0.13, 0.16), inside * 0.9);
-      hand.lerp(tmpB.set(s * 0.27, SEAT + 0.16, -0.16), outside * 0.7);
+      hand.lerp(tmpB.set(s * 0.27, SEAT_AT + 0.16, -0.16), outside * 0.7);
       // In the air one arm goes up; a trick throws both.
       hand.lerp(tmpB.set(s * 0.5, j.chest.y + 0.36 + flail, j.chest.z - 0.1), Math.max(loose, free, i ? w.air * 0.6 * (1 - Math.max(tuck, fly)) : 0));
-      hand.lerp(tmpB.set(s * 0.27, SEAT + 0.16, -0.16), Math.max(fly, tuck));
-      if (this.fp) hand.lerp(tmpB.set(s * 0.26, SEAT + 0.3, -0.34), 0.7 * ground);
+      hand.lerp(tmpB.set(s * 0.27, SEAT_AT + 0.16, -0.16), Math.max(fly, tuck));
+      if (this.fp) hand.lerp(tmpB.set(s * 0.26, SEAT_AT + 0.3, -0.34), 0.7 * ground);
       this.grasp(hand, s, p);
       solve(i ? j.shR : j.shL, hand, UPPER_ARM, FOREARM, tmpB.set(s * 0.9, 0.1, 0.5), i ? j.elR : j.elL, i ? j.haR : j.haL);
       const ha = i ? j.haR : j.haL;
