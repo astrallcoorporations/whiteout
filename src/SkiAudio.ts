@@ -30,6 +30,10 @@ export interface AudioState {
   snow?: 'groomed' | 'powder' | 'ice';
   /** 0..1: an overloaded edge juddering on the snow. */
   chatter?: number;
+  /** On a sledge: steel runners sing instead of edges hissing. */
+  sledge?: boolean;
+  /** 0..1: a heel dug into the snow, crunching. */
+  heel?: number;
 }
 
 const VOLUME = 0.75;
@@ -95,6 +99,7 @@ interface Rig {
   snow: Loop;
   rumble: Loop;
   roar: Loop;
+  runner: Loop;
 }
 
 interface ToneOptions {
@@ -273,7 +278,13 @@ export class SkiAudio {
       const powder = s.snow === 'powder' ? 1 : 0;
       const ice = s.snow === 'ice' ? 1 : 0;
       const judder = clamp01(s.chatter ?? 0);
-      const scrape = s.grounded && !surf ? on * (0.012 + k * 0.045 + carve * k * 0.09 * (1 - skid) + skid * k * 0.2 + judder * k * 0.12 + (s.braking ? 0.26 : 0)) * (1 - powder * 0.4 + ice * 0.35) : 0;
+      // A sledge's runners: a steady steel drone that rises with speed, sings high on ice and goes dull in powder.
+      // A dug-in heel crunches through the scrape.
+      const sledge = s.sledge && s.grounded && !surf ? on : 0;
+      const heel = sledge * clamp01(s.heel ?? 0);
+      this.aim(rig.runner.gain.gain, sledge * (0.02 + k * 0.1) * (1 - powder * 0.45 + ice * 0.6), 0.06);
+      this.aim(rig.runner.filter.frequency, (520 + k * 520) * (1 - powder * 0.45 + ice * 1.4), 0.08);
+      const scrape = s.grounded && !surf ? on * (heel * (0.08 + k * 0.16) + (sledge ? 0.55 : 1) * (0.012 + k * 0.045 + carve * k * 0.09 * (1 - skid)) + skid * k * 0.2 + judder * k * 0.12 + (s.braking ? 0.26 : 0)) * (1 - powder * 0.4 + ice * 0.35) : 0;
       this.aim(rig.snow.gain.gain, scrape, judder > 0.2 ? 0.015 : 0.03);
       this.aim(rig.snow.filter.frequency, (s.braking ? 1300 : 3400 - carve * 1500 * (1 - skid) - skid * 1900) * (1 - powder * 0.55 + ice * 0.4), 0.05);
 
@@ -891,6 +902,7 @@ export class SkiAudio {
       snow: loop('highpass', 3000, 0.5),
       rumble: loop('lowpass', 95, 0.9, 0.6),
       roar: loop('bandpass', 180, 0.8, 0.75),
+      runner: loop('bandpass', 700, 2.2, 0.8),
     };
   }
 

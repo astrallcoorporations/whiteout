@@ -264,6 +264,10 @@ export interface SkierPose {
   load?: number;
   /** 0..1 just after an edge change, when the body rises and the skis go light. */
   unweight?: number;
+  /** On a sledge, -1..1: a heel dug into the snow on that side to haul it round. */
+  heel?: number;
+  /** On a sledge, 0..1: just slammed over a roller. */
+  jolt?: number;
   time: number;
 }
 
@@ -847,7 +851,12 @@ export class Skier {
     const SEAT_AT = SEAT + (this.ride === 'sleigh' ? SLEIGH_SEAT_LIFT : 0);
     const { j, w } = this;
     const ground = 1 - w.air;
-    const chatter = Math.sin(p.time * 27) * 0.01 * Math.min(1, p.speed / 40) * ground;
+    const sledge = this.ride === 'sledge';
+    const heel = sledge ? (p.heel ?? 0) * ground : 0;
+    // No suspension: rollers come up through the runners as a hard rattle, and the rider rides it out on the seat.
+    const jolt = sledge ? (p.jolt ?? 0) * ground : 0;
+    const thump = jolt * Math.sin(p.time * 31) * 0.045;
+    const chatter = Math.sin(p.time * 27) * 0.01 * Math.min(1, p.speed / 40) * ground + thump;
     const lean = w.lean;
     // Lie back for speed, curl forward to brake or take a landing.
     const back = THREE.MathUtils.clamp(0.16 + w.tuck * 0.5 - w.brake * 0.35 + w.air * 0.12 + p.dip * 0.9, -0.3, 0.95) - (this.grab === 'tuck' || this.grab === 'kickflip' ? w.grab * 0.5 : 0);
@@ -860,8 +869,9 @@ export class Skier {
       team.rotation.set(0, -lean * ground * 0.32, -lean * ground * 0.06);
       this.sleigh!.animate(dt, p.speed, w.air);
     }
-    sled.position.set(0, w.air * 0.03, 0);
-    sled.rotation.set(w.air * 0.05, -lean * 0.12 * ground, -lean * 0.14 * ground);
+    sled.position.set(0, w.air * 0.03 + Math.max(0, thump) * 0.6, 0);
+    // A sledge banks onto its inside runner, and the dug-in heel kicks its tail out.
+    sled.rotation.set(w.air * 0.05 + thump * 0.5, (-lean * 0.12 - heel * 0.12) * ground, -lean * (sledge ? 0.2 : 0.14) * ground);
     const held = (name: TrickPose) => (this.grab === name ? w.grab : 0);
     const fly = held('superman');
     const free = held('kickflip');
@@ -872,8 +882,9 @@ export class Skier {
     sled.rotation.z += this.board;
 
     // Down in the cockpit, back against the seat.
-    j.hip.set(lean * 0.06, SEAT_AT + 0.08 + chatter + p.dip * 0.1, 0.3);
-    const tilt = lean * 0.42 * ground;
+    // On a sledge the weight is the steering: hips slide across the seat and the shoulders throw into the turn.
+    j.hip.set(lean * (sledge ? 0.1 : 0.06), SEAT_AT + 0.08 + chatter + p.dip * 0.1, 0.3);
+    const tilt = (lean * (sledge ? 0.55 : 0.42) + heel * 0.12) * ground;
     j.chest.set(j.hip.x + Math.sin(tilt) * SPINE, j.hip.y + Math.cos(back) * Math.cos(tilt) * SPINE, j.hip.z + Math.sin(back) * SPINE);
     this.look.set(Math.sin(tilt) * 0.4, 1, -0.12 - back * 0.25);
     if (free) {
@@ -909,6 +920,8 @@ export class Skier {
       foot.lerp(tmpB.set(s * 0.17, SEAT_AT + 0.62, -0.22), free);
       foot.lerp(tmpB.set(s * 0.16, SEAT_AT + 0.5 + flail, 1.5), fly);
       foot.lerp(tmpB.set(s * 0.82, SEAT_AT + 0.24, -0.2), Math.max(0, p.kick * s));
+      // The inside heel goes over the side and into the snow.
+      foot.lerp(tmpB.set(s * 0.44, 0.04, -0.28), Math.max(0, heel * s));
       solve(i ? j.hpR : j.hpL, foot, THIGH, SHIN, tmpB.set(s * 0.18, fly > 0.5 ? -1 : 1, 0), i ? j.knR : j.knL, i ? j.anR : j.anL);
       this.skis[i]!.quaternion.setFromEuler(feet.set(0.95 - w.brake * 0.4, -s * 0.14, 0));
 
@@ -919,11 +932,17 @@ export class Skier {
       // In the air one arm goes up; a trick throws both.
       hand.lerp(tmpB.set(s * 0.5, j.chest.y + 0.36 + flail, j.chest.z - 0.1), Math.max(loose, free, i ? w.air * 0.6 * (1 - Math.max(tuck, fly)) : 0));
       hand.lerp(tmpB.set(s * 0.27, SEAT_AT + 0.16, -0.16), Math.max(fly, tuck));
+      // Paddling off: both mitts reach forward into the snow beside the runners and shove back.
+      if (sledge && (this.stroke.reach || this.stroke.drive)) {
+        hand.lerp(tmpB.set(s * 0.44, 0.07, -0.3), this.stroke.reach * ground);
+        hand.lerp(tmpB.set(s * 0.44, 0.05, 0.45), this.stroke.drive * ground);
+      }
       if (this.fp) hand.lerp(tmpB.set(s * 0.26, SEAT_AT + 0.3, -0.34), 0.7 * ground);
       this.grasp(hand, s, p);
       solve(i ? j.shR : j.shL, hand, UPPER_ARM, FOREARM, tmpB.set(s * 0.9, 0.1, 0.5), i ? j.elR : j.elL, i ? j.haR : j.haL);
       const ha = i ? j.haR : j.haL;
-      this.tips[i]!.set(ha.x, ha.y - 0.3, ha.z - 0.9);
+      if (sledge) this.tips[i]!.copy(ha);
+      else this.tips[i]!.set(ha.x, ha.y - 0.3, ha.z - 0.9);
     }
   }
 
