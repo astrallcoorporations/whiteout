@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { GameScene } from './GameScene';
+import { GameScene, TALON } from './GameScene';
 import type { Callout, GameState, MenuMove, Mode, Rating, RunResult, Tick } from './GameEvents';
 import { RIVALS } from './Rival';
 import { readBoard, type Ranking } from './ranking';
@@ -36,6 +36,7 @@ import './ui/screens.css';
 import './ui/champion.css';
 import './ui/steep.css';
 import './ui/daily.css';
+import './ui/rewind.css';
 
 type Button = Parameters<GameScene['press']>[0];
 
@@ -511,6 +512,28 @@ function App() {
           <div className="trick">
             <span data-hud="trick" />
             <b data-hud="trickPoints" />
+          </div>
+
+          <div className="letters" aria-hidden="true">
+            {[...TALON].map((c, i) => (
+              <b key={i} data-hud={`letter${i}`}>
+                {c}
+              </b>
+            ))}
+          </div>
+          <div className="near">
+            <span data-hud="near" />
+          </div>
+          <div className="tape" />
+          <div className="rewind">
+            <HoldButton className="rewind-btn" label="Rewind" onHold={(down) => down && press('rewind', true)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M11 6v12L2 12zM21 6v12l-9-6z" />
+              </svg>
+              Rewind
+              {mode === 'laptop' && <kbd>{keyName(keyFor(controls.keys, 'KeyZ'))}</kbd>}
+              <small data-hud="rewindLeft" />
+            </HoldButton>
           </div>
 
           <div className="speedo">

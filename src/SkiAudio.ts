@@ -359,10 +359,40 @@ export class SkiAudio {
     });
   }
 
-  close(): void {
+  close(chain = 1): void {
+    // Each one in a row rings a step higher.
+    const lift = Math.pow(1.122, Math.min(5, chain) - 1);
     this.safe(() => {
-      this.tone(880, 0, 0.13, 0.08, { type: 'sine', slide: 1.7 });
-      this.burst(0.16, 0.1, 900, { type: 'bandpass', sweep: 3000, q: 1.2 });
+      this.tone(880 * lift, 0, 0.13, 0.08, { type: 'sine', slide: 1.7 });
+      this.burst(0.16, 0.1, 900 * lift, { type: 'bandpass', sweep: 3000, q: 1.2 });
+      if (chain > 1) this.bell(this.note(4 + Math.min(5, chain)), 0.05, 0.3, 0.07);
+    });
+  }
+
+  /** Tape pulled backwards: a falling sweep with a flutter on it. */
+  rewind(): void {
+    this.safe(() => {
+      this.duck(0.4, 0.6);
+      this.tone(1400, 0, 0.7, 0.07, { type: 'sawtooth', slide: 0.18, cutoff: 2400 });
+      this.tone(700, 0.02, 0.68, 0.05, { type: 'square', slide: 0.22, cutoff: 1500 });
+      this.burst(0.7, 0.18, 4000, { type: 'bandpass', sweep: 300, q: 2 });
+    });
+  }
+
+  /** One letter of T-A-L-O-N lit: a bell that climbs with each one. */
+  letter(n: number): void {
+    this.safe(() => {
+      this.bell(this.note(2 + n * 2), 0, 0.5, 0.12);
+      this.bell(this.note(6 + n * 2), 0.06, 0.5, 0.08);
+    });
+  }
+
+  /** The whole word: a chord and a roar. */
+  talon(): void {
+    this.safe(() => {
+      for (const k of [0, 4, 7, 12]) this.bell(this.note(7 + k), k * 0.025, 1.2, 0.1);
+      this.burst(0.9, 0.3, 500, { sweep: 2600 });
+      this.tone(110, 0, 0.9, 0.25, { type: 'sawtooth', slide: 2.2, cutoff: 1200 });
     });
   }
 
