@@ -135,6 +135,29 @@ const PIVOT = 2.3;
 /** Seconds the skis stay light after crossing from one edge to the other. */
 const UNWEIGHT = 0.22;
 export type Snow = 'groomed' | 'powder' | 'ice';
+
+// --- Sledge. No edges to lay over: you steer it by throwing your weight and, when that is not enough, a heel. ---
+/** Tightest arc the runners can be flexed into, in metres. Faster than this and a lean only drifts you wide. */
+const SLED_FLEX = 12;
+/** m/s² a full throw of the body pulls the sledge round with, about 2 g. Less than a carving ski laid right over. */
+const SLED_LEAN = 20;
+/** Weight moves slower than knees roll an edge: a sledge is steered a beat ahead. */
+const SLED_SHIFT = 0.72;
+/** Past this much stick the inside heel goes into the snow. */
+const HEEL_AT = 0.7;
+/** Radians a second a dug-in heel swings the tail round, and the m/s² of speed it costs at full dig. */
+const HEEL_TURN = 0.8;
+const HEEL_DRAG = 6;
+/** Sideways hold of steel runners, m/s². */
+const SLED_GRIP = 58;
+/** How each kind of snow takes a pair of runners: sideways hold, drag, how lazily the sledge follows its nose, flex. */
+const SLED_SNOW: Record<Snow, { grip: number; drag: number; slide: number; flex: number; heel: number }> = {
+  groomed: { grip: 1, drag: 1, slide: 1, flex: 1, heel: 1 },
+  // The runners sink: more drag, a softer hold and a wider, floatier line. A heel bites deep.
+  powder: { grip: 0.78, drag: 1.22, slide: 1.35, flex: 1.3, heel: 1.25 },
+  // Steel on ice runs fast and free, and the tail steps out at the slightest excuse. A heel just skates.
+  ice: { grip: 0.42, drag: 0.62, slide: 2.6, flex: 0.9, heel: 0.45 },
+};
 /** How each kind of snow takes an edge. Groomed corduroy holds; powder floats and smears; ice holds nothing for long. */
 const SNOW: Record<Snow, { grip: number; roll: number; scrub: number; track: number; pivot: number }> = {
   groomed: { grip: 1, roll: 1, scrub: 1, track: 1, pivot: 1 },
@@ -258,8 +281,18 @@ export class SkiPhysics {
   overdrive = 0;
   /** On a sledge: quicker in a straight line and hard to stop, but it slides wide in the turns. */
   sled = false;
+  /** -1..1: a heel dug into the snow on that side to haul the sledge round. Same sign as steer. */
+  heel = 0;
+  /** 0..1: a rigid sledge just slammed over a roller or into a dip. Fades in a moment. */
+  jolt = 0;
+  private lastPitch = 0;
   /** On the reindeer sleigh (always with `sled`): heavier, wider in the turns, and it keeps its speed. */
   heavy = false;
+  /** A sledge rather than the reindeer sleigh, which keeps its own old handling. */
+  get sledge(): boolean {
+    return this.sled && !this.heavy;
+  }
+
   /** Sliding on sheet ice: no friction and hardly any edge. */
   icy = false;
   /** Can jump on cable cars. Rivals stick to the snow. */
@@ -343,6 +376,8 @@ export class SkiPhysics {
     this.vy = speed * Math.sin(this.pitch);
     this.vz = -speed * Math.cos(this.pitch);
     this.dead = this.braking = this.tuck = this.jumped = false;
+    this.heel = this.jolt = 0;
+    this.lastPitch = this.pitch;
     this.snowTime = 1;
     this.hopRest = 1;
     this.airTime = this.peak = this.clearance = this.frost = this.boost = 0;
@@ -554,7 +589,7 @@ export class SkiPhysics {
     const want = steer * (this.tuck ? 0.6 : 1) * (this.drifting || this.braking ? 0.5 : 1);
     const before = this.edgeAsk;
     const letting = Math.abs(want) < Math.abs(before) || want * before < 0;
-    const rate = EDGE_ROLL * s.roll * (letting ? EDGE_RELEASE : 1);
+    const rate = EDGE_ROLL * s.roll * (letting ? EDGE_RELEASE : 1) * (this.sledge ? SLED_SHIFT : 1);
     this.edgeAsk += Math.max(-rate * dt, Math.min(rate * dt, want - before));
     this.edgeAngle = Math.sign(this.edgeAsk) * Math.atan(Math.abs(this.edgeAsk) * Math.tan(MAX_EDGE));
     // Crossed from one edge to the other with real weight on the old one: a moment of float.
@@ -672,7 +707,7 @@ export class SkiPhysics {
     this.tuck = this.grounded && pitchIn < -0.35 && speed >= PUSH_LIMIT - 3 && !(((input.tempo ?? 0) > 0.66) && speed < HARD_PUSH) && !this.braking && this.pushPhase < 0;
 
     this.icy = this.grounded && onIce(this.x, before);
-    const drag = (DRAG / pace) * (this.tuck ? 0.64 - 0.1 * (1 - Math.abs(steer)) : 1) * (this.heavy ? 0.86 : this.sled ? 0.9 : 1) * (this.icy ? 0.7 : 1);
+    const drag = (DRAG / pace) * (this.tuck ? 0.64 - 0.1 * (1 - Math.abs(steer)) : 1) * (this.heavy ? 0.86 : this.sled ? 0.9 * SLED_SNOW[this.icy ? 'ice' : this.snow].drag : 1) * (this.icy ? 0.7 : 1);
     const slow = (drag * speed * speed + (this.grounded && !this.icy ? FRICTION : 0) + this.deep(speed) + bite) * dt;
     this.scaleVelocity(Math.max(0, 1 - slow / speed));
     this.vy -= this.gravityAt(this.grounded ? 0 : this.airTime) * dt;
@@ -734,7 +769,22 @@ export class SkiPhysics {
       const guide = (s: number) => (lane ? laneX(lane, s) : trackCenter(s));
       const run = Math.atan2(guide(before) - guide(before + 8), 8);
       let demand = 0;
-      if (this.drifting || this.braking || this.sled) {
+      const runners = SLED_SNOW[this.snow];
+      if (this.sledge && !this.drifting && !this.braking) {
+        // Throw your weight and the runners flex into an arc: the pull grows with the lean, the arc can never be
+        // tighter than the runners bend.
+        const shift = this.lean;
+        const pull = SLED_LEAN * Math.abs(shift) * Math.sqrt(runners.grip);
+        const arc = Math.abs(shift) < 0.02 ? 0 : Math.min(pull / Math.max(5, flat), flat / (SLED_FLEX * runners.flex), 2.4);
+        // Held hard over, the inside heel goes in. It swings the tail round at any speed, and you pay for it in speed.
+        // A flick of the stick is all lean; it takes a moment of holding on before the heel digs.
+        const dig = Math.abs(steer) > HEEL_AT && flat > 3 ? (Math.sign(steer) * (Math.abs(steer) - HEEL_AT)) / (1 - HEEL_AT) : 0;
+        this.heel += (dig - this.heel) * Math.min(1, (Math.abs(dig) > Math.abs(this.heel) ? 4.5 : 12) * dt);
+        const heelTurn = this.heel * HEEL_TURN * runners.heel * Math.max(0.3, Math.min(1, 1.25 - flat / 40));
+        this.yaw -= (Math.sign(shift) * arc + heelTurn) * dt;
+        demand = flat * arc;
+        if (this.heel) this.scaleVelocity(Math.max(0, 1 - (HEEL_DRAG * Math.abs(this.heel) * runners.heel * dt) / Math.max(6, flat)));
+      } else if (this.drifting || this.braking || this.sled) {
         // Thrown sideways on purpose, or on a sledge: the old swivel. Turns tighten as the edges load up.
         // Locked in a tuck you go faster and turn wider.
         this.yaw -= steer * (this.tuck ? 0.78 : 1) * (this.heavy ? 0.8 : 1) * (this.drifting ? (this.sled ? 2.7 : 2.5) : this.braking ? 2.6 : (this.sled ? 1.75 : 1.95) + this.carve * 0.35) * dt;
@@ -761,11 +811,16 @@ export class SkiPhysics {
       // sideways; one on edge holds a lot. The moment the skis go light they let go a bit.
       const heading = Math.atan2(-this.vx, -this.vz);
       // Hands off, the legs quietly edge to follow the fall line, so the skis track instead of sliding on.
+      if (!this.sledge || this.drifting || this.braking) this.heel *= Math.max(0, 1 - 10 * dt);
       const bite = this.drifting || this.braking || this.sled ? 1 : 0.55 + 0.45 * Math.min(1, Math.max(lean / 0.45, 1 - Math.abs(steer)));
-      const grip = (this.drifting ? GRIP_DRIFT : this.braking || this.sled ? GRIP : CARVE_GRIP) * snow.grip * bite * (1 - this.release * 0.3);
+      const grip = this.sledge && !this.drifting && !this.braking
+        ? SLED_GRIP * runners.grip
+        : (this.drifting ? GRIP_DRIFT : this.braking || this.sled ? GRIP : CARVE_GRIP) * snow.grip * bite * (1 - this.release * 0.3);
       const hold = (grip / Math.max(8, flat)) * dt;
-      const track = this.drifting ? (this.sled ? 3.4 : 4.6) : (this.heavy ? 4.6 : this.sled ? 6.5 : 28) + this.carve * 3;
-      const want = wrapAngle(this.yaw - heading) * Math.min(1, track * (this.drifting || this.sled ? (this.icy ? 0.3 : 1) : snow.track) * dt);
+      // A sledge follows its nose loosely, and on ice it hardly follows at all: the tail steps out and you ride it.
+      const track = this.drifting ? (this.sled ? 3.4 : 4.6) : (this.heavy ? 4.6 : this.sled ? 7.5 / runners.slide + Math.abs(this.heel) * 2 : 28) + this.carve * 3;
+      const loose = this.sledge ? (this.drifting && this.icy ? 0.45 : 1) : this.icy ? 0.3 : 1;
+      const want = wrapAngle(this.yaw - heading) * Math.min(1, track * (this.drifting || this.sled ? loose : snow.track) * dt);
       const turned = heading + Math.max(-hold, Math.min(hold, want));
       // The skis point one way and you travel another: that angle is the skid, and the snow takes speed for it.
       const slip = Math.min(1.1, Math.abs(wrapAngle(this.yaw - turned)));
@@ -782,6 +837,7 @@ export class SkiPhysics {
       this.chatter += (judder - this.chatter) * Math.min(1, 12 * dt);
     } else {
       this.skid = 0;
+      this.heel = 0;
       this.load = this.chatter = this.release = 0;
       // In the air the legs set the skis level, ready for either edge.
       this.edgeAsk *= Math.max(0, 1 - 6 * dt);
@@ -878,6 +934,10 @@ export class SkiPhysics {
     this.laneWalls();
     if (this.grounded) this.pitch = this.slopeAngle();
     else this.peak = Math.max(this.peak, this.clearance);
+    // A sledge has no knees. Every roller and dip the hill throws at it comes straight up through the seat.
+    const bend = this.grounded && dt > 0 ? Math.abs(wrapAngle(this.pitch - this.lastPitch)) / dt : 0;
+    this.lastPitch = this.pitch;
+    this.jolt = Math.max(this.jolt * Math.exp(-7 * dt), this.sledge ? Math.min(1, Math.max(0, bend - 0.7) / 2.6) * Math.min(1, this.speed / 24) : 0);
     this.clearance = Math.max(0, this.clearance);
 
     this.cableRest = Math.max(0, this.cableRest - dt);
