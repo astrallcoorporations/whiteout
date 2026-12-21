@@ -59,6 +59,9 @@ function TrackMap({ track }: { track: Track }) {
       {of('canyon').map((x) => (
         <path key={x.s} className="canyon" d={line(x.s, x.s + x.len)} />
       ))}
+      {of('lake').map((x) => (
+        <path key={x.s} className="lake" d={line(x.s, x.s + x.len)} />
+      ))}
       <path className="road" d={main + line(from, track.length)} />
       <path d={main + line(from, track.length)} />
       {of('ice').map((x) => (

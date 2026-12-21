@@ -22,6 +22,8 @@ import {
   cableOf,
   roofAt,
   zoneAt,
+  lakeAt,
+  lakeShore,
 } from './terrain';
 import { ZONES, zoneOf, type Zone } from './zones';
 import { laneMask, routeAt, routesBetween } from './shortcuts';
@@ -30,6 +32,22 @@ import { LIFT_LENGTH, Materials, buildCurtain, buildFeature, buildLift, buildArc
 import { padsIn } from './boostSnow';
 import { cabinGeometry, gondolaGeometry, logGeometry, poleGeometry, rockGeometry, spireGeometry, treeGeometry } from './world/props';
 import { rnd } from './world/build';
+import {
+  PER_CHUNK,
+  bannerGeometry,
+  buildGrandstand,
+  buildStartHouse,
+  chaletGeometry,
+  dressChunk,
+  fenceGeometry,
+  flagsGeometry,
+  rackGeometry,
+  signGeometry,
+  slalomGeometry,
+  snowcatGeometry,
+  snowmanGeometry,
+  type Kind,
+} from './world/resort';
 import { ROCK_GLSL, blankTexture, firGeometry, firMaterial, loadSurfaces, stoneMaterial } from './world/realism';
 import { mountainRing, skyMesh, skyUniforms } from './world/sky';
 
@@ -346,6 +364,8 @@ export class World {
   private poles: Pool;
   private cabins: Pool;
   private lamps: Pool;
+  private resort: Record<Kind, Pool>;
+  private chaletLights: Pool;
   private pools: Pool[];
 
   private features = new Map<string, THREE.Group>();
@@ -402,7 +422,23 @@ export class World {
     this.cabins = new Pool(this.group, cabin.solid, this.propMat, SLOTS, false);
     this.lamps = new Pool(this.group, cabin.glow, this.mats.glow, SLOTS, false);
     this.gondolas = new Pool(this.group, gondolaGeometry(), this.propMat, 44, false);
-    this.pools = [...this.trees, ...this.farTrees, ...this.rocks, ...this.spires, this.logs, this.poles, this.cabins, this.lamps];
+    // Resort dressing: one instanced mesh per kind. Light graphics casts no shadows from it and places less of it.
+    const chalet = chaletGeometry();
+    const dress = (geo: THREE.BufferGeometry, kind: Kind, shadow = false) => new Pool(this.group, geo, this.propMat, SLOTS * PER_CHUNK[kind], shadow && !phone);
+    this.resort = {
+      chalet: dress(chalet.solid, 'chalet', true),
+      snowcat: dress(snowcatGeometry(), 'snowcat', true),
+      rack: dress(rackGeometry(), 'rack', true),
+      snowman: dress(snowmanGeometry(), 'snowman', true),
+      sign: dress(signGeometry(), 'sign'),
+      flags: dress(flagsGeometry(), 'flags'),
+      fence: dress(fenceGeometry(), 'fence'),
+      banner: dress(bannerGeometry(), 'banner'),
+      gateRed: dress(slalomGeometry(0xe3273a), 'gateRed'),
+      gateBlue: dress(slalomGeometry(0x1f6fe0), 'gateBlue'),
+    };
+    this.chaletLights = new Pool(this.group, chalet.glow, this.mats.glow, SLOTS * PER_CHUNK.chalet, false);
+    this.pools = [...this.trees, ...this.farTrees, ...this.rocks, ...this.spires, this.logs, this.poles, this.cabins, this.lamps, ...Object.values(this.resort), this.chaletLights];
 
     this.towerMeshes = this.spires.map((pool) => {
       const mesh = new THREE.Mesh(pool.mesh.geometry, this.stoneMat);
@@ -634,12 +670,20 @@ export class World {
           b = 0.78 * band;
         } else {
           const run = Math.abs(off) < halfAt(s) || (lane && laneMask(x, s, lane) > 0.6) || (secret !== null && secret.w > 0.2 && Math.abs(x - secret.x) < SECRET_HALF) ? 1 : 0;
+          // Under a frozen lake the snow goes icy blue, so the shore blends into the ice laid over it.
+          const lake = lakeShore(s);
+          const icy = lake > 0 ? 1 - smoothstep(Math.abs(off), lake - 1, lake + 2.5) : 0;
           // The run itself keeps its snow however steep it gets. Only a sheer cliff shows rock.
           const bare = smoothstep((run ? 0.4 : 0.74) - n.y, 0, 0.14);
           const band = (0.8 + 0.2 * Math.sin(y * 1.3 + s * 0.12)) * (0.92 + 0.08 * Math.sin(y * 4.1 + x));
           r = lerp(snow.r * (1 - run * 0.1), rock.r * band, bare);
           g = lerp(snow.g * (1 - run * 0.04), rock.g * band, bare);
           b = lerp(snow.b, rock.b * band, bare);
+          if (icy > 0) {
+            r = lerp(r, 0.6, icy * 0.8);
+            g = lerp(g, 0.8, icy * 0.8);
+            b = lerp(b, 0.96, icy * 0.8);
+          }
           if (cave) {
             r = lerp(r, 0.42, 0.6);
             g = lerp(g, 0.74, 0.6);
@@ -688,7 +732,8 @@ export class World {
 
       for (let i = 0; i < 5; i++) {
         const s = c * CHUNK_LEN + i * 12 + 6;
-        if (crevasseNear(s, 1)) continue;
+        // Lakes have their own blue markers round the shore.
+        if (crevasseNear(s, 1) || lakeAt(s) > 0) continue;
         for (const side of [-1, 1]) {
           const x = trackCenter(s) + side * (halfAt(s) + 0.5);
           // The mouth of a secret lane is left open.
@@ -701,13 +746,20 @@ export class World {
       // A cabin on the odd quiet bank.
       const s = (c + 0.3 + rnd(c * 3.1) * 0.4) * CHUNK_LEN;
       const side = rnd(c * 7.7) < 0.5 ? -1 : 1;
-      const cabin = trackCenter(s) + side * (35 + rnd(c) * 6);
+      const cabin = trackCenter(s) + side * Math.max(35 + rnd(c) * 6, halfAt(s) + 8);
+      let cabinSide = 0;
       if (rnd(c * 1.9) < 0.34 && cliffAt(s, side) < 0.02 && !tunnelAt(s, 120) && !crevasseNear(s, 10) && !inLane(cabin, s, 12) && !inLane(cabin, s - 8, 12) && !inLane(cabin, s + 8, 12)) {
         const x = cabin;
         m.compose(p.set(x, rimHeight(x, -s) + 0.6, -s), q.setFromEuler(e.set(0, side * (Math.PI / 2 - 0.3), 0)), sc.setScalar(0.95));
         this.cabins.put(m);
         this.lamps.put(m);
+        cabinSide = side;
       }
+
+      dressChunk(c, obstaclesIn(c), cabinSide, this.phone, (kind, at) => {
+        this.resort[kind].put(at);
+        if (kind === 'chalet') this.chaletLights.put(at);
+      });
     }
     for (const pool of this.pools) pool.end();
   }
@@ -752,7 +804,9 @@ export class World {
     }
     for (let c = Math.floor(from / CHUNK_LEN); c * CHUNK_LEN < to; c++) want(`pads${c}`, () => buildPads(padsIn(c), this.mats));
     if (from < 20) want('start', () => buildArch(this.mats, 12));
+    if (from < 30) want('startHouse', () => buildStartHouse(this.mats, 4));
     if (course.length > from && course.length < to) want('finish', () => buildArch(this.mats, course.length));
+    if (course.length > from && course.length - 40 < to) want('stand', () => buildGrandstand(this.mats, course.length));
     for (const [key, g] of this.features) {
       if (wanted.has(key)) continue;
       this.drop(g);
