@@ -13,6 +13,8 @@ export interface AudioState {
   speed: number; // m/s
   grounded: boolean;
   carve: number; // 0..1
+  /** 0..1: skis sideways and scraping, the opposite of a clean carve. */
+  skid?: number;
   braking: boolean;
   active: boolean;
   danger: number; // 0..1 avalanche proximity
@@ -258,9 +260,11 @@ export class SkiAudio {
       this.aim(rig.whistle.gain.gain, Math.max(0, k - 0.75) * (s.grounded ? 0.025 : 0.05), 0.15);
       this.aim(rig.whistle.filter.frequency, 1500 + k * 1300, 0.2);
 
-      const scrape = s.grounded && !surf ? on * (0.012 + k * 0.045 + carve * k * 0.09 + (s.braking ? 0.26 : 0)) : 0;
+      const skid = clamp01(s.skid ?? 0);
+      // A carve hisses high and clean; a skid grinds lower and louder.
+      const scrape = s.grounded && !surf ? on * (0.012 + k * 0.045 + carve * k * 0.09 * (1 - skid) + skid * k * 0.2 + (s.braking ? 0.26 : 0)) : 0;
       this.aim(rig.snow.gain.gain, scrape, 0.03);
-      this.aim(rig.snow.filter.frequency, s.braking ? 1300 : 3400 - carve * 1500, 0.05);
+      this.aim(rig.snow.filter.frequency, s.braking ? 1300 : 3400 - carve * 1500 * (1 - skid) - skid * 1900, 0.05);
 
       // Rumble is felt; the roar sits at 120 to 300 Hz so laptop speakers carry it as well.
       const near = Math.max(Math.pow(danger, 1.25), surf * 0.6);

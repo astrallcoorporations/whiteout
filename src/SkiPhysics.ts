@@ -71,6 +71,8 @@ const PUSH_RATE = 1.25; // strokes per second
 const PUSH_POWER = 15;
 
 const CARVE_TIME = 1.0; // seconds of hard turning for a full charge
+/** m/s² a fully sideways ski scrubs off. A clean carve rides its edge and loses next to nothing; a skid pays for every degree. */
+const SKID_SCRUB = 10;
 const CARVE_MIN = 0.35; // release earlier than this and nothing happens
 
 const CLEAN_ANGLE = 0.5;
@@ -241,6 +243,8 @@ export class SkiPhysics {
 
   /** Energy loaded into the edges by a hard turn, 0..1. Let go to slingshot out. */
   carve = 0;
+  /** 0..1: how sideways the skis are to where you are going. 0 is a clean carve, 1 a full skid. */
+  skid = 0;
   private carveSide = 0;
   private carveChain = 0;
   private sinceCarve = 9;
@@ -633,9 +637,15 @@ export class SkiPhysics {
       const hold = ((this.drifting ? GRIP_DRIFT : GRIP) / Math.max(8, flat)) * (this.icy ? ICE_HOLD : 1) * dt;
       const want = wrapAngle(this.yaw - heading) * Math.min(1, (this.drifting ? (this.sled ? 3.4 : 4.6) : (this.sled ? 6.5 : 10) + this.carve * 3) * (this.icy ? 0.3 : 1) * dt);
       const turned = heading + Math.max(-hold, Math.min(hold, want));
-      this.vx = -Math.sin(turned) * flat;
-      this.vz = -Math.cos(turned) * flat;
+      // The skis point one way and you travel another: that angle is the skid, and the snow takes speed for it.
+      const slip = Math.min(1.1, Math.abs(wrapAngle(this.yaw - turned)));
+      this.skid = flat > 8 ? Math.min(1, Math.max(0, (slip - 0.1) / 0.5)) : 0;
+      const scrub = this.braking ? 0 : SKID_SCRUB * Math.sin(Math.max(0, slip - 0.12)) * (this.icy ? 0.5 : 1) * (this.drifting ? 0.45 : 1) * Math.min(1, flat / 20);
+      const keep = Math.max(0, 1 - (scrub * dt) / Math.max(5, flat));
+      this.vx = -Math.sin(turned) * flat * keep;
+      this.vz = -Math.cos(turned) * flat * keep;
     } else {
+      this.skid = 0;
       this.vx += (steer * AIR_STEER - (this.vx - this.drift) * (1 - Math.abs(steer)) * 0.6) * dt;
       this.yaw -= steer * 0.35 * dt;
       let target = pitchIn * 6.4;
@@ -861,7 +871,8 @@ export class SkiPhysics {
     const side = Math.sign(steer);
     if (Math.abs(steer) > 0.55 && (this.carve === 0 || side === this.carveSide)) {
       this.carveSide = side;
-      this.carve = Math.min(1, this.carve + (dt / CARVE_TIME) * Math.abs(steer));
+      // Only a clean edge loads up. Skid through the turn and there is nothing to spring out of.
+      this.carve = Math.min(1, this.carve + (dt / CARVE_TIME) * Math.abs(steer) * (1 - this.skid * 0.8));
       return;
     }
     // Eased off or rolled onto the other edge: the skis spring straight and fire you forward.

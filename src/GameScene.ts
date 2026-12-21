@@ -422,7 +422,8 @@ export class GameScene {
     cam.left = cam.bottom = -reach;
     cam.right = cam.top = reach;
     cam.updateProjectionMatrix();
-    const size = lite ? 1024 : 2048;
+    // Full quality on a laptop gets crisp, Steep-sharp shadows. The calibration still drops to light if it costs too much.
+    const size = lite ? 1024 : this.mode === 'laptop' ? 4096 : 2048;
     this.renderer.shadowMap.type = lite ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this.sun.shadow.mapSize.set(size, size);
     this.sun.shadow.map?.dispose();
@@ -1415,6 +1416,7 @@ export class GameScene {
       speed: p.speed * 1.35,
       grounded: p.grounded,
       carve: Math.abs(this.steer),
+      skid: p.skid,
       braking: p.braking || p.drifting,
       active: riding,
       danger: this.danger,
@@ -2466,12 +2468,12 @@ export class GameScene {
       const steer = i ? this.rivals[i - 1]!.steer : this.steer;
       const carve = Math.abs(steer);
       if (p.braking) this.plough(p, dt, i ? 0.5 : 1);
-      const rate = (p.braking ? 60 : p.drifting ? 340 : 34 + p.speed * 1.2 + carve * 200 + p.carve * 170) * this.powder.density * (i ? 0.5 : 1);
+      const rate = (p.braking ? 60 : p.drifting ? 340 : 34 + p.speed * 1.2 + carve * 200 + p.carve * 170 + p.skid * 260) * this.powder.density * (i ? 0.5 : 1);
       const n = Math.floor(rate * dt + Math.random());
       for (let k = 0; k < n; k++) {
         // Carving throws a fan off the outside edge; straight running leaves a low cloud.
         const side = carve > 0.25 && Math.random() < 0.8 ? -Math.sign(steer) : Math.random() < 0.5 ? -1 : 1;
-        const out = (1 + carve * 7 + (p.braking ? 5 : p.drifting ? 7 : 0)) * Math.random() * side;
+        const out = (1 + carve * 7 + p.skid * 6 + (p.braking ? 5 : p.drifting ? 7 : 0)) * Math.random() * side;
         const cos = Math.cos(p.yaw);
         const sin = Math.sin(p.yaw);
         const back = 0.4 + Math.random() * 0.8;
