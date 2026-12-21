@@ -127,6 +127,21 @@ const SIDECUT = 15;
 export const MAX_EDGE = 1.228;
 /** Sideways hold of a ski laid right over on corduroy, m/s². A touch more than full lean asks, so a clean carve holds. */
 const CARVE_GRIP = 71;
+
+// --- One ski. Every bit of weight on the outside edge: it bites harder and answers quicker, but you are balancing. ---
+/** How much more the single loaded edge holds sideways, and how much harder it can be leaned on. */
+const ONE_GRIP = 1.2;
+const ONE_PULL = 1.14;
+/** Ice is where it pays most: one sharp edge cuts in where two skating edges skitter. */
+const ONE_ICE = 1.35;
+/** The legs roll one ski onto its edge this much quicker than two. */
+const ONE_ROLL = 1.45;
+/** Seconds of balance on one leg at an easy cruise. Speed, powder and judder all eat into it. */
+const ONE_HOLD = 4.5;
+/** In powder one ski just sinks: less hold, and the balance goes twice as fast. */
+const ONE_POWDER = 0.82;
+/** Seconds of shaky two-footed skiing after the balance gives out. */
+const WOBBLE = 0.55;
 /** Share of full lean a second the knees can roll the skis across. Letting an edge go is quicker than loading one. */
 const EDGE_ROLL = 10;
 const EDGE_RELEASE = 2.6;
@@ -195,6 +210,8 @@ export interface SkiInput {
   /** Air: turn over by hand, -1 forwards..1 backwards, for as long as it is held. */
   flip?: number;
   trick?: TrickWay | null; // air: throw the biggest trick this way that there is time for
+  /** Held: all the weight onto the outside ski, the other one lifted. */
+  oneSki?: boolean;
 }
 
 export type SkiEvent =
@@ -222,6 +239,7 @@ export type SkiEvent =
   | { type: 'gust' }
   | { type: 'ring'; count: number }
   | { type: 'drift'; power: number }
+  | { type: 'wobble' }
   | { type: 'stumble'; obstacle: Obstacle | null }
   | { type: 'crash'; reason: CrashReason; obstacle?: Obstacle };
 
@@ -339,6 +357,16 @@ export class SkiPhysics {
   chatter = 0;
   /** The snow under the skis right now. */
   snow: Snow = 'groomed';
+  /** All the weight on one ski right now. */
+  oneSki = false;
+  /** Which ski is up, same sign as steer (positive is the right ski). 0 with both down. */
+  lifted = 0;
+  /** 0..1 of balance left for skiing on one leg. Comes back with both skis down. */
+  balance = 1;
+  /** Seconds of shaky skiing left after the balance ran out. */
+  wobble = 0;
+  /** Balance ran out while the button was held: let go before trying again. */
+  private spent = false;
 
   /** -1..1: how far into the turn the edges really are, on the same scale as steer. Lags the stick by the weight transfer. */
   get lean(): number {
@@ -394,6 +422,10 @@ export class SkiPhysics {
     this.cableRest = 0;
     this.carve = this.carveSide = this.carveChain = 0;
     this.edgeAngle = this.edgeAsk = this.load = this.release = this.chatter = 0;
+    this.oneSki = false;
+    this.lifted = this.wobble = 0;
+    this.balance = 1;
+    this.spent = false;
     this.snow = 'groomed';
     this.sinceCarve = 9;
     this.surf = this.surfPoints = this.bestTrickPoints = 0;
@@ -580,6 +612,44 @@ export class SkiPhysics {
     return off > 0 ? Math.min(1, off / 4) : 0;
   }
 
+  /** Sideways hold from how the weight is spread: one loaded edge bites, a wobble after losing balance does not. */
+  private footing(): number {
+    if (this.sled) return 1;
+    if (this.wobble > 0) return 0.72;
+    if (!this.oneSki) return 1;
+    return this.snow === 'powder' ? ONE_POWDER : this.snow === 'ice' ? ONE_ICE : ONE_GRIP;
+  }
+
+  /**
+   * Standing on one ski. The ski that stays down is the outside one of the turn, and the inside one comes up. It holds
+   * for a few seconds; fast running, powder and a juddering edge use the balance up quicker. Run out and both feet come
+   * down with a wobble. Two feet back on the snow, it comes back.
+   */
+  private balanceStep(dt: number, held: boolean, steer: number, speed: number, events: SkiEvent[]) {
+    this.wobble = Math.max(0, this.wobble - dt);
+    if (!held) this.spent = false;
+    const can = this.grounded && !this.sled && !this.drifting && !this.braking && this.surf <= 0 && this.wobble <= 0;
+    if (held && can && !this.spent && (this.oneSki || this.balance > 0.25)) {
+      const turning = Math.abs(this.edgeAngle) > 0.08 ? Math.sign(this.edgeAngle) : Math.abs(steer) > 0.1 ? Math.sign(steer) : 0;
+      this.lifted = turning || this.lifted || 1;
+      this.oneSki = true;
+      const strain = 1 + Math.max(0, speed - 20) / 50 + this.chatter * 1.5 + (this.snow === 'powder' ? 1.2 : 0);
+      this.balance = Math.max(0, this.balance - (dt / ONE_HOLD) * strain);
+      if (this.balance <= 0) {
+        this.oneSki = false;
+        this.spent = true;
+        this.wobble = WOBBLE;
+        events.push({ type: 'wobble' });
+      }
+      return;
+    }
+    // In the air the lifted ski stays up until the landing; the landing decides whether you stuck it.
+    if (this.oneSki && !this.grounded && held) return;
+    this.oneSki = false;
+    this.lifted = 0;
+    if (this.grounded) this.balance = Math.min(1, this.balance + dt * 0.5);
+  }
+
   /**
    * Weight transfer. The skis roll from edge to edge at the speed knees can manage, and passing through flat they go
    * light for a moment: that is when a turn can be redirected, and when the old edge lets go.
@@ -591,7 +661,7 @@ export class SkiPhysics {
     const want = steer * (this.tuck ? 0.6 : 1) * (this.drifting || this.braking ? 0.5 : 1);
     const before = this.edgeAsk;
     const letting = Math.abs(want) < Math.abs(before) || want * before < 0;
-    const rate = EDGE_ROLL * s.roll * (letting ? EDGE_RELEASE : 1) * (this.sledge ? SLED_SHIFT : 1);
+    const rate = EDGE_ROLL * s.roll * (letting ? EDGE_RELEASE : 1) * (this.sledge ? SLED_SHIFT : 1) * (this.oneSki ? ONE_ROLL : 1) * (this.wobble > 0 ? 0.6 : 1);
     this.edgeAsk += Math.max(-rate * dt, Math.min(rate * dt, want - before));
     this.edgeAngle = Math.sign(this.edgeAsk) * Math.atan(Math.abs(this.edgeAsk) * Math.tan(MAX_EDGE));
     // Crossed from one edge to the other with real weight on the old one: a moment of float.
@@ -702,6 +772,7 @@ export class SkiPhysics {
     // The mountain gets faster the deeper you go: less drag, higher top speed.
     const pace = 1 + Math.min(0.9, this.distance / 6000);
     this.breakLoose(dt, !!input.brake, steer, speed, events);
+    this.balanceStep(dt, !!input.oneSki && !input.brake, steer, speed, events);
     // The same button held in a straight line is a brake.
     this.braking = !!input.brake && this.grounded && !this.drifting && Math.abs(steer) < 0.3;
     const bite = this.braking && speed > MIN_BRAKE_SPEED ? BRAKE : 0;
@@ -794,8 +865,9 @@ export class SkiPhysics {
         // A carve: lean in and the snow pushes back with g x tan(lean). The faster you go, the longer the arc for the same
         // lean, and the sidecut sets the tightest arc the ski can bend into. That is why speed has to be bought back
         // before a hairpin, not wished away.
-        const pull = GRAVITY * Math.tan(lean);
-        const carving = lean < 0.03 ? 0 : Math.min(pull / Math.max(4, flat), flat / (SIDECUT * Math.cos(lean)), 2.7);
+        // On one ski the whole body is over a single edge: it leans further and bends tighter.
+        const pull = GRAVITY * Math.tan(lean) * (this.oneSki ? ONE_PULL : 1);
+        const carving = lean < 0.03 ? 0 : Math.min(pull / Math.max(4, flat), flat / (SIDECUT * (this.oneSki ? 0.85 : 1) * Math.cos(lean)), this.oneSki ? 3 : 2.7);
         // A pivot: flat skis twisted under you. All there is at walking pace, and the trick for redirecting through the
         // light moment between turns. It always costs speed, because the skis are no longer pointing where you go.
         const slowShare = Math.max(0, Math.min(1, 1.25 - flat / 16));
@@ -817,7 +889,7 @@ export class SkiPhysics {
       const bite = this.drifting || this.braking || this.sled ? 1 : 0.55 + 0.45 * Math.min(1, Math.max(lean / 0.45, 1 - Math.abs(steer)));
       const grip = this.sledge && !this.drifting && !this.braking
         ? SLED_GRIP * runners.grip
-        : (this.drifting ? GRIP_DRIFT : this.braking || this.sled ? GRIP : CARVE_GRIP) * snow.grip * bite * (1 - this.release * 0.3);
+        : (this.drifting ? GRIP_DRIFT : this.braking || this.sled ? GRIP : CARVE_GRIP) * snow.grip * bite * (1 - this.release * 0.3) * this.footing();
       const hold = (grip / Math.max(8, flat)) * dt;
       // A sledge follows its nose loosely, and on ice it hardly follows at all: the tail steps out and you ride it.
       const track = this.drifting ? (this.sled ? 3.4 : 4.6) : (this.heavy ? 4.6 : this.sled ? 7.5 / runners.slide + Math.abs(this.heel) * 2 : 28) + this.carve * 3;
@@ -835,7 +907,7 @@ export class SkiPhysics {
       const felt = (Math.abs(wrapAngle(turned - heading)) / Math.max(dt, 1e-4)) * flat;
       this.load += (felt / GRAVITY - this.load) * Math.min(1, 10 * dt);
       const over = demand > 0 ? Math.max(0, demand / grip - 1) : 0;
-      const judder = Math.min(1, over * 3 + (this.icy ? this.skid * 0.8 : 0)) * Math.min(1, flat / 18);
+      const judder = Math.min(1, over * 3 + (this.icy ? this.skid * 0.8 : 0)) * Math.min(1, flat / 18) * (this.oneSki ? 0.45 : 1);
       this.chatter += (judder - this.chatter) * Math.min(1, 12 * dt);
     } else {
       this.skid = 0;
@@ -1323,7 +1395,14 @@ export class SkiPhysics {
     }
     const count = this.moves.length;
     const before = this.speed;
-    const quality: Quality = messy || error >= CLEAN_ANGLE ? 'sloppy' : error < PERFECT_ANGLE ? 'perfect' : 'clean';
+    // Stomped on one ski it has to be dead on, or the other foot comes down to catch you.
+    const fine = this.oneSki ? 0.6 : 1;
+    const quality: Quality = messy || error >= CLEAN_ANGLE * fine ? 'sloppy' : error < PERFECT_ANGLE * fine ? 'perfect' : 'clean';
+    if (this.oneSki && quality === 'sloppy') {
+      this.oneSki = false;
+      this.lifted = 0;
+      this.wobble = WOBBLE;
+    }
     const flips = this.fullFlips;
     const trick = this.trick;
     const tier = Math.min(3, (air > 3 ? 3 : air > 2.2 ? 2 : air > 1.5 ? 1 : 0) + flips + (trick.points > 350 ? 1 : 0));

@@ -53,7 +53,8 @@ const CONTROLS: Record<Exclude<Device, 'laptop'>, [string, ReactNode][]> = {
   controller: [
     ['Steer', 'Left stick'],
     ['Jump', <Key>A</Key>],
-    ['Drift', <><Key>B</Key>hold in a turn</>],
+    ['Drift', <><Key>B</Key><Key>RT</Key>hold in a turn</>],
+    ['One ski', <><Key>LT</Key>hold for a sharper, grippier carve</>],
     ['Gliding', 'Stick up dives, down climbs'],
     ['Kick', <><Key>LB</Key><Key>RB</Key>tap</>],
     ['Pull off', <><Key>LB</Key><Key>RB</Key>hold</>],
@@ -73,6 +74,7 @@ const KEYBOARD: [string, [Move, string][], string][] = [
   ['Pull', [['KeyS', 'Pull back']], 'hold to backflip or climb'],
   ['Jump', [['Space', 'Jump']], 'again for a rocket'],
   ['Drift', [['ShiftLeft', 'Drift']], 'hold in a turn'],
+  ['One ski', [['KeyV', 'One ski']], 'hold: all your weight on the outside ski'],
   ['Kick', [['KeyQ', 'Kick left'], ['KeyE', 'Kick right']], 'hold to pull, spin in the air'],
   ['Style', [['KeyG', 'Grab'], ['KeyX', 'Special trick']], 'in the air'],
   ['Adrenaline', [['KeyR', 'Adrenaline']], 'when the bar is full'],

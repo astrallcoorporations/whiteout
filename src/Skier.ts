@@ -265,6 +265,10 @@ export interface SkierPose {
   load?: number;
   /** 0..1 just after an edge change, when the body rises and the skis go light. */
   unweight?: number;
+  /** -1..1: one ski held up off the snow, same sign as steer (positive lifts the right one). */
+  lift?: number;
+  /** 0..1: balance going, so the body and the lifted ski tremble. */
+  shaky?: number;
   /** On a sledge, -1..1: a heel dug into the snow on that side to haul it round. */
   heel?: number;
   /** On a sledge, 0..1: just slammed over a roller. */
@@ -319,7 +323,7 @@ export class Skier {
   private realSkis = false;
   private tips = [new THREE.Vector3(), new THREE.Vector3()];
   private loose = [0, 1].map(() => ({ vel: new THREE.Vector3(), spin: new THREE.Vector3() }));
-  private w = { lean: 0, brake: 0, air: 0, tuck: 0, push: 0, grab: 0, load: 0, float: 0 };
+  private w = { lean: 0, brake: 0, air: 0, tuck: 0, push: 0, grab: 0, load: 0, float: 0, lift: 0 };
   private skin_: SkierSkin | null = null;
   private look = new THREE.Vector3(0, 1, 0);
   private stride = 1; // which leg skates next
@@ -643,7 +647,7 @@ export class Skier {
       this.sleigh.team.position.set(0, 0, -1.02);
     }
     this.setRide(this.ride);
-    Object.assign(this.w, { lean: 0, brake: 0, air: 0, tuck: 0, push: 0, grab: 0, load: 0, float: 0 });
+    Object.assign(this.w, { lean: 0, brake: 0, air: 0, tuck: 0, push: 0, grab: 0, load: 0, float: 0, lift: 0 });
   }
 
   pose(p: SkierPose, dt: number) {
@@ -724,6 +728,8 @@ export class Skier {
     // Pressure: through the apex of a hard turn the legs fold under the load, then extend as the edges change.
     w.load += (Math.min(1.6, p.load ?? 0) * ground - w.load) * (1 - Math.exp(-8 * dt));
     w.float += ((p.unweight ?? 0) * ground - w.float) * (1 - Math.exp(-16 * dt));
+    w.lift += ((p.lift ?? 0) - w.lift) * (1 - Math.exp(-14 * dt));
+    const shake = (p.shaky ?? 0) * Math.sin(p.time * 31) * 0.025;
     let crouch = n.crouch + 0.09 + w.tuck * 0.62 + carve * 0.05 + w.load * 0.09 - w.float * 0.1 + w.brake * 0.2 + w.air * 0.16 + drive * 0.3 - reach * 0.2 + shut * 0.62 - open * 0.3 - p.dip * 1.1 - pop * 0.34;
     // Through your own eyes you stand taller, so your chest and arms stay out of the view.
     crouch = THREE.MathUtils.clamp(this.fp ? crouch * 0.6 : crouch, 0, 1);
@@ -736,7 +742,8 @@ export class Skier {
     // Skating: drive off one angled ski and glide over the other.
     const skate = w.push * Math.sin(Math.min(1, phase / 0.75) * Math.PI) * this.stride;
     const hipY = mix(1.07, 0.6, crouch) + chatter;
-    j.hip.set(w.lean * 0.13 * ground - skate * 0.12, hipY, 0.02 + crouch * 0.2).add(n.hip);
+    // Standing on one leg the hips move right over the ski that is still down.
+    j.hip.set(w.lean * 0.13 * ground - skate * 0.12 - w.lift * 0.07 + shake, hipY, 0.02 + crouch * 0.2).add(n.hip);
     // Angulation: hips drop into the turn while the shoulders stay stacked over the skis.
     const tilt = -w.lean * 0.3 * ground + skate * 0.1 + n.tilt;
     j.chest.set(j.hip.x + Math.sin(tilt) * SPINE, j.hip.y + Math.cos(bend) * SPINE, j.hip.z - Math.sin(bend) * SPINE);
@@ -766,17 +773,19 @@ export class Skier {
       const outside = Math.max(0, -w.lean * s) * ground;
       const kick = Math.max(0, skate * s); // this leg is the one driving
       const boot = Math.max(0, p.kick * s); // and this one is going into somebody
+      // The free foot on one-ski skiing: lifted clear, tip up, tucked in beside the boot that carries you.
+      const up = Math.max(0, w.lift * s);
 
       // Feet stay hip-width. The inside ski leads a turn; a skate angles out and trails behind.
       const ski = this.skis[i]!;
       const wobble = Math.sin(p.time * 5 + i * 2) * 0.03 * w.air;
       ski.position.set(
         s * (0.115 + w.brake * 0.29 + inside * 0.03 + w.air * 0.02 + kick * 0.2 + spread * 0.56 + boot * 0.64),
-        w.air * 0.05 + (tail + mute) * 0.4 + tuck * 0.46 + spread * 0.3 + daffy * 0.12 + inside * 0.03 + boot * 0.58,
-        inside * -0.07 + outside * 0.02 + wobble + kick * 0.22 - daffy * s * 0.46 - boot * 0.12,
+        w.air * 0.05 + (tail + mute) * 0.4 + tuck * 0.46 + spread * 0.3 + daffy * 0.12 + inside * 0.03 + boot * 0.58 + up * (0.3 + shake * 2),
+        inside * -0.07 + outside * 0.02 + wobble + kick * 0.22 - daffy * s * 0.46 - boot * 0.12 + up * 0.06,
       );
       ski.rotation.set(
-        wobble + daffy * s * 0.95 + tail * 0.5 + mute * 0.15,
+        wobble + daffy * s * 0.95 + tail * 0.5 + mute * 0.15 + up * 0.3,
         s * (w.brake * 0.44 - w.air * 0.03) - kick * s * 0.42 - spread * s * 0.12,
         -w.lean * 0.34 * ground + kick * s * 0.18 + spread * s * 0.34 + boot * s * 0.95 + w.brake * s * 0.2,
         'YXZ',

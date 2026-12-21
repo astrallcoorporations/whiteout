@@ -118,7 +118,7 @@ const REASONS: Record<CrashReason, string> = {
 /** Shadow maps can kill the WebGL context in Android WebViews, so those devices get painted shadows. */
 const SHADOW_MAPS = !/Android/i.test(navigator.userAgent);
 
-export type Button = 'jump' | 'brake' | 'focus' | 'rage' | 'hit' | 'look';
+export type Button = 'jump' | 'brake' | 'focus' | 'rage' | 'hit' | 'look' | 'one';
 
 /** How much diamond dust hangs in the air of each world: clear daylight, aurora night, golden dusk. */
 const DUST = [1, 0.7, 0.9];
@@ -1389,7 +1389,7 @@ export class GameScene {
       const side = action === 'hitL' ? -1 : 1;
       return down ? this.strikeDown(side) : this.strikeUp(side);
     }
-    if (action === 'look' || action === 'rage') return this.press(action, down);
+    if (action === 'look' || action === 'rage' || action === 'one') return this.press(action, down);
     if (!down) return;
     if (action === 'view') this.toggleView();
     else if (action === 'pause') this.togglePause();
@@ -1468,6 +1468,7 @@ export class GameScene {
       steer,
       pitch,
       brake: this.mouseBrake || held('brake', 'ShiftLeft', 'ShiftRight') === 1,
+      oneSki: held('one', 'KeyV') === 1,
       jump,
       tempo: this.tempo,
       trick: sky ? named : null,
@@ -2711,6 +2712,13 @@ export class GameScene {
         }
         break;
       }
+      case 'wobble':
+        // Balance gone: the lifted foot slaps down and the skis shudder for a moment.
+        this.shake = Math.max(this.shake, 0.18);
+        this.dipVel -= 2.2;
+        this.puffAtFeet(18, 5);
+        buzz(this.mode, 'medium');
+        break;
       case 'drift':
         if (e.power > 0.3) this.models[0]!.play('boost', Math.min(1, e.power));
         this.audio.boost(e.power);
@@ -2827,6 +2835,8 @@ export class GameScene {
         dip: mine ? this.dip : 0,
         load: mine && p.grounded ? p.load : 0,
         unweight: mine && p.grounded ? p.release : 0,
+        lift: mine && p.oneSki ? p.lifted : 0,
+        shaky: mine ? Math.min(1, p.wobble / 0.55 + (p.oneSki ? Math.max(0, 0.3 - p.balance) * 2 : 0)) : 0,
         heel: p.heel,
         jolt: p.jolt,
         cheer: this.cheerOf(index),

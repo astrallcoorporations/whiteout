@@ -1,9 +1,10 @@
-export type PadAction = 'jump' | 'brake' | 'focus' | 'hitL' | 'hitR' | 'view' | 'look' | 'rage' | 'pause' | 'up' | 'down' | 'back' | 'ride';
+export type PadAction = 'jump' | 'brake' | 'one' | 'focus' | 'hitL' | 'hitR' | 'view' | 'look' | 'rage' | 'pause' | 'up' | 'down' | 'back' | 'ride';
 
-/** Standard-mapping buttons: A jumps, B or a trigger drifts, bumpers kick and grab, X slows time, Y swaps the camera, pressing the right stick looks back and the left one spends adrenaline. */
+/** Standard-mapping buttons: A jumps, B or the right trigger drifts, the left trigger stands on one ski, bumpers kick and grab, X slows time, Y swaps the camera, pressing the right stick looks back and the left one spends adrenaline. */
 const BUTTONS: [PadAction, number[]][] = [
   ['jump', [0]],
-  ['brake', [1, 6, 7]],
+  ['brake', [1, 7]],
+  ['one', [6]],
   ['hitL', [4]],
   ['hitR', [5]],
   ['focus', [2]],
