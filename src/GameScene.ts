@@ -381,7 +381,7 @@ export class GameScene {
   constructor(private container: HTMLDivElement, private mode: Mode) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.98;
+    this.renderer.toneMappingExposure = 0.9;
     this.renderer.shadowMap.enabled = SHADOW_MAPS;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.info.autoReset = false;
@@ -3419,11 +3419,10 @@ export class GameScene {
           p.vx * 0.62 + cos * out,
           p.vy * 0.62 + 1.2 + Math.random() * (1.5 + carve * 6.5 + (p.drifting ? 4 : 0)),
           p.vz * 0.62 - sin * out,
-          // Hard carves throw big clouds that billow and hang, as in the reference.
-          0.16 + Math.random() * 0.3 + carve * 0.45,
-          0.4 + Math.random() * 0.7 + carve * 0.5,
+          0.16 + Math.random() * 0.3 + carve * 0.22,
+          0.4 + Math.random() * 0.7,
           0.55,
-          3.4 + carve * 2.2,
+          3.4,
           1.1,
         );
       }
