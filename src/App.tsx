@@ -38,6 +38,7 @@ import './ui/steep.css';
 import './ui/daily.css';
 import './ui/dive.css';
 import './ui/rewind.css';
+import './ui/layout.css';
 
 type Button = Parameters<GameScene['press']>[0];
 
