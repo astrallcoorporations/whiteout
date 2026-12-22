@@ -209,7 +209,7 @@ export function mountainRing(uniforms: SkyUniforms): THREE.Mesh {
           c += glow * embers * smoothstep(0.35, 0.0, abs(m.y)) * 0.06;
           // Distance haze, thick in the valley and thin at the summits.
           float far = length(w.xz);
-          float mist = mix(0.94, 0.34, smoothstep(-110.0, 120.0, w.y)) + (far - 540.0) * 0.0009;
+          float mist = mix(0.9, 0.2, smoothstep(-110.0, 110.0, w.y)) + (far - 540.0) * 0.0006;
           // The air between here and there glows warm toward the sun and cools away from it, like the fog nearby.
           float toward = pow(max(dot(normalize(w), sun), 0.0), 4.0);
           vec3 air = mix(haze * vec3(0.94, 0.98, 1.05), haze * vec3(1.05, 1.0, 0.92) + warm * 0.16 * (1.0 - aurora), toward);
@@ -264,7 +264,7 @@ export function mistRings(uniforms: SkyUniforms, phone: boolean): THREE.Group {
             float h = (w.y - bottom) / (top - bottom);
             // Thick and flat-topped low down, wisps higher up.
             float body = smoothstep(0.0, 0.18, h) * (1.0 - smoothstep(0.35 + n * 0.45, 0.95, h));
-            float a = body * smoothstep(0.28, 0.72, n) * 0.62;
+            float a = body * smoothstep(0.28, 0.72, n) * 0.4;
             if (a < 0.004) discard;
             float toward = max(dot(dir, sun), 0.0);
             vec3 warm = mix(vec3(1.25, 0.95, 0.72), vec3(0.45, 0.6, 1.0), aurora);

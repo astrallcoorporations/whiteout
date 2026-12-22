@@ -11,6 +11,8 @@ const LensShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
     ice: { value: null as THREE.Texture | null },
+    /** Light path only: what shines brighter than lit snow, at a quarter of the size. */
+    bright: { value: null as THREE.Texture | null },
     blur: { value: 0 },
     rush: { value: 0 },
     golden: { value: 0 },
@@ -26,7 +28,7 @@ const LensShader = {
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform sampler2D ice;
+    uniform sampler2D tDiffuse; uniform sampler2D ice; uniform sampler2D bright;
     uniform float blur, rush, golden, amber, frost, rage, danger, focus, flash, time;
     uniform vec3 sun; uniform vec3 sunColor;
     varying vec2 vUv;
@@ -95,8 +97,12 @@ const LensShader = {
         vec2 at = vUv + stepTo * hash(gl_FragCoord.xy + time);
         for (int i = 0; i < 3; i++) {
           vec2 s = clamp(at, 0.002, 0.998);
-          vec3 c = grab(s);
-          shafts += smoothstep(BRIGHT.x, BRIGHT.y, dot(c, vec3(0.34, 0.33, 0.33))) * (1.0 - float(i) * 0.23) * 1.6;
+          #ifdef LITE
+            float shine = texture2D(bright, s).a;
+          #else
+            float shine = smoothstep(BRIGHT.x, BRIGHT.y, dot(grab(s), vec3(0.34, 0.33, 0.33)));
+          #endif
+          shafts += shine * (1.0 - float(i) * 0.23) * 1.6;
           at += stepTo;
         }
         float reach = length(toSun * vec2(aspect, 1.0));
@@ -125,12 +131,21 @@ const LensShader = {
       // Glow: anything brighter than lit snow spills into what is next to it.
       vec3 glowSum = vec3(0.0);
       float tall = dFdx(vUv.x) > 0.0 ? abs(dFdy(vUv.y) / dFdx(vUv.x)) : 1.6;
+      #ifdef LITE
+      // The small buffer is soft already, so a few fixed taps do, with no grain.
+      for (int i = 0; i < 5; i++) {
+        float ga = float(i) * 2.39996;
+        float gr = 0.005 + 0.009 * float(i);
+        glowSum += texture2D(bright, clamp(vUv + vec2(cos(ga), sin(ga) * tall) * gr, 0.001, 0.999)).rgb * 0.8;
+      }
+      #else
       for (int i = 0; i < 4; i++) {
         float ga = (float(i) + hash(gl_FragCoord.xy + time) * 0.8) * 2.39996;
         float gr = 0.007 + 0.012 * float(i);
         vec3 g = grab(clamp(vUv + vec2(cos(ga), sin(ga) * tall) * gr, 0.001, 0.999));
         glowSum += min(g, vec3(1.6)) * smoothstep(BRIGHT.x, BRIGHT.y, dot(g, vec3(0.34, 0.33, 0.33)));
       }
+      #endif
       col += glowSum * vec3(1.06, 0.98, 0.86) * 0.05;
 
       // Grade: heavy contrast, steel-blue shadows under amber light, and a little film grain.
@@ -190,6 +205,20 @@ const LensShader = {
     }`,
 };
 
+/** Four soft samples cover every pixel of the picture. Colour that glows, and how much of it, in alpha. */
+const BrightShader = {
+  vertexShader: LensShader.vertexShader,
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform vec2 texel; varying vec2 vUv;
+    void main(){
+      vec3 c = vec3(0.0);
+      for (int i = 0; i < 4; i++) c += min(texture2D(tDiffuse, vUv + texel * vec2(i < 2 ? -1.0 : 1.0, mod(float(i), 2.0) * 2.0 - 1.0)).rgb, vec3(8.0));
+      c *= 0.25;
+      float a = smoothstep(1.05, 2.1, dot(c, vec3(0.34, 0.33, 0.33)));
+      gl_FragColor = vec4(min(c, vec3(1.6)) * a, a);
+    }`,
+};
+
 const Scrub = {
   uniforms: { tDiffuse: { value: null as THREE.Texture | null } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
@@ -228,6 +257,8 @@ export class Post {
   private bloom: UnrealBloomPass | null = null;
   private target: THREE.WebGLRenderTarget | null = null;
   private quad: FullScreenQuad | null = null;
+  private small: THREE.WebGLRenderTarget | null = null;
+  private sift: FullScreenQuad | null = null;
   private uniforms: Record<string, THREE.IUniform>;
   private iceTexture: THREE.CanvasTexture;
 
@@ -248,6 +279,11 @@ export class Post {
       this.uniforms = material.uniforms;
       this.uniforms['tDiffuse']!.value = this.target.texture;
       this.quad = new FullScreenQuad(material);
+      this.small = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+      this.sift = new FullScreenQuad(
+        new THREE.ShaderMaterial({ ...BrightShader, uniforms: { tDiffuse: { value: this.target.texture }, texel: { value: new THREE.Vector2() } }, depthTest: false, depthWrite: false }),
+      );
+      this.uniforms['bright']!.value = this.small.texture;
     } else {
       const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
       this.composer = new EffectComposer(renderer, target);
@@ -269,6 +305,9 @@ export class Post {
   resize(w: number, h: number) {
     this.composer?.setSize(w, h);
     this.target?.setSize(w, h);
+    if (!this.sift) return;
+    this.small!.setSize(Math.max(1, w >> 2), Math.max(1, h >> 2));
+    ((this.sift.material as THREE.ShaderMaterial).uniforms['texel']!.value as THREE.Vector2).set(1 / w, 1 / h);
   }
 
   render(state: LensState) {
@@ -279,6 +318,8 @@ export class Post {
     }
     this.renderer.setRenderTarget(this.target);
     this.renderer.render(this.scene, this.camera);
+    this.renderer.setRenderTarget(this.small);
+    this.sift!.render(this.renderer);
     this.renderer.setRenderTarget(null);
     this.quad!.render(this.renderer);
   }
@@ -287,9 +328,10 @@ export class Post {
     this.bloom?.dispose();
     this.composer?.dispose();
     this.target?.dispose();
-    if (this.quad) {
-      (this.quad.material as THREE.Material).dispose();
-      this.quad.dispose();
+    this.small?.dispose();
+    for (const quad of [this.quad, this.sift]) {
+      (quad?.material as THREE.Material | undefined)?.dispose();
+      quad?.dispose();
     }
     this.iceTexture.dispose();
   }

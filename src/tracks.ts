@@ -194,7 +194,14 @@ function twistIndex(day: number): number {
   return i === of(day - 1) ? (i + 1) % TWISTS.length : i;
 }
 
-export const TODAY: Track = dailyTrack(dayNumber());
+export let TODAY: Track = dailyTrack(dayNumber());
+
+/** The day turns over at midnight UTC, even for somebody who never closes the game. True when it just did. */
+export function newDay(): boolean {
+  if (TODAY.id === `daily-${dayNumber()}`) return false;
+  TODAY = dailyTrack(dayNumber());
+  return true;
+}
 
 /** No snow under you at all: off the edge and down through the rings. */
 export const GLIDE: Track = {

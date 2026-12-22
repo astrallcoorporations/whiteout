@@ -72,6 +72,11 @@ export class Powder {
     this.mesh.renderOrder = 3;
   }
 
+  dispose() {
+    this.mesh.geometry.dispose();
+    (this.mesh.material as THREE.Material).dispose();
+  }
+
   resize(height: number, fov: number) {
     this.scale.value = height / (2 * Math.tan((fov * Math.PI) / 360));
   }

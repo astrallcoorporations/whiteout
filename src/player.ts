@@ -46,7 +46,7 @@ export async function loadName(): Promise<string | null> {
   let raw: string | null = null;
   try {
     // Never hold the menu up for long: if storage does not answer, ask for a name.
-    raw = await Promise.race([RundotGameAPI.appStorage.getItem(KEY), new Promise<null>((r) => setTimeout(() => r(null), 3000))]);
+    raw = await Promise.race([RundotGameAPI.appStorage.getItem(KEY), new Promise<null>((r) => setTimeout(() => r(null), 7000))]);
   } catch {
     /* not saved anywhere yet */
   }

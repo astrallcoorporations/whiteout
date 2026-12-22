@@ -151,7 +151,7 @@ export function onRecording(fn: () => void): () => void {
 if (typeof window !== 'undefined') {
   let typed = '';
   window.addEventListener('keydown', (e) => {
-    if (e.key.length !== 1) return;
+    if (e.key.length !== 1 || e.target instanceof HTMLInputElement) return;
     typed = (typed + e.key.toLowerCase()).slice(-6);
     if (typed === 'hexrec') {
       typed = '';

@@ -168,7 +168,9 @@ export const isRace = () => course.length !== Infinity;
 /** Switch mountains. Everything below is a pure function of the course, so only caches need clearing. */
 export function setCourse(next: Course): void {
   course = next;
-  for (const cache of [ramps, crevasses, chunks, golds, plans, chasms]) cache.clear();
+  for (const cache of [ramps, crevasses, chunks, golds, plans, chasms, types]) cache.clear();
+  centres = null;
+  row.s = laneFor = NaN;
   risen.clear();
 }
 
@@ -213,10 +215,30 @@ export function peakShape(x: number, s: number): number {
 }
 
 /** Long sweepers with tighter S-bends on top. */
+type ByType = Partial<Record<Section['type'], Section[]>>;
+const indexes = new WeakMap<Section[], ByType>();
+let lastList: Section[] | null = null;
+let lastIndex: ByType = {};
+
+/** A course's sections by kind. Physics asks thousands of times a second, mostly about kinds that are nowhere near. */
+function byType(list: Section[]): ByType {
+  if (list === lastList) return lastIndex;
+  let index = indexes.get(list);
+  if (!index) {
+    index = {};
+    for (const x of list) (index[x.type] ??= []).push(x);
+    indexes.set(list, index);
+  }
+  lastList = list;
+  lastIndex = index;
+  return index;
+}
+
 /** Sections of one kind that touch `s`, give or take a margin. */
 export function sectionAt(type: Section['type'], s: number, before = 0, after = before, on: Course = course): Section | null {
   if (on.length !== Infinity) {
-    for (const x of on.sections) if (x.type === type && s > x.s - before && s < x.s + x.len + after) return x;
+    const list = byType(on.sections)[type];
+    if (list) for (const x of list) if (s > x.s - before && s < x.s + x.len + after) return x;
     return null;
   }
   for (const x of ACT_SECTIONS) {
@@ -423,7 +445,29 @@ export function ridgeShape(x: number, s: number): number {
 /** Where the gold lane of a split runs, measured from the middle. */
 const LANE = 9;
 
+/** The middle of a race course every metre, from CENTRE_FROM. Worked out once: everything on the mountain hangs off it. */
+let centres: Float64Array | null = null;
+const CENTRE_FROM = -80;
+
 export function trackCenter(s: number, on: Course = course): number {
+  if (on !== course || course.length === Infinity) return centreAt(s, on);
+  if (!centres) {
+    centres = new Float64Array(Math.ceil(course.length) + 600 - CENTRE_FROM);
+    for (let i = 0; i < centres.length; i++) centres[i] = centreAt(i + CENTRE_FROM, course);
+  }
+  const at = s - CENTRE_FROM;
+  const i = Math.floor(at);
+  if (!(i >= 1 && i < centres.length - 2)) return centreAt(s, course);
+  // A smooth curve through the four nearest, so slopes and banking have no corners.
+  const t = at - i;
+  const a = centres[i - 1]!;
+  const b = centres[i]!;
+  const c = centres[i + 1]!;
+  const d = centres[i + 2]!;
+  return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
+}
+
+function centreAt(s: number, on: Course): number {
   const p = on.seed * 1.9;
   // Long sweeps that carry the run from one side of the mountain to the other, with tighter wiggles on top.
   // The endless run keeps its gentler weave, because its hidden lanes are cut to fit it.
@@ -464,7 +508,15 @@ function banking(s: number): number {
 
 export const featureStart = (id: number) => FIRST_FEATURE + id * FEATURE_SPACING;
 
+const types = new Map<number, FeatureType>();
+
 export function featureType(id: number): FeatureType {
+  let type = types.get(id);
+  if (type === undefined) types.set(id, (type = pickFeature(id)));
+  return type;
+}
+
+function pickFeature(id: number): FeatureType {
   const start = featureStart(id);
   // Leave a clean run to the line.
   if (start + 60 > course.length) return 'none';
@@ -598,22 +650,39 @@ export function rimHeight(x: number, z: number): number {
   return lane ? Math.min(snow, laneShape(lane, x)) : snow;
 }
 
+/** Everything about one line across the mountain that is the same all the way along it. */
+const row = { s: NaN, centre: 0, calm: 1, y: 0, tilt: 0, half: 0, cliffL: 0, cliffR: 0, lane: null as ReturnType<typeof routeAt> };
+
+function rowAt(s: number) {
+  if (row.s === s) return row;
+  const ease = smooth(0, 80, s);
+  // A frozen lake lies flat: no rollers, no banking, and the cliffs stand back from its shores.
+  const calm = 1 - lakeAt(s);
+  row.centre = trackCenter(s);
+  row.calm = calm;
+  row.y = -0.34 * s - fallen(s) + lakeLift(s) + (1.4 * Math.sin(s / 19) + 6 * Math.sin(s / 70)) * ease * calm;
+  row.tilt = banking(s) * ease * calm;
+  row.half = halfAt(s);
+  row.cliffL = cliffAt(s, -1) * calm;
+  row.cliffR = cliffAt(s, 1) * calm;
+  row.lane = routeAt(s);
+  row.s = s;
+  return row;
+}
+
 /** The mountain before any secret lane is cut into it. */
 function snowHeight(x: number, z: number): number {
   const s = -z;
-  const ease = smooth(0, 80, s);
-  const off = x - trackCenter(s);
-  // A frozen lake lies flat: no rollers, no banking, and the cliffs stand back from its shores.
-  const calm = 1 - lakeAt(s);
-  let y = -0.34 * s - fallen(s) + lakeLift(s) + (1.4 * Math.sin(s / 19) + 6 * Math.sin(s / 70)) * ease * calm;
-  y += banking(s) * Math.max(-26, Math.min(26, off)) * ease * calm;
-  const e = Math.max(0, Math.abs(off) - halfAt(s));
+  const r = rowAt(s);
+  const off = x - r.centre;
+  let y = r.y + r.tilt * Math.max(-26, Math.min(26, off));
+  const e = Math.max(0, Math.abs(off) - r.half);
   // A hidden lane is groomed flat through the bank, and brings its own walls, rocks and drops.
-  const lane = routeAt(s);
+  const lane = r.lane;
   const keep = lane ? 1 - laneMask(x, s, lane) : 1;
   let bank = e < 14 ? e * e * 0.035 : 6.86 + (e - 14) * 0.98;
   if (e > 6) {
-    const cliff = cliffAt(s, off > 0 ? 1 : -1) * calm;
+    const cliff = off > 0 ? r.cliffR : r.cliffL;
     if (cliff > 0) bank += cliff * (17 * smooth(6, 13, e) + 3 * smooth(8, 18, e) * Math.sin(s / 7) * Math.sin(x / 5));
   }
   y += bank * keep;
@@ -761,7 +830,18 @@ export function secretPlan(x: Section): SecretPlan {
 }
 
 /** The secret lane at `s`, if one runs there. */
+let laneFor = NaN;
+let laneFound: LaneAt | null = null;
+
 export function secretAt(s: number): LaneAt | null {
+  if (s !== laneFor) {
+    laneFound = findSecret(s);
+    laneFor = s;
+  }
+  return laneFound;
+}
+
+function findSecret(s: number): LaneAt | null {
   if (!isRace()) return null;
   const x = sectionAt('secret', s);
   if (!x) return null;

@@ -28,7 +28,7 @@ export interface Snap {
   letters: number;
 }
 
-const copy = (v: unknown): unknown => (v instanceof Set ? new Set(v) : v instanceof Map ? new Map(v) : Array.isArray(v) ? v.slice() : v);
+const copy = (v: unknown): unknown => (v instanceof Set ? new Set(v) : v instanceof Map ? new Map(v) : Array.isArray(v) ? v.slice() : v && Object.getPrototypeOf(v) === Object.prototype ? { ...v } : v);
 
 /** Everything the skier is, as plain values. Sets and lists are copied so later riding cannot change them. */
 function freeze(p: SkiPhysics): State {

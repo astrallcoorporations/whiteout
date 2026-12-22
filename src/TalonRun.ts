@@ -57,6 +57,14 @@ export class TalonRun {
     if (this.phase === 'called') this.phase = 'idle';
   }
 
+  /** Back on your feet, or back in time. Whatever was going on with the eagle is over, and chasms still ahead get it again. */
+  recover(s: number) {
+    this.phase = 'idle';
+    this.chasm = null;
+    this.perfect = this.reached = false;
+    for (const at of this.seen) if (at > s) this.seen.delete(at);
+  }
+
   reset() {
     this.chasm = null;
     this.phase = 'idle';
@@ -80,6 +88,8 @@ export class TalonRun {
     const wide = this.wide ? 1.6 : 1;
     this.perfect = d > -PERFECT_FROM * wide && d < PERFECT_TO * wide;
     me.grab(Math.max(TOW_FLOOR, me.speed + (this.perfect ? PERFECT_GAIN : TOW_GAIN)));
+    // On a cable car there is nothing free to grab with.
+    if (!me.towed) return false;
     this.phase = 'towing';
     out.push({ type: 'grab', chasm: this.chasm!, perfect: this.perfect });
     return true;
@@ -117,7 +127,7 @@ export class TalonRun {
       return out;
     }
     if (this.phase === 'towing') {
-      if (me.dead) {
+      if (me.dead || !me.towed) {
         this.phase = 'idle';
         return out;
       }

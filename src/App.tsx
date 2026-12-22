@@ -6,7 +6,7 @@ import { readBoard, type Ranking } from './ranking';
 import { HoldButton } from './ui/HoldButton';
 import { HudView } from './ui/HudView';
 import { EndlessMap, MiniMap } from './ui/MiniMap';
-import { GLIDE, HUNT, TODAY, TRACKS, nextTrack, sleighOpen, trackById, unlocked, type Career } from './tracks';
+import { GLIDE, HUNT, TODAY, TRACKS, newDay, nextTrack, sleighOpen, trackById, unlocked, type Career } from './tracks';
 import { HomeScreen } from './ui/Home';
 import { NameScreen } from './ui/NameScreen';
 import { loadName, saveName, suggestName } from './player';
@@ -297,7 +297,9 @@ function App() {
   const toMenu = useCallback(() => {
     gameRef.current?.leaveOnline();
     setOnline(false);
-    const here = gameRef.current?.courseId() ?? '';
+    const last = gameRef.current?.courseId() ?? '';
+    // Midnight may have passed since the page opened: yesterday's daily track is over.
+    const here = newDay() && last.startsWith('daily-') ? TODAY.id : last;
     choose(TRACKS.some((t) => t.id === here) ? nextTrack(careerRef.current).id : here);
   }, [choose]);
   const changeRide = useCallback((next: Ride) => {

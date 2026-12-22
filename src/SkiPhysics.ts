@@ -1154,7 +1154,9 @@ export class SkiPhysics {
       events.push({ type: 'takeoff' });
     }
     if (this.dead) return events;
-    if (!this.grounded && !this.bossFlight && this.surf <= 0) this.bossTakeoff(events);
+    // However the last one came down, it is over once you are on the snow.
+    if (this.grounded) this.bossFlight = null;
+    else if (!this.bossFlight && this.surf <= 0) this.bossTakeoff(events);
     this.surfStep(dt, events);
     this.tunnelWalls();
     this.laneWalls();
@@ -1641,7 +1643,8 @@ export class SkiPhysics {
       else if (this.move && this.moveAt < 0.6 && this.rageTime <= 0) events.push(this.kill('landing'));
       else if (air > 0.2) events.push({ type: 'touch', impact });
       this.bossFlight = null;
-      if (boss && !this.dead) this.bossLand(events);
+      // Rolling over the lip is not a jump.
+      if (boss && !this.dead && air > RATED_AIR) this.bossLand(events);
     }
   }
 

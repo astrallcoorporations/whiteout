@@ -14,7 +14,7 @@ export interface DailyState {
 const KEY = 'daily-challenge';
 
 /** The day number today's track was built for. */
-export const TODAY_DAY = Number(TODAY.id.slice('daily-'.length));
+export const todayDay = (): number => Number(TODAY.id.slice('daily-'.length));
 
 /** The streak as it stands now: one missed day and it is gone. */
 export const liveStreak = (s: DailyState, today = dayNumber()): number => (s.last >= today - 1 ? s.streak : 0);
@@ -43,7 +43,7 @@ export class Daily {
   }
 
   /** Today's track reached the line. True when that added a day to the streak. */
-  finished(day = TODAY_DAY): boolean {
+  finished(day = todayDay()): boolean {
     if (this.state.last >= day) return false;
     const streak = this.state.last === day - 1 ? this.state.streak + 1 : 1;
     this.state = { streak, longest: Math.max(this.state.longest, streak), last: day };

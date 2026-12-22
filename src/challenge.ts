@@ -149,7 +149,7 @@ export function readChallenge(params: Record<string, string> | null | undefined)
   const time = Number(params['time']) / 1000;
   const ride: Ride = params['ride'] === 'sledge' ? 'sledge' : 'skis';
   let data = unpackGhost(params['ghost'] ?? '');
-  if (!track || !data || !Number.isFinite(time) || time < track.pace[0] * 0.62 || time > 600)
+  if (!track || !data || data.length < FIELDS * 2 || !Number.isFinite(time) || time < track.pace[0] * 0.62 || time > 600)
     return null;
   const every = Number(params['every'] ?? 1);
   if (every !== 1) {
@@ -246,7 +246,8 @@ export async function shareChallenge(c: Challenge, trackName: string): Promise<S
   if (onRun()) {
     try {
       await RundotGameAPI.social.shareLinkAsync({
-        shareParams: paramsOf(c),
+        // RUN wants these under about 100 KB. A very long run goes thinned out, like the links outside RUN.
+        shareParams: paramsOf(c, c.run.data.length / FIELDS > 1500 ? LINK_EVERY : 1),
         metadata: { title, description: text },
         slug: 'beat-my-time',
       });

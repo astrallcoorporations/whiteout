@@ -1,4 +1,4 @@
-import { TODAY_DAY, liveStreak, type DailyState } from '../daily';
+import { todayDay, liveStreak, type DailyState } from '../daily';
 import type { Ranking } from '../ranking';
 import { TODAY, clock, hoursLeft } from '../tracks';
 import { pick } from './Home';
@@ -17,7 +17,7 @@ interface DailyCardProps {
 /** Today's challenge at the top of the menu: one tap shows it, a second races it. */
 export function DailyCard({ on, best, daily, board, onOpen, onPlay }: DailyCardProps) {
   const streak = daily ? liveStreak(daily) : 0;
-  const done = daily !== null && daily.last >= TODAY_DAY;
+  const done = daily !== null && daily.last >= todayDay();
   const facts = [
     best !== null ? `Best ${clock(best)}` : 'Not raced yet',
     board?.rank ? `#${board.rank.toLocaleString()} of ${board.total.toLocaleString()}` : null,

@@ -492,12 +492,15 @@ export class GameScene {
     if (this.world) {
       this.scene.remove(this.world.group, this.slideView.group, this.powder.mesh);
       this.world.dispose();
+      this.slideView.dispose();
+      this.powder.dispose();
+      this.scene.environment?.dispose();
       this.post.dispose();
     }
     // Laptops get the close-up snow detail on every setting; only phones skip it.
     this.world = new World(lite, !lite || this.mode !== 'phone');
     this.slideView = new AvalancheView(lite);
-    this.powder = new Powder(lite ? 1300 : 2600);
+    this.powder = new Powder(lite ? 900 : 2600);
     this.powder.density = lite ? 0.55 : 1;
     if (this.dust) {
       this.scene.remove(this.dust.mesh);
@@ -588,6 +591,17 @@ export class GameScene {
   }
 
   /** Pick a track (or 'outrun') and show its mountain behind the menu. */
+  /** The course has changed but the mountain has not been rebuilt for it yet. */
+  private worldDue = false;
+
+  private buildWorld() {
+    this.worldDue = false;
+    this.world.refresh();
+    this.scene.environment?.dispose();
+    this.scene.environment = this.world.environment(this.renderer);
+    this.advance(0);
+  }
+
   select(id: string): void {
     if (this.state === 'playing') return;
     if (this.challenge && this.challenge.run.id !== id) this.challenge = null;
@@ -596,12 +610,9 @@ export class GameScene {
       setCourse(next);
       this.ghost = null;
       // Rebuilding the mountain takes a moment. Let the tap show on screen first, then do it.
+      this.worldDue = true;
       this.afterPaint('world', () => {
-        if (course !== next) return;
-        this.world.refresh();
-        this.scene.environment?.dispose();
-        this.scene.environment = this.world.environment(this.renderer);
-        this.advance(0);
+        if (course === next && this.worldDue) this.buildWorld();
       });
     }
     if (isRace() && this.ghost?.id !== id) {
@@ -1006,6 +1017,8 @@ export class GameScene {
     if (this.state !== 'ready' && this.state !== 'gameover') return;
     if (this.holdMenu && this.state === 'ready') return;
     if (this.online && !this.online.racing) return;
+    // Started before the new mountain was up, as online races do. Better now, behind the cut, than in the countdown.
+    if (this.worldDue) this.buildWorld();
     this.audio.unlock();
     const fromMenu = this.state === 'ready';
     this.toGate();
@@ -1144,6 +1157,7 @@ export class GameScene {
       this.world.show(id);
       this.shattered.delete(id);
     }
+    this.talons.recover(me.distance);
     this.letters = r.to.letters;
     // Back up the hill is not stuck.
     this.headway = { best: me.distance, since: 0 };
@@ -1865,7 +1879,7 @@ export class GameScene {
     // Still swinging from the talons behind the results.
     if (this.state === 'gameover' && this.models[0]!.hold) for (let t = Math.min(dt, 0.05); t > 0; t -= STEP) this.models[0]!.stepRagdoll(STEP);
     this.placeSkiers(gameDt);
-    this.placeEagle(this.skier.dead ? dt : gameDt);
+    this.placeEagle(this.rewinding ? 0 : this.skier.dead ? dt : gameDt);
     if (course.hunt) this.hunt.draw(this.eagle, this.time);
     this.spray(gameDt);
     this.placeCamera(dt);
@@ -2221,7 +2235,7 @@ export class GameScene {
 
   /** Eagle chase: the talons reach the snow. Hand back who they caught, if anyone. */
   private strikeAt(at: THREE.Vector3): Skier | null {
-    if (!course.hunt || this.state !== 'playing' || this.sinceFinish >= 0) return null;
+    if (!course.hunt || this.state !== 'playing' || this.sinceFinish >= 0 || this.rewinding) return null;
     const me = this.skier;
     const strike = this.hunt.judge(me, at);
     if (strike.caught) {
@@ -2476,6 +2490,7 @@ export class GameScene {
     // However far the mountain threw you down the hill, you keep.
     const flown = Math.max(8, Math.min(150, -this.models[0]!.centre.z - me.distance));
     me.getUp(Math.min(room, this.slide.active ? Math.max(FAR_AHEAD, flown) : flown));
+    this.talons.recover(me.distance);
     this.eagle.release(me.speed);
     this.slide.fallBack(me.distance);
     this.models[0]!.reset();
@@ -2952,6 +2967,7 @@ export class GameScene {
       case 'curtain':
         if (e.broke) {
           this.world.hide(`curtain:${e.s}`);
+          this.shattered.add(`curtain:${e.s}`);
           this.debris.burst(new THREE.Vector3(me.x, me.y + 1.6, me.z - 1), new THREE.Vector3(me.vx * 0.8, 5, me.vz * 0.8), [0xbfefff, 0x7fe3ff, 0xffffff], 46);
           this.powder.burst(new THREE.Vector3(me.x, me.y + 1, me.z), 30, 9, 0.6, new THREE.Vector3(me.vx * 0.5, 2, me.vz * 0.5));
           this.audio.smash();
@@ -3357,7 +3373,12 @@ export class GameScene {
       me.setFirstPerson(this.firstPerson && this.cine.left <= 0 && this.state === 'playing' && this.cinematic <= 0 && this.intro <= 0 && this.sinceFinish < 0);
     } else this.thrown = Math.max(this.thrown, me.centre.distanceTo(this.crashFrom));
     this.rivals.forEach((r, i) => {
-      this.models[i + 1]!.group.visible = !r.away;
+      const model = this.models[i + 1]!;
+      const gap = r.skier.distance - p.distance;
+      const racing = this.state === 'playing' && !p.dead;
+      // Out of sight up the hill, or a speck down it.
+      model.group.visible = !r.away && (!racing || (gap > -110 && gap < 330));
+      model.castShadows(!racing || Math.abs(gap) < 42);
       if (r.away) r.skier.z = 400;
       else if (this.state === 'ready' && this.online) {
         r.skier.x = p.x - (i + 1) * this.lineup(this.camera.aspect > 1 ? 6.4 : 9);

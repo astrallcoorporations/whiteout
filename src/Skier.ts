@@ -518,6 +518,17 @@ export class Skier {
   }
 
   /** Change into another outfit. */
+  private shaded = true;
+  /** Far off, nobody can see a shadow this small. Drawing it costs as much as drawing the skier again. */
+  castShadows(on: boolean) {
+    if (on === this.shaded) return;
+    this.shaded = on;
+    this.group.traverse((x) => {
+      if (!on && x.castShadow) x.userData['casts'] = true;
+      if (x.userData['casts']) x.castShadow = on;
+    });
+  }
+
   wear(o: Outfit) {
     if (this.canopy && (o.jacket !== this.outfit.jacket || o.trim !== this.outfit.trim)) this.foldCanopy();
     this.outfit = o;

@@ -477,7 +477,10 @@ export class World {
   update(eye: THREE.Vector3, _dt: number, time: number): void {
     const s = -eye.z;
     const here = Math.floor(s / CHUNK_LEN);
-    if (here !== this.here) {
+    // Riding on, one chunk comes into view at a time, far off. Then each frame does one job, so none of them stalls.
+    const moved = here !== this.here;
+    const leap = moved && !(Math.abs(here - this.here) <= 1);
+    if (moved) {
       this.here = here;
       this.dirty = true;
       for (let c = here - BEHIND; c <= here + AHEAD; c++) {
@@ -487,13 +490,14 @@ export class World {
         slot.mesh.renderOrder = c - here + BEHIND;
       }
       this.streamStructures(s);
+      if (leap) this.buildQueued(Infinity);
       const { snow, rock } = paletteOf(zoneAt(s));
       this.range.place((here - BEHIND) * CHUNK_LEN, snow, rock);
     }
-    if (this.dirty) {
+    if (this.dirty && (!moved || leap)) {
       this.dirty = false;
       this.fillPools();
-    }
+    } else if (!moved) this.buildQueued(1);
     this.placeTower(s);
     this.moveGondolas(s, time);
     this.look(s);
@@ -631,11 +635,12 @@ export class World {
     // One border row and column on each side, so normals match across chunks.
     const row = (i: number) => (chunk + i / ROWS) * CHUNK_LEN;
     const centres: number[] = [];
+    const offs = Array.from({ length: cols + 3 }, (_, j) => this.offset(j - 1));
     for (let i = -1; i <= ROWS + 1; i++) {
       const s = row(i);
       const centre = trackCenter(s);
       centres.push(centre);
-      for (let j = -1; j <= cols + 1; j++) heights[(i + 1) * wide + j + 1] = baseHeight(centre + this.offset(j), -s);
+      for (let j = -1; j <= cols + 1; j++) heights[(i + 1) * wide + j + 1] = baseHeight(centre + offs[j + 1]!, -s);
     }
 
     const n = new THREE.Vector3();
@@ -650,8 +655,10 @@ export class World {
       const cave = tunnelAt(s) ? 1 : 0;
       const lane = routeAt(s);
       const secret = secretAt(s);
+      const half = halfAt(s);
+      const lake = lakeShore(s);
       for (let j = 0; j <= cols; j++, k++) {
-        const off = this.offset(j);
+        const off = offs[j + 1]!;
         const x = centre + off;
         const o = (i + 1) * wide + j + 1;
         const y = heights[o]!;
@@ -659,7 +666,7 @@ export class World {
         pos[k * 3 + 1] = y;
         pos[k * 3 + 2] = -s;
 
-        const gx = (heights[o + 1]! - heights[o - 1]!) / (this.offset(j + 1) - this.offset(j - 1));
+        const gx = (heights[o + 1]! - heights[o - 1]!) / (offs[j + 2]! - offs[j]!);
         // Rows shift sideways with the run, so take that back out of the downhill slope.
         const bend = centres[i + 2]! - centres[i]!;
         const gs = (heights[o + wide]! - heights[o - wide]! - gx * bend) / (2 * CREVASSE_WALL);
@@ -678,9 +685,8 @@ export class World {
           g = 0.38 * band;
           b = 0.78 * band;
         } else {
-          const run = Math.abs(off) < halfAt(s) || (lane && laneMask(x, s, lane) > 0.6) || (secret !== null && secret.w > 0.2 && Math.abs(x - secret.x) < SECRET_HALF) ? 1 : 0;
+          const run = Math.abs(off) < half || (lane && laneMask(x, s, lane) > 0.6) || (secret !== null && secret.w > 0.2 && Math.abs(x - secret.x) < SECRET_HALF) ? 1 : 0;
           // Under a frozen lake the snow goes icy blue, so the shore blends into the ice laid over it.
-          const lake = lakeShore(s);
           const icy = lake > 0 ? 1 - smoothstep(Math.abs(off), lake - 1, lake + 2.5) : 0;
           // The run itself keeps its snow however steep it gets. Only a sheer cliff shows rock.
           const bare = smoothstep((run ? 0.4 : 0.74) - n.y, 0, 0.14);
@@ -773,17 +779,31 @@ export class World {
     for (const pool of this.pools) pool.end();
   }
 
-  /** Build what has come into view and drop what has gone. Runs once per chunk travelled. */
+  /** Scenery that has come into view and still has to be built, nearest first. */
+  private queue = new Map<string, () => void>();
+
+  private buildQueued(most: number) {
+    for (const [key, make] of this.queue) {
+      if (most-- <= 0) return;
+      this.queue.delete(key);
+      make();
+    }
+  }
+
+  /** Line up what has come into view and drop what has gone. Runs once per chunk travelled. */
   private streamStructures(s: number) {
     const from = s - BEHIND * CHUNK_LEN - 40;
     const to = s + VIEW + 60;
     const wanted = new Set<string>();
     const want = (key: string, make: () => THREE.Group | null) => {
       wanted.add(key);
-      if (this.features.has(key)) return;
-      const g = make() ?? new THREE.Group();
-      this.features.set(key, g);
-      this.group.add(g);
+      if (this.features.has(key) || this.queue.has(key)) return;
+      this.queue.set(key, () => {
+        const g = make() ?? new THREE.Group();
+        g.visible = !this.hidden.has(key);
+        this.features.set(key, g);
+        this.group.add(g);
+      });
     };
     for (let id = Math.max(0, Math.floor((from - featureStart(0)) / (featureStart(1) - featureStart(0))) - 1); featureStart(id) - 30 < to; id++) {
       want(`f${id}`, () => buildFeature(id, this.mats));
@@ -808,7 +828,6 @@ export class World {
       // A secret lane's cracked-ice pane is its own piece, so it can shatter and stay gone for the rest of the run.
       if (x.type === 'secret') {
         want(`curtain:${x.s}`, () => buildCurtain(x, this.mats));
-        this.features.get(`curtain:${x.s}`)!.visible = !this.hidden.has(`curtain:${x.s}`);
       }
     }
     for (let c = Math.floor(from / CHUNK_LEN); c * CHUNK_LEN < to; c++) want(`pads${c}`, () => buildPads(padsIn(c), this.mats));
@@ -832,12 +851,17 @@ export class World {
         // Nor run a lift through the trees a hidden lane cuts.
         if (routesBetween(start - 40, start + LIFT_LENGTH + 40).length) continue;
         live.add(start);
-        if (this.lifts.has(start)) continue;
-        const lift = buildLift(start, this.mats);
-        this.lifts.set(start, lift);
-        this.group.add(lift.group);
+        const key = `lift${start}`;
+        wanted.add(key);
+        if (this.lifts.has(start) || this.queue.has(key)) continue;
+        this.queue.set(key, () => {
+          const lift = buildLift(start, this.mats);
+          this.lifts.set(start, lift);
+          this.group.add(lift.group);
+        });
       }
     }
+    for (const key of this.queue.keys()) if (!wanted.has(key)) this.queue.delete(key);
     for (const [start, lift] of this.lifts) {
       if (live.has(start)) continue;
       this.drop(lift.group);
@@ -852,6 +876,7 @@ export class World {
     for (const lift of this.lifts.values()) this.drop(lift.group);
     this.features.clear();
     this.lifts.clear();
+    this.queue.clear();
     this.here = NaN;
     this.restore();
     this.look(0);
