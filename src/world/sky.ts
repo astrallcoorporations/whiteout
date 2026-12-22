@@ -147,7 +147,7 @@ export function mountainRing(uniforms: SkyUniforms): THREE.Mesh {
       const jag = 1 - Math.abs(wobble(x * 4 + seed, u * 3, z * 4));
       // Fine teeth along the ridgeline: spires and notches, not rounded hills.
       const teeth = 1 - Math.abs(wobble(x * 9.5 + seed * 3, u * 5, z * 9.5));
-      const tall = peak * (0.2 + 0.95 * Math.pow(Math.max(0, ridge), 2.1) + 0.4 * Math.pow(jag, 1.5) + 0.2 * teeth * u);
+      const tall = peak * (0.2 + 0.95 * Math.pow(Math.max(0, ridge), 2.1) + 0.4 * Math.pow(Math.max(0, jag), 1.5) + 0.2 * teeth * u);
       // The slope keeps climbing behind the rider, so the range is taller there.
       const behind = Math.max(0, Math.sin(t)) * 110;
       const r = radius + u * depth + wobble(x * 5, u * 7, z * 5) * 9;

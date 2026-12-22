@@ -40,7 +40,7 @@ export interface MedalTimes {
 export const timed = (track: Track | null): track is Track => !!track && !track.flying && !track.hunt;
 
 /** The skis got about 7% quicker after these times were set, so every target tightens by the same share. */
-export const PACE_SCALE = 0.93;
+export const PACE_SCALE = 1;
 const quicker = (t: number) => Math.round(t * PACE_SCALE * 10) / 10;
 
 export function medalTimes(track: Track | null): MedalTimes | null {

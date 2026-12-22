@@ -54,14 +54,14 @@ import { pickMove, type Move, type TrickWay } from './tricks';
 
 const GRAVITY = 24;
 const STICK = 85; // m/s² the knees can reach down with, to keep the skis on the snow over a roll
-const DRAG = 0.0024;
+const DRAG = 0.003;
 const FRICTION = 0.8;
-const MAX_SPEED = 72;
+const MAX_SPEED = 64;
 const BOOST = 8;
 const GOLD_PUSH = 0.55; // each pickup; a full line outruns the avalanche
 const BRAKE = 17;
 const MIN_BRAKE_SPEED = 7;
-const START_SPEED = 21;
+const START_SPEED = 17;
 const FROST_HEIGHT = 10;
 
 const VALLEY = 32; // metres from the middle of the run you can stray
