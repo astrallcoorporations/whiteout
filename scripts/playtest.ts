@@ -102,7 +102,7 @@ for (const [name, make] of Object.entries(riders)) {
   console.log(`  ${JSON.stringify(n)}`);
 }
 
-for (const sled of [false, true]) {
+for (const sled of process.env.WHY ? [false] : [false, true]) {
 console.log(`\nRACES on ${sled ? 'SLEDGE' : 'SKIS'} (seconds, place, falls)`);
 // One track by id, or all of them.
 for (const track of TRACKS.filter((t) => !process.argv[3] || t.id === process.argv[3])) {
@@ -119,6 +119,7 @@ for (const track of TRACKS.filter((t) => !process.argv[3] || t.id === process.ar
     rivals.forEach((r) => r.reset());
     let t = 0;
     let falls = 0;
+    const why: string[] = [];
     let down = 0;
     while (me.distance < track.length && t < 200) {
       t += DT;
@@ -134,7 +135,12 @@ for (const track of TRACKS.filter((t) => !process.argv[3] || t.id === process.ar
       } else {
         const input = ride(me, t);
         // Everybody but the one who does nothing opens the glider off a cliff.
-        me.step(DT, { ...input, flip: 0, brake: input.brake || (name !== 'holds nothing' && !me.grounded && me.clearance > 34) });
+        for (const e of me.step(DT, { ...input, flip: 0, brake: input.brake || (name !== 'holds nothing' && !me.grounded && me.clearance > 34) })) {
+          if (e.type === 'crash' && process.env.WHY && /average|beginner/.test(name)) {
+            const at = track.sections?.find((x) => me.distance >= x.s - 15 && me.distance < x.s + x.len + 15);
+            why.push(`${name[0]}:${e.reason}@${me.distance | 0}${at ? '/' + at.type : ''}`);
+          }
+        }
         slide.step(DT, me.distance, me.grounded ? 0 : me.clearance, me.surf > 0);
         me.crestReady = slide.under && slide.distance > me.distance + 4;
         if (slide.active && slide.distance > me.distance && !slide.under && me.surf <= 0) me.kill('avalanche');
@@ -143,7 +149,7 @@ for (const track of TRACKS.filter((t) => !process.argv[3] || t.id === process.ar
       rivals.forEach((r, i) => r.step(DT, me.distance, me.speed, -Infinity, paceDistance(t, track.pace[i]!, track.length)));
     }
     const place = 1 + rivals.filter((r) => r.skier.distance >= track.length).length;
-    row.push(`${name} ${t.toFixed(1)}s P${place} x${falls}`);
+    row.push(`${name} ${t.toFixed(1)}s P${place} x${falls}${why.length ? " [" + why.join(" ") + "]" : ""}`);
   }
   console.log(`${track.name.padEnd(14)} ${track.pace.join('/')}  |  ${row.join('  |  ')}`);
 }

@@ -856,6 +856,8 @@ export class Skier {
         if (this.grab === 'tail' && i === 1) to.add(tmpD.set(0.07, 0.05, 0.42));
         else if (this.grab === 'mute' && i === 0) to.copy(this.skis[1]!.position).add(tmpD.set(-0.07, 0.05, -0.3));
         else if (this.grab === 'tuck') to.add(tmpD.set(s * 0.08, 0.05, -0.22));
+        // Safety: reach straight down to the outside edge of your own ski, under the boot.
+        else if (this.grab === 'safety' && i === 1) to.add(tmpD.set(0.08, 0.05, -0.02));
         else to.set(s * 0.72, j.chest.y + 0.2, j.chest.z - 0.02);
         hand.lerp(to, w.grab);
       }

@@ -302,6 +302,28 @@ export type SkiEvent =
 export const wrapAngle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Arcade skiing: real gravity, slope acceleration and ballistic jumps, forgiving steering. */
+/**
+ * How much of a trick's turning is done at `t` (0..1) of its time. The spin carries on at one angular momentum,
+ * so it turns faster as the body folds: stretched out it is about two and a half times slower than tucked.
+ */
+const SPUN = (() => {
+  const n = 64;
+  const smooth = (a: number, b: number, x: number) => {
+    const u = Math.min(1, Math.max(0, (x - a) / (b - a)));
+    return u * u * (3 - 2 * u);
+  };
+  const rate = (t: number) => 1 / (1 + 1.5 * (1 - smooth(0, 0.28, t) * (1 - smooth(0.7, 1, t))));
+  const sum = [0];
+  for (let i = 1; i <= n; i++) sum.push(sum[i - 1]! + rate((i - 0.5) / n) / n);
+  return sum.map((v) => v / sum[n]!);
+})();
+
+function spun(t: number): number {
+  const x = t * (SPUN.length - 1);
+  const i = Math.min(SPUN.length - 2, Math.floor(x));
+  return SPUN[i]! + (SPUN[i + 1]! - SPUN[i]!) * (x - i);
+}
+
 export class SkiPhysics {
   /** Moving obstacles (falling boulders), shared by everyone on the hill. */
   static hazards: Obstacle[] = [];
@@ -798,9 +820,8 @@ export class SkiPhysics {
   get turn(): { spin: number; flip: number; roll: number; board: number } {
     const m = this.move;
     if (!m) return { spin: 0, flip: 0, roll: 0, board: 0 };
-    // Snaps round and eases out, so the landing is spotted early.
-    const t = Math.min(1, this.moveAt / 0.94);
-    const turned = (1 - Math.pow(1 - t * t * (3 - 2 * t), 1.3)) * Math.PI * 2;
+    // A body spins slowly stretched out and fast tucked in. Out of the takeoff, into the tuck, open up to land.
+    const turned = spun(Math.min(1, this.moveAt / 0.94)) * Math.PI * 2;
     return { spin: (m.spin ?? 0) * turned * this.moveSide, flip: (m.flip ?? 0) * turned, roll: (m.roll ?? 0) * turned * this.moveSide, board: (m.board ?? 0) * turned * this.moveSide };
   }
 

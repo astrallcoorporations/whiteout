@@ -1,5 +1,5 @@
 export type TrickWay = 'up' | 'down' | 'left' | 'right' | 'grab' | 'special' | 'any';
-export type TrickPose = 'tuck' | 'tail' | 'mute' | 'spread' | 'daffy' | 'superman' | 'kickflip' | 'nohands';
+export type TrickPose = 'tuck' | 'tail' | 'mute' | 'safety' | 'spread' | 'daffy' | 'superman' | 'kickflip' | 'nohands';
 
 /** One complete trick. It always finishes square, so the only way to spoil it is to run out of sky. */
 export interface Move {
@@ -34,7 +34,12 @@ export const SKI_MOVES: MoveSet = {
   down: [DOUBLE_BACK, BACK, SPREAD],
   left: skiSpins,
   right: skiSpins,
-  grab: [{ name: 'Spread Eagle Hold', time: 1, points: 300, pose: 'spread' }, SPREAD, DAFFY],
+  // A hand on the ski. Each press of grab takes the next one along.
+  grab: [
+    { name: 'Mute Grab', time: 0.9, points: 320, pose: 'mute' },
+    { name: 'Tail Grab', time: 0.75, points: 260, pose: 'tail' },
+    { name: 'Safety Grab', time: 0.55, points: 180, pose: 'safety' },
+  ],
   special: [{ name: 'Cork 1080', time: 1.5, points: 1000, pose: 'mute', spin: 3, flip: 1 }, { name: 'Cork 360', time: 0.85, points: 420, pose: 'tail', spin: 1, flip: 1 }, DAFFY],
   any: [{ name: 'Cork 720', time: 1.25, points: 650, pose: 'mute', spin: 2, flip: 1 }, BACK, SPREAD, DAFFY],
 };
