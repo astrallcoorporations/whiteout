@@ -514,8 +514,8 @@ export class GameScene {
     cam.right = cam.top = reach;
     cam.updateProjectionMatrix();
     // Full quality on a laptop gets crisp, Steep-sharp shadows. The calibration still drops to light if it costs too much.
-    const size = lite ? 1024 : this.mode === 'laptop' ? 4096 : 2048;
-    this.renderer.shadowMap.type = lite ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    const size = this.mode === 'laptop' ? (lite ? 2048 : 4096) : lite ? 1024 : 2048;
+    this.renderer.shadowMap.type = lite && this.mode === 'phone' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this.sun.shadow.mapSize.set(size, size);
     this.sun.shadow.map?.dispose();
     this.sun.shadow.map = null;
@@ -1896,7 +1896,7 @@ export class GameScene {
     this.beacon.update(p.distance, this.time, this.state === 'playing' && !p.dead && this.cine.left <= 0 && this.sinceFinish < 0);
     this.line.update(p.distance, p.speed, this.time, this.state === 'playing' && !p.dead ? this.focusShown : 0);
     const peak = peakNear(p.distance, PEAK_WARNING + 40, 60);
-    this.peakView.update(peak, peak ? (risen.get(peak.s) ?? 0) : 0);
+    this.peakView.update(peak, peak ? (risen.get(peak.s) ?? 0) : 0, this.world.snowMat);
     const riding = this.state === 'playing' && !p.dead;
     const rush = riding ? Math.min(1, Math.max(0, p.speed - 24) / 36 + (p.overdrive > 0 ? 0.35 : 0)) : 0;
     this.snowfall.update(this.time, eye, p, riding ? 0.018 + rush * 0.07 : 0, rush);

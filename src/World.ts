@@ -205,7 +205,7 @@ function snowMaterial(map: THREE.Texture, phone: boolean, rich: boolean, time: {
         #include <normal_fragment_maps>
         normal = normalize(mix(normal, rockBump(smoothNormal, -vViewPosition, cliffLight, 0.9), bareRock));
         #ifdef RICH_SNOW
-          // Wind ripples: low ridges the wind has combed across open powder. Close up only, gone under ski tracks' grain.
+          // Wind ripples: low ridges the wind has combed across the snow. Centimetres high, or they paint stripes on the run.
           {
             vec2 wp = vSnowPos.xz;
             float ripple = sin(dot(wp, vec2(0.83, 0.56)) * 1.9 + cellNoise(wp * 0.09) * 7.0) * 0.5 + 0.5;
@@ -216,7 +216,7 @@ function snowMaterial(map: THREE.Texture, phone: boolean, rich: boolean, time: {
             vec3 rdx = dFdx(vp), rdy = dFdy(vp);
             vec3 rr1 = cross(rdy, normal), rr2 = cross(normal, rdx);
             float rdet = dot(rdx, rr1);
-            float rAmount = 0.55 * (1.0 - smoothstep(12.0, 90.0, length(vp))) * (1.0 - bareRock);
+            float rAmount = 0.06 * (1.0 - smoothstep(12.0, 90.0, length(vp))) * (1.0 - bareRock);
             vec3 bent = abs(rdet) * normal - rAmount * sign(rdet) * (dFdx(ripple) * rr1 + dFdy(ripple) * rr2);
             // A zero vector would normalize to NaN, and NaN is what made the black box. Keep the old normal then.
             if (dot(bent, bent) > 1e-24) normal = normalize(bent);
@@ -258,25 +258,26 @@ function snowMaterial(map: THREE.Texture, phone: boolean, rich: boolean, time: {
           // Take the shade's brightness, lift it, and give it a softer blue than the sky light alone paints.
           float inShade = 1.0 - smoothstep(0.0, 0.14, sunOn);
           float shadeLum = dot(outgoingLight, vec3(0.3, 0.59, 0.11));
-          vec3 softShade = shadeLum * vec3(0.8, 0.93, 1.13) * 1.5 + vec3(0.01, 0.015, 0.025);
+          vec3 softShade = shadeLum * vec3(0.7, 0.92, 1.3) * 1.42 + vec3(0.006, 0.014, 0.034);
           outgoingLight = mix(outgoingLight, softShade, inShade * 0.75 * onSnow);
-          // Light bleeds a little way into snow, so the soft edge of every shadow glows warm. A painted touch.
-          float edgeGlow = smoothstep(0.08, 0.4, sunSeen) * (1.0 - smoothstep(0.45, 0.95, sunSeen)) * smoothstep(0.03, 0.12, dot(normal, sunView));
-          outgoingLight += sunTint * vec3(1.0, 0.58, 0.34) * edgeGlow * 0.16 * onSnow;
           // Sunlit snow is the brightest thing on the mountain: push it to a clean, slightly warm white.
           outgoingLight *= mix(vec3(1.0), vec3(1.1, 1.07, 1.02), smoothstep(0.08, 0.4, sunOn) * onSnow);
         #endif
-        // Single ice grains that flash as the view angle changes. Near the camera only.
+        // Single ice grains that flash as the view angle changes. The cells shrink as you come closer, so a grain is
+        // always a point of light a pixel or two across, never a flake of paper.
         #ifdef RICH_SNOW
           #define GRAIN_REACH 90.0
         #else
           #define GRAIN_REACH 60.0
         #endif
         if (eyeDist < GRAIN_REACH) {
-          vec3 grain = floor(mod(vSnowPos, 48.0) * 13.0);
+          float fine = exp2(floor(log2(clamp(420.0 / eyeDist, 6.0, 160.0))));
+          vec3 cell = mod(vSnowPos, 16.0) * fine;
+          vec3 grain = floor(cell);
+          float dot1 = 1.0 - smoothstep(0.2, 0.5, length(fract(cell) - 0.5));
           float id = fract(sin(dot(grain, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
           float turn = fract(id * 31.0 + dot(eyeDir, vec3(11.0, 5.0, 8.0)));
-          float spark = step(0.966, id) * smoothstep(0.84, 1.0, turn) * (1.0 - eyeDist / GRAIN_REACH);
+          float spark = step(0.982, id) * smoothstep(0.84, 1.0, turn) * dot1 * (1.0 - eyeDist / GRAIN_REACH);
           #ifndef RICH_SNOW
             outgoingLight += spark * 5.0 * (1.0 - bareRock) * sunTint * 0.6;
           #else
@@ -347,7 +348,8 @@ export class World {
   private smashed = new Set<string>();
 
   private snow: THREE.CanvasTexture;
-  private snowMat: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial;
+  /** Anything else made of snow can wear this too. It carries the ski tracks, the shade and the sparkle. */
+  readonly snowMat: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial;
   private propMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
   private mats = new Materials();
   private cliffMap = { value: blankTexture() as THREE.Texture };

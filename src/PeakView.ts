@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { Build, wobble } from './world/build';
-import { PEAK_HEIGHT, PEAK_RUN, peakShape, rimHeight, zoneAt, type Peak } from './terrain';
+import { wobble } from './world/build';
+import { PEAK_HEIGHT, PEAK_RUN, peakShape, rimHeight, trackCenter, zoneAt, type Peak } from './terrain';
 import { zoneOf } from './zones';
 
-const STEP_S = 3;
-const STEP_X = 1.5;
+const STEP_S = 1.5;
+const STEP_X = 1;
 const HALF = 15;
 const BACK = 12;
 
@@ -12,14 +12,14 @@ const BACK = 12;
 export class PeakView {
   readonly group = new THREE.Group();
   private at = NaN;
-  private material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
 
-  update(peak: Peak | null, rise: number) {
+  /** `material` is the snow the rest of the run is made of. */
+  update(peak: Peak | null, rise: number, material: THREE.Material) {
     if (!peak) {
       this.clear();
       return;
     }
-    if (peak.s !== this.at) this.raise(peak);
+    if (peak.s !== this.at) this.raise(peak, material);
     this.group.visible = rise > 0;
     this.group.position.y = (rise - 1) * (PEAK_HEIGHT + 14);
   }
@@ -30,13 +30,12 @@ export class PeakView {
     this.at = NaN;
   }
 
-  private raise(peak: Peak) {
+  private raise(peak: Peak, material: THREE.Material) {
     this.clear();
     this.at = peak.s;
     const zone = zoneOf(zoneAt(peak.s));
     const snow = new THREE.Color(zone.snow);
     const rock = new THREE.Color(zone.rock).multiplyScalar(0.9);
-    const b = new Build();
     const point = (s: number, dx: number) => {
       const x = peak.x + dx;
       const tall = peakShape(x, s);
@@ -51,26 +50,46 @@ export class PeakView {
       const y = rimHeight(x, -s) + tall + crag + wobble(x * 0.5, tall * 0.3, s * 0.4) * rough * 1.2;
       return new THREE.Vector3(x, y + (tall + crag > 0.05 ? 0.02 : -0.6), -s);
     };
-    for (let s = peak.s - PEAK_RUN; s < peak.s + BACK; s += STEP_S) {
-      for (let dx = -HALF; dx < HALF; dx += STEP_X) {
-        const [a, c, d, e] = [point(s, dx), point(s, dx + STEP_X), point(s + STEP_S, dx), point(s + STEP_S, dx + STEP_X)];
-        const face = Math.abs(dx + STEP_X / 2) < 5.5 && s < peak.s;
-        // Snow holds where the rock is flat enough.
-        const cover = (p: THREE.Vector3, q: THREE.Vector3, r: THREE.Vector3) => {
-          const up = Math.abs(q.clone().sub(p).cross(r.clone().sub(p)).normalize().y);
-          return face || up > 0.62 ? snow : rock;
-        };
-        b.tri(a, c, d, cover(a, c, d));
-        b.tri(c, e, d, cover(c, e, d));
+    const rows = Math.round((PEAK_RUN + BACK) / STEP_S);
+    const cols = Math.round((HALF * 2) / STEP_X);
+    const from = peak.s - PEAK_RUN;
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const index: number[] = [];
+    for (let i = 0; i <= rows; i++) {
+      for (let k = 0; k <= cols; k++) {
+        const s = from + i * STEP_S;
+        const p = point(s, k * STEP_X - HALF);
+        pos.push(p.x, p.y, p.z);
+        // Laid out like the run, so the tracks carry on up the face.
+        uv.push((p.x - trackCenter(s)) / 10, -s / 30);
+        if (i < rows && k < cols) {
+          const at = i * (cols + 1) + k;
+          index.push(at, at + 1, at + cols + 1, at + 1, at + cols + 2, at + cols + 1);
+        }
       }
     }
-    const mesh = new THREE.Mesh(b.geometry(), this.material);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(index);
+    geo.computeVertexNormals();
+    const up = geo.getAttribute('normal');
+    const color: number[] = [];
+    for (let v = 0; v < up.count; v++) {
+      const dx = Math.abs((v % (cols + 1)) * STEP_X - HALF);
+      const face = dx < 5.5 && from + Math.floor(v / (cols + 1)) * STEP_S < peak.s;
+      // Snow holds where the rock is flat enough.
+      const c = snow.clone().lerp(rock, face ? 0 : THREE.MathUtils.smoothstep(0.72 - up.getY(v), 0, 0.16));
+      color.push(c.r, c.g, c.b);
+    }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+    const mesh = new THREE.Mesh(geo, material);
     mesh.castShadow = mesh.receiveShadow = true;
     this.group.add(mesh);
   }
 
   dispose() {
     this.clear();
-    this.material.dispose();
   }
 }

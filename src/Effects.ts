@@ -40,6 +40,9 @@ export class Powder {
             vec4 mv = modelViewMatrix * vec4(position, 1.0);
             gl_Position = projectionMatrix * mv;
             gl_PointSize = min(look.x * scale / max(0.1, -mv.z), 240.0);
+            // Judge its depth from the front of the puff, so the slope behind never slices it off in a straight line.
+            vec4 front = projectionMatrix * vec4(mv.xy, min(mv.z + look.x * 0.6, -0.2), 1.0);
+            gl_Position.z = front.z / front.w * gl_Position.w;
             // Fade out right in front of the lens instead of slapping the camera.
             a = look.y * smoothstep(0.6, 3.0, -mv.z);
             seed = fract(sin(dot(position.xz, vec2(12.9, 78.2))) * 43758.5);
