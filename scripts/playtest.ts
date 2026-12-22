@@ -3,6 +3,7 @@ import { Avalanche } from '../src/Avalanche';
 import { RIVALS, Rival } from '../src/Rival';
 import { SkiPhysics, type SkiInput } from '../src/SkiPhysics';
 import { drive } from '../src/bot';
+import { TalonRun } from '../src/TalonRun';
 import { PEAK_RUN, peakNear, risen, setCourse } from '../src/terrain';
 import { TRACKS as CAREER, dailyTrack, dayNumber, paceDistance } from '../src/tracks';
 
@@ -120,6 +121,9 @@ for (const track of TRACKS.filter((t) => !process.argv[3] || t.id === process.ar
     let t = 0;
     let falls = 0;
     const why: string[] = [];
+    // The eagle at each chasm: the better you are, the surer you are to catch its talons.
+    const talons = new TalonRun();
+    const sure = ({ perfect: 1, 'good player': 1, 'average player': 0.75, beginner: 0.45 } as Record<string, number>)[name] ?? 0;
     let down = 0;
     while (me.distance < track.length && t < 200) {
       t += DT;
@@ -135,12 +139,16 @@ for (const track of TRACKS.filter((t) => !process.argv[3] || t.id === process.ar
       } else {
         const input = ride(me, t);
         // Everybody but the one who does nothing opens the glider off a cliff.
+        const caught = talons.canGrab(me) && Math.abs(Math.sin(Math.floor(me.distance / 400) * 12.9898 + name.length * 7.233)) < sure;
+        const grabbed = talons.press(me, caught, []);
+        if (grabbed) input.jump = false;
         for (const e of me.step(DT, { ...input, flip: 0, brake: input.brake || (name !== 'holds nothing' && !me.grounded && me.clearance > 34) })) {
           if (e.type === 'crash' && process.env.WHY && /average|beginner/.test(name)) {
             const at = track.sections?.find((x) => me.distance >= x.s - 15 && me.distance < x.s + x.len + 15);
             why.push(`${name[0]}:${e.reason}@${me.distance | 0}${at ? '/' + at.type : ''}`);
           }
         }
+        talons.step(me);
         slide.step(DT, me.distance, me.grounded ? 0 : me.clearance, me.surf > 0);
         me.crestReady = slide.under && slide.distance > me.distance + 4;
         if (slide.active && slide.distance > me.distance && !slide.under && me.surf <= 0) me.kill('avalanche');

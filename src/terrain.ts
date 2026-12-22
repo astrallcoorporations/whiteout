@@ -629,7 +629,7 @@ export function baseHeight(x: number, z: number): number {
 }
 
 /** Half width of the spine of snow down the middle of a ravine. */
-export const SPINE_HALF = 4.5;
+export const SPINE_HALF = 5.5;
 
 /** 0..1: how much of a ravine's gap is under `x`, `s`. Everything off the spine, out to just past the run, is gone. */
 export function ravineHole(x: number, s: number): number {

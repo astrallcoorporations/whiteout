@@ -567,7 +567,9 @@ export class SkiPhysics {
     const { points, rage, bestTrick, bestTrickPoints, ringsTaken, ringsPassed, talon } = this;
     const to = this.distance + ahead;
     const hole = crevasseNear(to, 3);
-    const at = hole ? hole.end + 8 : to;
+    // Off a ravine's spine you would only fall again, so you get up past the end of it.
+    const ravine = sectionAt('ravine', to, 0, 0);
+    const at = hole ? hole.end + 8 : ravine ? ravine.s + ravine.len + 8 : to;
     this.reset(at, lineX(at) - trackCenter(at), 20);
     Object.assign(this, { points, rage, bestTrick, bestTrickPoints, ringsTaken, ringsPassed, talon });
     this.grace = 2.2;

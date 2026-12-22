@@ -52,7 +52,7 @@ export const TRACKS: Track[] = [
     id: 'ember-descent', name: 'Ember Descent', about: 'High bridges, long drops, no mercy', seed: 22, zone: 2, bend: 1.3, hazard: 1.3, length: 2600,
     slideAt: 960, slidePace: 38, peaks: [], mix: ['ramp', 'logs', 'bigRamp', 'gates'], pace: [62.5, 69, 78.5],
     sections: [
-      { type: 'drop', s: 250, len: 70, deep: 50 }, { type: 'ravine', s: 420, len: 50 }, { type: 'routes', s: 480, len: 200, deep: 30, side: 1 }, { type: 'drop', s: 860, len: 95, deep: 65 },
+      { type: 'drop', s: 250, len: 70, deep: 50 }, { type: 'routes', s: 480, len: 200, deep: 30, side: 1 }, { type: 'drop', s: 860, len: 95, deep: 65 }, { type: 'ravine', s: 1080, len: 50 },
       { type: 'bends', s: 1300, len: 300, side: -1 }, { type: 'bends', s: 1700, len: 400, wave: 400, swing: 55, side: 1 },
       { type: 'secret', s: 1715, len: 195, side: -1, kind: 'slot' }, { type: 'drop', s: 2180, len: 80, deep: 55 }, { type: 'split', s: 2350, len: 120, side: -1 },
     ],

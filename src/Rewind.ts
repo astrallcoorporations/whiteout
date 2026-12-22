@@ -1,13 +1,13 @@
 import type { SkiPhysics } from './SkiPhysics';
 
 /** How far back a rewind takes you, in seconds of play. */
-export const REWIND_BACK = 5;
+export const REWIND_BACK = 2.5;
 /** Rewinds you get on the endless run. In a race the clock is the price, so there is no limit there. */
 export const REWINDS = 3;
 /** Seconds the tape takes to run back on screen. */
 export const REWIND_SHOW = 0.75;
 /** Seconds a rewind adds to the race clock, so it never beats getting straight back up. */
-export const REWIND_FINE = 2;
+export const REWIND_FINE = 1;
 const EVERY = 0.2; // seconds between snapshots
 const KEEP = 9; // seconds of them
 
