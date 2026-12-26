@@ -1,5 +1,8 @@
-/** Paint a greyscale ice pattern: feathery crystals over soft rime. The lens shader decides where it shows. */
-export function paintFrost(canvas: HTMLCanvasElement): void {
+/**
+ * Paint a greyscale ice pattern: feathery crystals over soft rime. The lens shader decides where it shows.
+ * It takes a third of a second in all, so it stops for breath after every crystal.
+ */
+export function* paintFrost(canvas: HTMLCanvasElement): Generator<void, void> {
   const size = (canvas.width = canvas.height = 1024);
   const g = canvas.getContext('2d')!;
   g.fillStyle = '#1c1c1c';
@@ -15,6 +18,7 @@ export function paintFrost(canvas: HTMLCanvasElement): void {
     g.fillRect(x - r, y - r, r * 2, r * 2);
   }
 
+  yield;
   g.lineCap = 'round';
   const feather = (x: number, y: number, angle: number, len: number, depth: number) => {
     const steps = 9;
@@ -41,5 +45,6 @@ export function paintFrost(canvas: HTMLCanvasElement): void {
     const t = Math.random() * size;
     const [x, y] = side === 0 ? [t, 0] : side === 1 ? [size, t] : side === 2 ? [t, size] : [0, t];
     feather(x, y, Math.atan2(size / 2 - y, size / 2 - x) + (Math.random() - 0.5), 130 + Math.random() * 240, 3);
+    yield;
   }
 }

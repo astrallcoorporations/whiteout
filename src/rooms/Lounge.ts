@@ -14,11 +14,15 @@ interface Here {
   name: string;
   busy: boolean;
   connected: boolean;
+  /** When their line dropped, or 0 while it is up. */
+  lost: number;
 }
 
 const MOST = 60; // friends, and waiting requests
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // nothing that looks like something else
 const QUIET = 90_000; // ms before the same news about the same person is worth repeating
+
+const PATIENCE = 12_000; // ms somebody whose line dropped keeps their place in a race
 
 const cardKey = (id: string) => `friend:card:${id}`;
 const codeKey = (code: string) => `friend:code:${code}`;
@@ -47,7 +51,7 @@ export default class Lounge extends GameRoom<LoungeProtocol> {
 
   async onPlayerJoin(player: Player) {
     const name = String(player.username || 'Skier').slice(0, 20);
-    this.here.set(player.id, { name, busy: false, connected: true });
+    this.here.set(player.id, { name, busy: false, connected: true, lost: 0 });
     try {
       const card = await this.open(player.id, name);
       await this.show(player.id);
@@ -70,10 +74,16 @@ export default class Lounge extends GameRoom<LoungeProtocol> {
   private roll() {
     for (const [id, at] of this.here) {
       const on = this.players.get(id)?.connected ?? false;
-      if (on === at.connected) continue;
-      at.connected = on;
-      if (!on) this.exit(id);
-      void this.refreshFriends(id);
+      if (on !== at.connected) {
+        at.connected = on;
+        at.lost = on ? 0 : Date.now();
+        void this.refreshFriends(id);
+      }
+      // A hiccup is over before anybody notices. Only someone who is really gone gives up their place.
+      if (at.lost && Date.now() - at.lost > PATIENCE) {
+        at.lost = 0;
+        this.exit(id);
+      }
     }
     const now = Date.now();
     for (const [key, when] of this.said) if (now - when > QUIET) this.said.delete(key);
@@ -91,6 +101,12 @@ export default class Lounge extends GameRoom<LoungeProtocol> {
         case 'exit':
           this.exit(sender.id);
           break;
+        case 'back': {
+          const race = this.at.get(sender.id);
+          if (race) race.back(sender.id);
+          else this.sendTo(sender.id, { type: 'refused', text: 'You were gone too long' });
+          break;
+        }
         case 'ready':
         case 'go':
         case 'ride':

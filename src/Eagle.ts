@@ -8,7 +8,7 @@ const GRIP = 1.25; // talons sit this far below its back, above whoever it carri
 const PASS = 3.6; // seconds from picking someone up to flying past the player
 
 /** Eagle chase adds four of its own: shadow the player, climb to strike, dive, and pull up after a miss. */
-type Phase = 'away' | 'circle' | 'swoop' | 'carry' | 'leave' | 'greet' | 'stalk' | 'mark' | 'dive' | 'miss' | 'offer' | 'tow';
+type Phase = 'away' | 'circle' | 'swoop' | 'carry' | 'leave' | 'greet' | 'stalk' | 'mark' | 'dive' | 'miss' | 'offer' | 'tow' | 'escort';
 
 /** How high over the player's feet it flies while offering its talons, and while carrying them under it. */
 const OFFER_HIGH = 4.6;
@@ -47,6 +47,10 @@ export class Eagle {
   private ready = false;
   private warn = 1;
   private lockAt = 0;
+  /** Carrying the player: where to set them down, in how long, and whether it arrives flying (over 1) or hovering. */
+  private drop_ = { to: new THREE.Vector3(), time: 0, rush: 1 };
+  /** The ground, so nobody is dragged through it. */
+  floor: ((x: number, z: number) => number) | null = null;
   /** Eagle chase: where it sits relative to the player while stalking, eased so it never lags behind at speed. */
   private offset = new THREE.Vector3();
 
@@ -182,8 +186,11 @@ export class Eagle {
     this.group.visible = false;
   }
 
-  /** Come down on someone. The player always comes before a rival. Returns false if it is busy. */
-  fetch(prey: Skier, job: Job, delay: number, swoopTime: number): boolean {
+  /** Which side of its prey it stoops from, as a direction over the ground. */
+  private side3 = new THREE.Vector3();
+
+  /** Come down on someone. The player always comes before a rival. Returns false if it is busy. `out` is the side it comes from: over your shoulder unless told. */
+  fetch(prey: Skier, job: Job, delay: number, swoopTime: number, out?: THREE.Vector3): boolean {
     if (!this.ready || (job === 'rival' && (this.phase === 'swoop' || this.phase === 'carry'))) return false;
     this.drop();
     this.prey = prey;
@@ -193,7 +200,10 @@ export class Eagle {
     this.side = Math.random() < 0.5 ? -1 : 1;
     this.t = 0;
     this.phase = 'swoop';
-    this.from.copy(prey.centre).add(tmp.set(this.side * 15, 22, 24));
+    this.drop_.time = 0;
+    if (out) this.side3.copy(out).setY(0).normalize();
+    else this.side3.set(0, 0, 0);
+    this.from.copy(prey.centre).add(out ? tmp.copy(this.side3).multiplyScalar(38).setY(21) : tmp.set(this.side * 15, 22, 24));
     this.position.copy(this.from);
     this.last.copy(this.from);
     return true;
@@ -209,6 +219,27 @@ export class Eagle {
     this.last.copy(this.position);
     this.leave(me.speed + 6);
     this.vel.y = -5;
+  }
+
+  /** Break out of the snow at `at` and fly beside the player for `time` seconds. */
+  burst(at: THREE.Vector3, time: number): boolean {
+    if (!this.ready || !this.free) return false;
+    this.drop();
+    this.phase = 'escort';
+    this.t = this.wait = 0;
+    this.warn = time;
+    this.side = Math.random() < 0.5 ? -1 : 1;
+    this.position.set(at.x, at.y - 2.5, at.z);
+    this.last.copy(this.position);
+    this.from.copy(this.position);
+    return true;
+  }
+
+  /** With the player in its talons: carry them to `to`, where they are let go `time` seconds from now. */
+  deliver(to: THREE.Vector3, time: number, rush: number) {
+    this.drop_.to.copy(to);
+    this.drop_.time = time;
+    this.drop_.rush = rush;
   }
 
   /** Set the player down and fly off ahead of them. */
@@ -268,7 +299,7 @@ export class Eagle {
         goal.copy(this.prey!.centre);
         goal.y += GRIP + 0.3;
         const u = 1 - k;
-        const low = tmp.copy(goal).add({ x: this.side * 3, y: 4, z: 14 } as THREE.Vector3);
+        const low = this.side3.lengthSq() ? tmp.copy(goal).addScaledVector(this.side3, 15).setY(goal.y + 2.6) : tmp.copy(goal).add({ x: this.side * 3, y: 4, z: 14 } as THREE.Vector3);
         p.copy(this.from).multiplyScalar(u * u).addScaledVector(low, 2 * u * k).addScaledVector(goal, k * k);
         work = k > 0.7 ? 1.5 : 0.1;
         if (k >= 1) {
@@ -293,6 +324,15 @@ export class Eagle {
             this.leave(me.speed);
             this.prey = prey;
           }
+        } else if (this.job === 'player' && this.drop_.time > 0) {
+          // Straight up out of the hole on three heavy beats, over the snow, and down to where they can ride again.
+          const { to, time: span, rush } = this.drop_;
+          const k = Math.min(1, this.t / span);
+          const go = rush > 1 ? Math.pow(k, rush) : k * k * (3 - 2 * k);
+          p.lerpVectors(this.from, to, go);
+          p.y = this.from.y + (to.y - this.from.y) * k + Math.sin(Math.PI * Math.pow(k, 0.72)) * 5.2;
+          if (this.floor) p.y = Math.max(p.y, this.floor(p.x, p.z) + GRIP + 1.15 * Math.min(1, k * 5));
+          work = 1.6;
         } else if (this.job === 'player') p.set(this.from.x, this.from.y + this.t * this.t * 5 + this.t * 3, this.from.z - this.t * 9);
         else {
           // End of the run: round and round, up into the sky, for as long as the results are up.
@@ -326,6 +366,17 @@ export class Eagle {
         goal.set(this.side * 9 + Math.sin(time * 0.6) * 5, 15 + Math.sin(time * 1.3) * 1.5, -32);
         this.offset.lerp(goal, 1 - Math.exp(-1.2 * dt));
         p.set(me.x + this.offset.x, me.y + this.offset.y, me.z + this.offset.z);
+        break;
+      }
+      case 'escort': {
+        // Straight up out of the hole, then down to the player's shoulder, wing tips almost touching the snow.
+        const up = Math.min(1, this.t / 1.1);
+        work = 1.6 - up;
+        goal.set(me.x + this.side * (4.6 + Math.sin(time * 0.7) * 1.1), me.y + 2.5 + Math.sin(time * 1.1) * 0.5, me.z - 7.5);
+        this.from.y += (1 - up) * 24 * dt;
+        this.from.z -= me.speed * 0.9 * dt;
+        p.copy(this.from).lerp(goal, THREE.MathUtils.smoothstep(this.t, 0.5, 2.2));
+        if (this.t > this.warn) this.leave(me.speed + 4);
         break;
       }
       case 'mark': {

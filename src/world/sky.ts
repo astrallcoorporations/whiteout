@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Build, wobble } from './build';
-import { blankTexture } from './realism';
+import { plainSheet } from './realism';
 
 export const SUN_DIR = new THREE.Vector3(-0.62, 0.36, -1).normalize();
 
@@ -30,7 +30,7 @@ export const skyUniforms = (): SkyUniforms => ({
   aurora: { value: 0 },
   embers: { value: 0 },
   time: { value: 0 },
-  tRock: { value: blankTexture() as THREE.Texture },
+  tRock: { value: plainSheet() as THREE.Texture },
 });
 
 export function skyMesh(uniforms: SkyUniforms, phone: boolean): THREE.Mesh {
@@ -174,32 +174,23 @@ export function mountainRing(uniforms: SkyUniforms): THREE.Mesh {
       fragmentShader: `
         varying vec3 n; varying vec3 w;
         uniform vec3 sun, haze, mid, snow, rock, glow; uniform float aurora, embers; uniform sampler2D tRock;
-        float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-        float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
-          return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
-        // Height of the weathered surface: ribs running down the slope, broken by finer rock.
-        float relief(vec2 p){
-          float warp = noise(p * vec2(0.02, 0.03)) * 5.0;
-          float ribs = abs(noise(vec2(p.x * 0.055 + warp * 0.35, p.y * 0.014)) * 2.0 - 1.0);
-          float fine = abs(noise(vec2(p.x * 0.16 + warp, p.y * 0.05)) * 2.0 - 1.0);
-          float stone = dot(texture2D(tRock, p * 0.0052).rgb, vec3(1.1)) * 0.7 + dot(texture2D(tRock, p * 0.021).rgb, vec3(0.9)) * 0.6;
-          return ribs * 0.45 + fine * 0.15 + stone;
-        }
         void main(){
           vec3 m = normalize(n);
           if (dot(m, w) > 0.0) m = -m;
           float round_ = length(w.xz);
           vec2 p = vec2(atan(w.z, w.x) * round_, w.y);
-          float r0 = relief(p);
-          vec2 bump = vec2(relief(p + vec2(3.0, 0.0)) - r0, relief(p + vec2(0.0, 3.0)) - r0);
+          // The same rock as underfoot, read at the size of a mountain: which way it leans (rg), how far it stands out (b).
+          vec4 huge = texture2D(tRock, p * 0.0017 + 0.13);
+          vec4 big = texture2D(tRock, p * 0.0058);
+          vec4 small = texture2D(tRock, p * 0.021);
+          vec2 lean = (huge.rg - 0.5) * 1.5 + (big.rg - 0.5) * 1.7 + (small.rg - 0.5) * 0.9;
+          float steep = 1.0 - abs(m.y);
           vec3 along = normalize(vec3(-w.z, 0.0, w.x));
-          m = normalize(m - (along * bump.x + vec3(0.0, 1.0, 0.0) * bump.y) * 1.5);
-          float cap = smoothstep(-35.0, 55.0, w.y + m.y * 80.0 - 45.0);
-          // Snow slides off the steep faces, so ridges show bare rock.
-          cap *= mix(0.35, 1.0, smoothstep(0.22, 0.5, abs(m.y)));
-          // Ribs stand clear of the snow, gullies hold it.
-          cap = clamp(cap - smoothstep(0.42, 0.75, r0) * 0.75 + (0.35 - r0) * 0.4, 0.0, 1.0);
-          vec3 c = mix(rock * (0.75 + 0.5 * r0), snow, cap);
+          m = normalize(m + along * lean.x + vec3(0.0, 1.0, 0.0) * (lean.y + 0.12));
+          // Snow slides off the steep faces and the proud ribs. Gullies and ledges hold it, and more of it higher up.
+          float proud = huge.b * 0.42 + big.b * 0.4 + small.b * 0.18;
+          float cap = 1.0 - smoothstep(0.47, 0.57, proud + (steep - 0.62) * 0.35 - smoothstep(-40.0, 190.0, w.y) * 0.06);
+          vec3 c = mix(rock * (0.35 + 1.5 * big.a * (0.4 + small.a)), snow, cap);
           float lit = max(dot(m, sun), 0.0);
           vec3 warm = mix(vec3(1.25, 0.92, 0.7), vec3(0.4, 0.6, 1.0), aurora);
           c *= mid * 0.62 + 0.1 + warm * lit * 0.85;
@@ -209,7 +200,7 @@ export function mountainRing(uniforms: SkyUniforms): THREE.Mesh {
           c += glow * embers * smoothstep(0.35, 0.0, abs(m.y)) * 0.06;
           // Distance haze, thick in the valley and thin at the summits.
           float far = length(w.xz);
-          float mist = mix(0.9, 0.2, smoothstep(-110.0, 110.0, w.y)) + (far - 540.0) * 0.0006;
+          float mist = mix(0.92, 0.1, smoothstep(-110.0, 95.0, w.y)) + (far - 540.0) * 0.0005;
           // The air between here and there glows warm toward the sun and cools away from it, like the fog nearby.
           float toward = pow(max(dot(normalize(w), sun), 0.0), 4.0);
           vec3 air = mix(haze * vec3(0.94, 0.98, 1.05), haze * vec3(1.05, 1.0, 0.92) + warm * 0.16 * (1.0 - aurora), toward);

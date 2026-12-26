@@ -7,7 +7,10 @@
   "maxDurationSec": 3600,
   "modes": {
     "default": { "displayName": "Outrun the avalanche" },
-    "today": { "displayName": "Daily challenge" }
+    "today": { "displayName": "Daily challenge" },
+    "freeride": { "displayName": "Free Ride" },
+    "freestyle": { "displayName": "Freestyle" },
+    "endless": { "displayName": "Endless" }
   },
   "periods": {
     "alltime": { "displayName": "All time", "type": "alltime" },

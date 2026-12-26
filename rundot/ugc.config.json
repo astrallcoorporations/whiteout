@@ -1,0 +1,6 @@
+{
+  "maxEntriesPerUser": 40,
+  "maxDataSizeBytes": 32768,
+  "moderationFields": ["title"],
+  "requireModeration": false
+}

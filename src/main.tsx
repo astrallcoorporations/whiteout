@@ -1,41 +1,13 @@
-import { StrictMode } from 'react';
-import type { ReactNode } from 'react';
-import { createRoot } from 'react-dom/client';
-import RundotGameAPI from '@series-inc/rundot-game-sdk/api';
-import App from './App';
-import { ErrorBoundary } from './components/ErrorBoundary';
-import { theme, applyTheme } from './theme';
-
-RundotGameAPI.analytics.recordCustomEvent('game_loaded');
-
-RundotGameAPI.lifecycles.onPause(() => {
-  RundotGameAPI.analytics.recordCustomEvent('game_paused');
-});
-RundotGameAPI.lifecycles.onResume(() => {
-  RundotGameAPI.analytics.recordCustomEvent('game_resumed');
-});
-RundotGameAPI.lifecycles.onSleep(() => {
-  RundotGameAPI.analytics.recordCustomEvent('game_sleep');
-});
-RundotGameAPI.lifecycles.onQuit(() => {
-  RundotGameAPI.analytics.recordCustomEvent('game_quit');
+/**
+ * The loading screen in index.html has to be on the glass before anything heavy starts: starting the game keeps the
+ * browser too busy to draw, and until its first picture a page is plain white.
+ */
+const drawn = new Promise<void>((done) => {
+  requestAnimationFrame(() => requestAnimationFrame(() => done()));
+  // A tab in the background never draws. It still has to load.
+  setTimeout(done, document.hidden ? 0 : 2500);
 });
 
-const rootElement = document.getElementById('root');
-if (!rootElement) {
-  throw new Error('[Template React Simple] Root element not found');
-}
+void drawn.then(() => import('./start')).catch((error: unknown) => console.error('[Talonfall] The game did not start', error));
 
-const root = createRoot(rootElement);
-
-const render = (node: ReactNode) => {
-  root.render(<StrictMode>{node}</StrictMode>);
-};
-
-applyTheme(theme);
-
-render(
-  <ErrorBoundary>
-    <App />
-  </ErrorBoundary>,
-);
+export {};

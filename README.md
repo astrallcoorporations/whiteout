@@ -24,10 +24,15 @@ npm run dev
 |---|---|
 | Type check and build | `npm run build` |
 | Build without RUN's shared libraries (other hosts, Android) | `npm run build:bundled` |
-| Repack art after changing `assets/` | `npx @series-inc/stowkit-cli build` |
+| Repack the open mountain (`alpine.stow`) | `node tools/bake/pack.mjs` |
+| Repack `default` or `skier` | `npx @series-inc/stowkit-cli build`, in a copy of the project whose `assets/` holds only that pack's files. Run here it would pull every mountain asset into `default`. |
+| Check it is fit for RUN | `rundot predeploy` |
+| Put it on RUN behind a private link | `rundot deploy` |
 | Publish to RUN | `rundot deploy --public` |
 
-Pushing to `main` also deploys to Vercel. Online races only work on RUN.
+Pushing to `main` also deploys to Vercel. Online races work on RUN, and on your own machine: with `npm run dev` running, open the game in two tabs and each one plays as its own person.
+
+Leaderboards (`rundot/leaderboard.config.json`) and the community page for player-made maps (`rundot/ugc.config.json`) only exist on RUN after the next `rundot deploy`. On your own machine the community page runs on a stand-in, `src/community.dev.ts`, which stays out of the build.
 
 **Race every track with bots.** This prints times, places and falls for five skill levels:
 
@@ -36,11 +41,15 @@ npx esbuild scripts/playtest.ts --bundle --platform=node --outfile=node_modules/
 node node_modules/.tmp/playtest.cjs races
 ```
 
+`scripts/steer-test.ts` runs the same way and measures how well somebody on a keyboard can hold a line, turning and drifting.
+
 Add a track id, such as `ember-descent`, to run just one. Set `WHY=1` to list what players crash on.
 
 Open the game with `?test` in the address to get `window.__snow`, the running game, for scripted checks.
 
 ## Controls
+
+In a race:
 
 Every key can be changed in Settings. Touch and controllers work too.
 
@@ -48,17 +57,18 @@ Every key can be changed in Settings. Touch and controllers work too.
 |---|---|
 | A / D | Steer |
 | W | Push with the poles. Hold to tuck, or to front flip in the air |
-| S | Backflip in the air |
+| S or Shift | Slow down. Hold it in a turn to drift, let go to shoot out. S backflips in the air |
 | Space | Jump. Again in the air for a rocket |
-| Shift | Hold in a turn to drift |
-| V | Hold to ski on one ski |
+| C | Hold to ski on one ski |
 | Q / E | Kick. Hold to pull a rival off. Spin in the air |
 | G / X | Ski grab / special trick |
-| Z | Dive: save a nosedive, smash through ice |
+| Z | Dive: smash through ice |
 | R | Adrenaline when the bar is full. Rewind after a crash |
 | F | Focus: slows time |
-| B / C | Look back / switch camera |
+| B / V | Look back / switch camera |
 | M / H / Esc | Mute / hide the HUD / pause |
+
+On the open mountain A, D, W, S, Space, Q, E and V do the same, except that V moves the camera closer or further. Shift is the boost, F looks back, Tab swaps skis for the sledge, and R starts again.
 
 ## What is in the game
 
@@ -159,7 +169,8 @@ Measured on a laptop with AMD integrated graphics, at 1600×900:
 - Today's daily track, Glide, Eagle Chase and the sleigh.
 
 **Unfinished**
-- Online races have not been tested in this version, or between two real accounts.
+- Online races work between two tabs on one machine: lobby, room code, race and podium. They have not been tried between two real accounts.
+- The open mountain (Free Ride, Freestyle, Endless) is for one player. Online is races only.
 - Near-miss refills, the boss jump and the T-A-L-O-N letters need a person to try them.
 - Nobody has checked the sound by ear.
 

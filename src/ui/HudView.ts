@@ -3,7 +3,6 @@ import { BEND_SPEED } from '../terrain';
 import { clock, trackById } from '../tracks';
 import { mapPoint, wayPath, wayPoint } from './MiniMap';
 
-const GAUGE_TRAVEL = 78; // px either side of centre
 const DIAL_MAX = 260; // km/h
 const DANGER_RANGE = 72; // metres at which the avalanche bar is empty
 
@@ -73,14 +72,6 @@ export class HudView {
     if (t.combo > this.lastCombo) this.bump('combo', 1.5);
     this.lastCombo = t.combo;
 
-    if (String(t.combo) !== this.cache.get('n:combo')) {
-      this.cache.set('n:combo', String(t.combo));
-      this.bump('multi', 1.4);
-    }
-    this.text('multi', `x${t.combo}`);
-    this.text('multiScore', Math.floor(this.shownScore).toLocaleString());
-    this.arc('multiArc', Math.min(1, t.combo / 9));
-
     const kmh = t.speed * 3.6;
     this.text('speed', String(Math.round(kmh)));
     this.arc('speedArc', Math.min(1, kmh / DIAL_MAX));
@@ -116,9 +107,7 @@ export class HudView {
       // Keep the bubble on screen: a rival at the very edge still gets their whole line read.
       const x = Math.min(0.86, Math.max(0.14, r.tag!.x));
       const y = Math.max(0.16, r.tag!.y);
-      // The play layer is zoomed up on some screens, which would scale the move too: undo it.
-      const z = this.zoom();
-      this.style(`say${i}`, 'transform', `translate(${((x * 100) / z).toFixed(2)}vw, ${((y * 100) / z).toFixed(2)}vh) translate(-50%, -100%)`);
+      this.style(`say${i}`, 'transform', `translate(${(x * 100).toFixed(2)}vw, ${(y * 100).toFixed(2)}vh) translate(-50%, -100%)`);
     });
     const talk = t.talk;
     this.style('talk', 'opacity', talk ? '1' : '0');
@@ -128,10 +117,6 @@ export class HudView {
     } else this.cache.delete('line:talk');
 
     this.attr('air', t.airborne ? 'yes' : 'no');
-    const off = Math.max(-1, Math.min(1, t.landingError / 1.35));
-    this.style('marker', 'transform', `translateY(${(-off * GAUGE_TRAVEL).toFixed(1)}px)`);
-    const error = Math.abs(t.landingError);
-    this.attr('landing', error < 0.22 ? 'perfect' : error < 0.5 ? 'clean' : error < 1.35 ? 'sloppy' : 'crash');
 
     this.attr('tricking', t.trick ? 'yes' : 'no');
     if (t.trick) {
@@ -141,20 +126,12 @@ export class HudView {
     }
 
     this.attr('dive', t.dive.cue);
-    this.attr('flung', t.dive.fling > 0.05 ? 'yes' : 'no');
-    if (t.dive.cue === 'save') {
-      // The ring closes in on the button as the snow comes up. Inside the last third is perfect.
-      this.style('diveRing', 'transform', `scale(${(2.2 - 1.2 * t.dive.timing).toFixed(3)})`);
-      this.attr('diveTiming', t.dive.timing > 0.67 ? 'perfect' : 'early');
-    }
     this.updateLetters(t);
     this.updateDanger(t);
     this.updateCallout(t);
     // One message at a time: what you must do, then what you did, then what you could try.
     const cue = (this.root.dataset['cue'] ?? 'none') !== 'none';
     this.attr('say', cue ? 'cue' : now < this.ratedUntil ? 'rating' : t.hint ? 'hint' : 'none');
-
-
   };
 
   private lastLetters = 0;
@@ -266,20 +243,7 @@ export class HudView {
     const hot = next.type === 'bends' && t.speed > (next.limit ?? BEND_SPEED) + 2 && next.distance < t.speed * 2.2;
     this.attr('cue', mustJump && soon ? 'jump' : hot ? 'slow' : 'none');
     const hop = next.type === 'cable' && next.distance < Math.max(14, t.speed * 0.6);
-    this.text('nextDistance', hop ? 'Jump on' : hot ? 'Slow down' : mustJump && soon ? 'Jump' : `${Math.round(next.distance / 5) * 5}m`);
-  }
-
-  private zoomed = { at: 0, value: 1 };
-
-  /** How much the layer holding the bubbles is zoomed. Read twice a second at most: it only changes with the layout. */
-  private zoom(): number {
-    const now = performance.now();
-    if (now - this.zoomed.at > 500) {
-      const layer = this.el.get('say1')?.parentElement;
-      const z = layer ? parseFloat(getComputedStyle(layer).zoom) : 1;
-      this.zoomed = { at: now, value: Number.isFinite(z) && z > 0 ? z : 1 };
-    }
-    return this.zoomed.value;
+    this.text('nextDistance', hop ? 'Jump on' : hot ? 'Slow down' : mustJump && soon ? 'Jump' : `${Math.round(next.distance / 5) * 5} m`);
   }
 
   /** A rival's line, typed out letter by letter. The untyped rest is laid out but hidden, so the card never jumps in size. */

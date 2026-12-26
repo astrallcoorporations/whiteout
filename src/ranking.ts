@@ -2,8 +2,8 @@ import RundotGameAPI from '@series-inc/rundot-game-sdk/api';
 import { cleanName, playerName } from './player';
 import { TODAY, dayNumber } from './tracks';
 
-/** Boards, as named in rundot/leaderboard.config.json. Both reset every UTC day. */
-export type Board = 'default' | 'today';
+/** Boards, as named in rundot/leaderboard.config.json. They reset every UTC day. */
+export type Board = 'default' | 'today' | 'freeride' | 'freestyle' | 'endless';
 
 export interface RankRow {
   rank: number;
@@ -34,7 +34,7 @@ interface Entry {
 }
 
 let lastSubmit = -Infinity;
-const posted: Record<Board, number> = { default: 0, today: 0 };
+const posted: Record<Board, number> = { default: 0, today: 0, freeride: 0, freestyle: 0, endless: 0 };
 /** Best result still waiting for the cooldown to pass. */
 const waiting: Partial<Record<Board, Entry>> = {};
 let timer = 0;
@@ -44,6 +44,7 @@ async function send(board: Board, entry: Entry): Promise<void> {
   const name = playerName();
   const sent = await RundotGameAPI.leaderboard.submitScore({ score: entry.score, duration: Math.round(entry.duration), mode: board, ...(name ? { metadata: { name } } : {}) });
   if (sent.accepted) posted[board] = Math.max(posted[board], entry.score);
+  else console.info(`Score not taken by ${board}: ${sent.reason ?? 'no reason given'}`);
 }
 
 /** Post what had to wait, one board per cooldown. */

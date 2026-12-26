@@ -3,6 +3,7 @@ import { Avalanche } from '../src/Avalanche';
 import { RIVALS, Rival } from '../src/Rival';
 import { SkiPhysics, type SkiInput } from '../src/SkiPhysics';
 import { drive } from '../src/bot';
+import { KeyStick } from '../src/steer';
 import { TalonRun } from '../src/TalonRun';
 import { PEAK_RUN, peakNear, risen, setCourse } from '../src/terrain';
 import { TRACKS as CAREER, dailyTrack, dayNumber, paceDistance } from '../src/tracks';
@@ -28,15 +29,17 @@ function human(delay: number, error: number, jumps = 1): () => Rider {
   return () => {
     const seen: SkiInput[] = [];
     let wander = 0;
+    const keys = new KeyStick();
     return (p, t) => {
       const d = drive(p);
       wander = Math.sin(t * 1.7) * error + Math.sin(t * 4.1) * error * 0.5;
       const push = d.steer + wander;
-      // Keys ramp up and down in the game, so ease them here too.
       seen.push({ steer: Math.abs(push) < 0.6 ? 0 : Math.sign(push), pitch: 0, jump: !!d.jump && Math.sin(t * 91) < jumps * 2 - 1 });
       const n = Math.round(delay / DT);
       // Jumps are anticipated, steering is reactive.
-      return { ...(seen[seen.length - 1 - n] ?? { steer: 0, pitch: 0 }), jump: seen[seen.length - 1]!.jump };
+      const then = seen[seen.length - 1 - n] ?? { steer: 0, pitch: 0 };
+      // Through the same key handling as the game.
+      return { ...then, steer: keys.step(DT, then.steer), jump: seen[seen.length - 1]!.jump };
     };
   };
 }

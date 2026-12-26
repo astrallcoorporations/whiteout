@@ -32,7 +32,7 @@ const WORDS: Record<Ping['kind'], string> = {
 export const pingText = (p: Ping): string => `${p.name} ${WORDS[p.kind]}`;
 
 /** The game's page on RUN, where the live rooms are. */
-const HOME = 'https://w.run/noblestork604/whiteout';
+const HOME = 'https://w.run/noblestork604/talonfall';
 
 /** Running somewhere without RUN around it: our own site, or the Android app. */
 const offRun = (): boolean => !import.meta.env.DEV && RundotGameAPI.isMock();
@@ -66,6 +66,8 @@ export class Friends {
   /** Whoever is following a race hears everything that is not about friends. */
   onRace: ((m: LoungeProtocol) => void) | null = null;
   onLost: (() => void) | null = null;
+  /** The line dropped and is being picked up again (true), or is back (false). */
+  onBlip: ((down: boolean) => void) | null = null;
 
   constructor(private on: Handlers) {}
 
@@ -87,6 +89,8 @@ export class Friends {
       room.on({
         onMessage: hear,
         onPrivateMessage: hear,
+        onReconnecting: () => this.onBlip?.(true),
+        onReconnected: () => this.onBlip?.(false),
         onEnded: () => {
           this.room = null;
           this.onLost?.();

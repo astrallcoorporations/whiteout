@@ -1,6 +1,7 @@
 import RundotGameAPI from '@series-inc/rundot-game-sdk/api';
 import type { Mode } from '../GameEvents';
 import type { Ride } from '../models';
+import { REGIONS, type AlpineRide, type Intensity, type Light, type Quality, type Region } from '../alpine/types';
 import type { Sound } from './Settings';
 import { DEFAULT_CONTROLS, cleanControls, type Controls } from '../keys';
 
@@ -68,6 +69,8 @@ const WARDROBE_KEY = 'wardrobe';
 export interface Wardrobe {
   jacket: number;
   hat: number;
+  /** Whose trousers, by outfit. Left out: the ones that came with the jacket. */
+  trousers?: number;
 }
 
 export async function savedWardrobe(): Promise<Wardrobe> {
@@ -129,4 +132,63 @@ export function saveControls(c: Controls): void {
 
 export function saveSound(sound: Sound): void {
   RundotGameAPI.deviceCache.setItem(SOUND_KEY, JSON.stringify(sound)).catch(() => undefined);
+}
+
+// --- The open mountain ---------------------------------------------------------------------------
+
+const MOUNTAIN_KEY = 'mountain';
+
+/** What the player last chose on the mountain screens. */
+export interface MountainPrefs {
+  region: Region['id'];
+  light: Light;
+  intensity: Intensity;
+  ride: AlpineRide;
+  quality: Quality;
+  /** Frames per second and the rest, in the corner. */
+  perf: boolean;
+}
+
+export const DEFAULT_MOUNTAIN: MountainPrefs = { region: 'alpine-peaks', light: 'golden', intensity: 'normal', ride: 'skis', quality: 'auto', perf: false };
+
+export const LIGHTS: [Light, string][] = [
+  ['golden', 'Golden hour'],
+  ['day', 'Daytime'],
+  ['overcast', 'Overcast'],
+  ['storm', 'Snowstorm'],
+  ['aurora', 'Aurora'],
+];
+export const INTENSITIES: [Intensity, string][] = [
+  ['relaxed', 'Relaxed'],
+  ['normal', 'Normal'],
+  ['expert', 'Expert'],
+  ['extreme', 'Extreme'],
+];
+export const QUALITIES: [Quality, string][] = [
+  ['auto', 'Auto'],
+  ['low', 'Low'],
+  ['medium', 'Medium'],
+  ['high', 'High'],
+];
+
+export async function savedMountain(): Promise<MountainPrefs> {
+  try {
+    const p = JSON.parse((await RundotGameAPI.deviceCache.getItem(MOUNTAIN_KEY)) ?? 'null') as Partial<MountainPrefs> | null;
+    const known = <T,>(list: readonly (readonly [T, string])[], v: unknown, or: T): T => (list.some(([id]) => id === v) ? (v as T) : or);
+    if (!p) return DEFAULT_MOUNTAIN;
+    return {
+      region: REGIONS.find((r) => r.id === p.region)?.id ?? DEFAULT_MOUNTAIN.region,
+      light: known(LIGHTS, p.light, DEFAULT_MOUNTAIN.light),
+      intensity: known(INTENSITIES, p.intensity, DEFAULT_MOUNTAIN.intensity),
+      ride: p.ride === 'sledge' ? 'sledge' : 'skis',
+      quality: known(QUALITIES, p.quality, DEFAULT_MOUNTAIN.quality),
+      perf: p.perf === true,
+    };
+  } catch {
+    return DEFAULT_MOUNTAIN;
+  }
+}
+
+export function saveMountain(p: MountainPrefs): void {
+  RundotGameAPI.deviceCache.setItem(MOUNTAIN_KEY, JSON.stringify(p)).catch(() => undefined);
 }

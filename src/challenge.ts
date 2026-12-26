@@ -239,6 +239,29 @@ async function sendLink(link: string, title: string, text: string): Promise<Shar
   return copyByHand(link) ? { outcome: 'copied' } : { outcome: 'failed', link };
 }
 
+/** Send somebody a map from the community. */
+export async function shareMap(id: string, name: string): Promise<ShareResult> {
+  const title = `Ride ${name} in Talonfall`;
+  const text = 'Drop in and beat the time of whoever made it.';
+  if (onRun()) {
+    try {
+      await RundotGameAPI.social.shareLinkAsync({ shareParams: { map: id }, metadata: { title, description: text }, slug: 'ride-my-map' });
+      return { outcome: 'shared' };
+    } catch (err) {
+      console.warn('RUN could not make a share link', err);
+      return { outcome: 'failed' };
+    }
+  }
+  return sendLink(`${location.origin}${location.pathname}${location.search}#${new URLSearchParams({ map: id }).toString()}`, title, text);
+}
+
+/** The map in this page's own address, taken out of it once read. */
+export function mapInAddress(): string | null {
+  const id = new URLSearchParams(location.hash.slice(1)).get('map');
+  if (id) history.replaceState(null, '', location.pathname + location.search);
+  return id;
+}
+
 /** Send a run to friends: RUN's share link inside RUN, else a link to this page that carries the run. */
 export async function shareChallenge(c: Challenge, trackName: string): Promise<ShareResult> {
   const title = `Beat my ${clock(c.run.time)} on ${trackName}`;

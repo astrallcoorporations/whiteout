@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { rimHeight, trackCenter, zoneAt, type Ramp } from '../terrain';
 import { CAVE_ROOF, KICKER_HEIGHT, KICKER_LEN, LANE, laneX, type Shortcut } from '../shortcuts';
 import { zoneOf } from '../zones';
-import { Build, at, rnd, wobble } from './build';
-import { addRamp, type Materials } from './features';
+import { at, rnd, wobble } from './build';
+import { addRamp, assemble, layers, rock as addRock, type Layers, type Materials } from './features';
 
 /**
  * Scenery for the hidden lanes on the endless run.
@@ -14,25 +14,7 @@ import { addRamp, type Materials } from './features';
 export const TELL = 0x3d7bff;
 const TELL_CORE = 0xbfd8ff;
 
-interface Layers {
-  solid: Build;
-  ice: Build;
-  glow: Build;
-}
-
 const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-
-function assemble(l: Layers, mats: Materials): THREE.Group {
-  const g = new THREE.Group();
-  for (const k of ['solid', 'ice', 'glow'] as const) {
-    if (!l[k].triangles) continue;
-    const mesh = new THREE.Mesh(l[k].geometry(), mats[k]);
-    mesh.receiveShadow = k !== 'glow';
-    mesh.castShadow = k === 'solid';
-    g.add(mesh);
-  }
-  return g;
-}
 
 /** The kicker of a kicker lane, as a ramp the usual ramp scenery can draw. */
 export function kickerRamp(r: Shortcut): Ramp {
@@ -82,8 +64,8 @@ function mouthOf(r: Shortcut): number {
 }
 
 export function buildRoute(r: Shortcut, mats: Materials, phone: boolean): THREE.Group {
-  const l: Layers = { solid: new Build(), ice: new Build(), glow: new Build() };
-  const curtain: Layers = { solid: new Build(), ice: new Build(), glow: new Build() };
+  const l = layers();
+  const curtain = layers();
 
   // Diamonds down both edges wherever the lane is off the run, so its line reads from a distance.
   const step = phone ? 18 : 12;
@@ -130,25 +112,13 @@ function addKicker(r: Shortcut, l: Layers) {
     const side = k % 2 ? 1 : -1;
     const x = laneX(r, s) + side * (LANE + 0.8 + rnd(k * 3.3 + r.act) * 1.4);
     const size = 0.9 + rnd(k * 5.1 + r.act) * 0.9;
-    l.solid.add(
-      new THREE.DodecahedronGeometry(size, 0),
-      rock,
-      at(x, rimHeight(x, -s) + size * 0.4, -s, rnd(k) * 3, rnd(k * 2) * 3, 0),
-      1,
-      true,
-    );
+    addRock(l, x, rimHeight(x, -s), -s, size, k + r.act, rock);
   }
   for (let k = 0; k < 6; k++) {
     const s = r.lip + 13 + k * 2.6;
     const x = laneX(r, s) + (rnd(k * 7.7 + r.act) - 0.5) * LANE * 1.6;
     const size = 0.35 + rnd(k * 2.9) * 0.35;
-    l.solid.add(
-      new THREE.DodecahedronGeometry(size, 0),
-      rock,
-      at(x, rimHeight(x, -s) + size * 0.2, -s, rnd(k * 4) * 3, 0, rnd(k * 6) * 3),
-      1,
-      true,
-    );
+    addRock(l, x, rimHeight(x, -s), -s, size, k * 4 + r.act, rock);
   }
   // Blue diamonds over the lip say this ramp goes somewhere different.
   for (const side of [-1, 0, 1])

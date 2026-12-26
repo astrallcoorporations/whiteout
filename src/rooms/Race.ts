@@ -52,9 +52,19 @@ export class Race {
   }
 
   enter(id: string, name: string) {
-    this.seats.set(id, { id, name: name.slice(0, 16), look: 0, sled: false, ready: false });
+    this.seats.set(id, { id, name: name.slice(0, 16), look: 0, sled: false, sleigh: false, ready: false });
     this.tell();
     if (this.running) this.show(id);
+  }
+
+  /** Their line dropped and is up again. Everything that was said meanwhile, once more. */
+  back(id: string) {
+    if (!this.seats.has(id)) return;
+    if (this.racing.has(id)) {
+      if (!this.times.has(id)) this.venue.send(id, { type: 'start', track: this.track, at: this.startAt, racers: this.field });
+      this.standings(id);
+    } else if (this.running) this.show(id);
+    this.venue.send(id, this.lobby());
   }
 
   leave(id: string) {
@@ -74,6 +84,7 @@ export class Race {
       case 'ready':
         seat.look = Math.abs(Math.round(num(m.look, 999)));
         seat.sled = m.sled === true;
+        seat.sleigh = m.sleigh === true;
         seat.ready = true;
         this.arm();
         break;
@@ -130,7 +141,13 @@ export class Race {
   /** Put the race in progress up for somebody who is only watching. */
   private show(id: string) {
     this.venue.send(id, { type: 'watch', track: this.track, at: this.startAt, racers: this.field });
+    this.standings(id);
+  }
+
+  /** Who is home, and who has gone. */
+  private standings(id: string) {
     for (const [who, time] of this.times) this.venue.send(id, { type: 'finished', id: who, time });
+    for (const r of this.field) if (!this.racing.has(r.id) && !this.times.has(r.id)) this.venue.send(id, { type: 'gone', id: r.id });
   }
 
   private waiting(): Seat[] {
@@ -157,8 +174,12 @@ export class Race {
     this.tell();
   }
 
+  private lobby(): ToClient {
+    return { type: 'lobby', seats: [...this.seats.values()], track: this.track, goAt: this.goAt, racing: this.running };
+  }
+
   private tell() {
-    this.broadcast({ type: 'lobby', seats: [...this.seats.values()], track: this.track, goAt: this.goAt, racing: this.running });
+    this.broadcast(this.lobby());
   }
 
   private start() {

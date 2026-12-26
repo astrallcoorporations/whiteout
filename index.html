@@ -3,87 +3,83 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0c1630" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="icon" type="image/svg+xml" href="./ui/favicon.svg" />
     <title>Talonfall</title>
-    <link rel="preload" href="./fonts/title.woff2" as="font" type="font/woff2" crossorigin />
     <style>
-      /* Shown before any script has arrived, so it has to live here. */
-      @font-face { font-family: 'Whiteout Title'; src: url('./fonts/title.woff2') format('woff2'); font-weight: 800; font-display: block; }
-      html, body { margin: 0; background: #0a1330; }
-      #boot { position: fixed; inset: 0; z-index: 10; overflow: hidden; background: linear-gradient(#0f479f, #1f62b8 38%, #4f9be6 60%, #c3dcf2 82%); }
-      #boot h1 { position: absolute; left: 5.5vw; top: 7vh; margin: 0 0 0 -0.04em; color: #fff; font: 800 clamp(64px, min(15vw, 25vh), 210px) / 0.8 'Whiteout Title', sans-serif; }
-      #boot svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-      #boot .far { fill: #7fa8d8; }
-      #boot .near { fill: #a9c8ea; }
-      #boot .slope { fill: #fff; }
-      #boot .track { fill: none; stroke: #8fb4e2; stroke-width: 5; stroke-linecap: round; }
-      #boot .pole { fill: #e3273a; }
-      #boot .white { position: absolute; inset: 0; background: #fff; opacity: 0; }
-      /* The snow takes the whole screen, and the game is there when it clears. */
-      #boot.done .white { animation: whiteout 340ms ease-in forwards; }
-      #boot.gone { opacity: 0; pointer-events: none; transition: opacity 520ms ease-out; }
-      @keyframes whiteout { to { opacity: 1; } }
+      /* Shown before any script or font has arrived, so it lives here and is drawn from shapes. */
+      html, body { margin: 0; background: #0c1630; }
+      #boot { position: fixed; inset: 0; z-index: 10; display: grid; place-content: center; justify-items: center; overflow: hidden; color: #f4f8ff;
+        background: radial-gradient(ellipse 90% 60% at 50% 108%, rgba(255, 182, 115, 0.34), transparent 70%), linear-gradient(#0c1630, #14213f 58%, #2b3c68); }
+      #boot svg { display: block; width: min(56vw, 62vh, 560px); overflow: visible; }
+      /* The peak fills with light from the foot up: that is the loading bar. */
+      #boot .rock { fill: rgba(190, 212, 255, 0.2); }
+      #boot .name { fill: #f4f8ff; }
+      #boot .ridge { width: min(56vw, 62vh, 560px); height: 2px; margin-top: 5vh; background: rgba(206, 224, 255, 0.2); }
+      /* The line runs on its own clock: the graphics card keeps it moving while the game is being built. */
+      #boot .ridge i { display: block; height: 100%; background: #f2701f; transform: scaleX(0); transform-origin: 0 50%; animation: boot-line 16s cubic-bezier(0.12, 0.62, 0.3, 1) forwards; }
+      @keyframes boot-line { to { transform: scaleX(0.97); } }
+      #boot.gone { opacity: 0; pointer-events: none; transition: opacity 620ms ease-out; }
+      #boot.gone svg { transform: scale(1.06); transition: transform 620ms ease-out; }
+      @media (prefers-reduced-motion: reduce) { #boot.gone svg { transform: none; } }
     </style>
   </head>
   <body>
     <div id="boot" role="progressbar" aria-label="Loading Talonfall" aria-valuemin="0" aria-valuemax="100">
-      <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
-        <path class="far" d="M0 560L130 430l90 70 170-210 120 130 90-60 190 220 160-250 130 150 110-90 180 200 120-110 110 90v520H0z" />
-        <path class="near" d="M0 650l210-120 160 90 230-170 190 160 210-90 250 180 350-100v400H0z" />
-        <path class="slope" d="M0 560C180 600 300 700 520 700s300 60 520 90 340 10 560 50v60H0z" />
-        <path class="track" d="M-60 552C180 600 300 694 520 694s300 60 520 90 340 10 620 52" />
-        <g class="pole"><path d="M1492 828v-92h6v92z" fill="#0a1330" /><path d="M1498 738l54 18-54 18z" /></g>
-        <g id="boot-skier">
-          <!-- Tucked racer, drawn around the point where the skis meet the snow. -->
-          <path d="M-46 4L44 4q12-1 16-9" fill="none" stroke="#18a6e8" stroke-width="5" stroke-linecap="round" />
-          <path d="M-6 0L10 0 18-20 2-34-20-40-26-30-6-18z" fill="#1c2f66" />
-          <path d="M-28-28L-24-54 12-70 28-62 22-50-2-38-12-26z" fill="#e3273a" />
-          <path d="M16-60L36-44-30-34" fill="none" stroke="#e3273a" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
-          <path d="M34-44L-58-26" stroke="#0a1330" stroke-width="2.6" stroke-linecap="round" />
-          <circle cx="32" cy="-72" r="13" fill="#18a6e8" />
-          <path d="M36-76h10v8H37z" fill="#ff9a2e" />
+      <svg viewBox="0 0 1108 404" fill-rule="evenodd" aria-hidden="true">
+        <defs>
+          <clipPath id="boot-light"><rect id="boot-rise" x="0" y="0" width="1108" height="210" /></clipPath>
+        </defs>
+        <path class="rock" transform="translate(239 -5) scale(0.392)" d="M635 58L960 448L884 522L622 190L628 152L606 190L388 424L346 368Q250 450 218 508L212 478L40 532L186 458L332 300L410 356ZM957 348L1104 452L1210 538L1104 534L990 430L960 428L930 382ZM668 274C650 306 616 326 613 360Q612 388 620 410C638 380 676 372 680 342L696 304Z" />
+        <g clip-path="url(#boot-light)"><path class="name" transform="translate(239 -5) scale(0.392)" d="M635 58L960 448L884 522L622 190L628 152L606 190L388 424L346 368Q250 450 218 508L212 478L40 532L186 458L332 300L410 356ZM957 348L1104 452L1210 538L1104 534L990 430L960 428L930 382ZM668 274C650 306 616 326 613 360Q612 388 620 410C638 380 676 372 680 342L696 304Z" /></g>
+        <g class="name" transform="translate(22 300) skewX(-12.4)">
+          <path transform="translate(0 0)" d="M0 0H78V21H52V100H26V21H0Z" />
+          <path transform="translate(123 0)" d="M0 100L29 0H57L86 100H59L43.500 31L27 100Z" />
+          <path transform="translate(263 0)" d="M0 0H26V79H63V100H0Z" />
+          <path transform="translate(377 0)" d="M28 0H52A28 28 0 0 1 80 28V72A28 28 0 0 1 52 100H28A28 28 0 0 1 0 72V28A28 28 0 0 1 28 0ZM34 21A8 8 0 0 0 26 29V71A8 8 0 0 0 34 79H46A8 8 0 0 0 54 71V29A8 8 0 0 0 46 21Z" />
+          <path transform="translate(515 0)" d="M0 0H25L48 58V0H72V100H48L25 42V100H0Z" />
+          <path transform="translate(653 0)" d="M0 0H63V21H26V41H55V61H26V100H0Z" />
+          <path transform="translate(764 0)" d="M0 100L29 0H57L86 100H59L43.500 31L27 100Z" />
+          <path transform="translate(905 0)" d="M0 0H26V79H63V100H0Z" />
+          <path transform="translate(1022 0)" d="M0 0H26V79H63V100H0Z" />
         </g>
       </svg>
-      <h1>Talonfall</h1>
-      <div class="white"></div>
+      <div class="ridge"><i></i></div>
     </div>
     <script>
-      // The run down the hill is the loading bar. `__boot(share)` sets how far it may go; 1 ends it.
+      // `__boot(share)` sets how far loading has come; 1 ends it.
       (function () {
         var boot = document.getElementById('boot');
-        var track = boot.querySelector('.track');
-        var skier = document.getElementById('boot-skier');
-        var length = track.getTotalLength();
-        var goal = 0.3, at = 0, last = 0, over = false;
-        track.style.strokeDasharray = length;
-        function place() {
-          var d = length * (0.04 + at * 0.88);
-          var p = track.getPointAtLength(d), q = track.getPointAtLength(d + 12);
-          var turn = (Math.atan2(q.y - p.y, q.x - p.x) * 180) / Math.PI;
-          skier.setAttribute('transform', 'translate(' + p.x + ' ' + (p.y - 4) + ') rotate(' + turn + ')');
-          track.style.strokeDashoffset = length - d;
-          boot.setAttribute('aria-valuenow', Math.round(at * 100));
-        }
+        var rise = document.getElementById('boot-rise');
+        var line = boot.querySelector('.ridge i');
+        var goal = 0.2, at = 0, last = 0, over = false, ended = false;
         function frame(now) {
           if (over) return;
           var dt = Math.min(0.05, (now - (last || now)) / 1000);
           last = now;
-          // Always moving: quick towards the goal, then a slow glide while the next part arrives.
-          at = Math.min(1, at + Math.max((goal - at) * 3.2, at < 0.96 ? 0.015 : 0) * dt);
-          place();
+          // Always moving: quick towards the goal, then a slow climb while the next part arrives.
+          at = Math.min(1, at + Math.max((goal - at) * 4, at < 0.96 ? 0.012 : 0) * dt);
+          var lit = 214 * at;
+          rise.setAttribute('y', 206 - lit);
+          boot.setAttribute('aria-valuenow', Math.round(at * 100));
           requestAnimationFrame(frame);
         }
-        place();
         requestAnimationFrame(frame);
         window.__boot = function (share) {
           goal = Math.max(goal, share);
-          if (share < 1) return;
+          if (share < 1 || ended) return;
+          ended = true;
+          line.style.transform = getComputedStyle(line).transform;
+          line.style.animation = 'none';
+          line.offsetWidth;
+          line.style.transition = 'transform 480ms ease-out';
+          line.style.transform = 'scaleX(1)';
           // Timers, not frames: a tab in the background still has to get through.
-          setTimeout(function () { boot.classList.add('done'); }, 420);
-          setTimeout(function () { boot.classList.add('gone'); over = true; }, 800);
-          setTimeout(function () { boot.remove(); }, 1350);
+          setTimeout(function () { boot.classList.add('gone'); over = true; }, 620);
+          setTimeout(function () { boot.remove(); }, 1300);
         };
       })();
     </script>

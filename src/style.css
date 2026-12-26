@@ -1,4 +1,46 @@
-/* Base reset */
+/*
+ * One unit for the whole interface: 1rem is ten pixels of the 1672 x 941 design, so the composition holds
+ * from a small laptop to a television. Phones get their own floor below.
+ */
+:root {
+  --color-background: #0c1630;
+  --color-surface: #18264a;
+  --color-primary: #f2701f;
+  --color-secondary: #ff9d5c;
+  --color-danger: #ff5b52;
+  --color-text: #f4f8ff;
+  --color-text-muted: rgba(222, 233, 252, 0.76);
+
+  /* Every leaning edge in the game leans the same way. --lean is its tangent. */
+  --slant: -10.8deg;
+  --unslant: 10.8deg;
+  --lean: 0.191;
+
+  --glass: rgba(20, 32, 66, 0.74);
+  --glass-deep: rgba(15, 25, 54, 0.82);
+  --line: rgba(214, 228, 255, 0.2);
+  --line-bright: rgba(226, 237, 255, 0.46);
+  --navy: #0c1630;
+
+  --quick: 140ms cubic-bezier(0.2, 0.8, 0.3, 1);
+  --glide: 420ms cubic-bezier(0.16, 0.9, 0.24, 1);
+
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+}
+
+html {
+  font-size: max(min(0.598vw, 1.0627vh), 7px);
+}
+
+@media (max-aspect-ratio: 1/1) {
+  html {
+    font-size: clamp(7.5px, 2.35vw, 12px);
+  }
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -7,98 +49,564 @@
 
 html,
 body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
-  background: #000000;
-  color: var(--color-text, #ffffff);
+  background: var(--color-background);
+  color: var(--color-text);
+  overflow: hidden;
 }
 
 body {
   width: 100vw;
   height: 100vh;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  height: 100dvh;
+  font: 400 1.7rem / 1.35 'DINish', 'DIN Alternate', 'Bahnschrift', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
-#root {
+#root,
+.app-container {
+  position: relative;
   width: 100%;
   height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-/* Color variable fallbacks (overwritten by applyTheme) */
-:root {
-  --color-background: #0b1330;
-  --color-surface: #0c1a40;
-  --color-primary: #ff3d4f;
-  --color-secondary: #ffd23f;
-  --color-text: #ffffff;
-  --color-text-muted: rgba(255, 255, 255, 0.78);
+  overflow: hidden;
 }
 
 .app-container {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  height: 100%;
   background: var(--color-background);
-  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
-/* 3D scene — fills the app container */
-.scene-container {
-  width: 100%;
-  height: 100%;
+/* Both games stay laid out at full size so neither has to rebuild its buffers when it comes back. */
+.stage {
+  position: absolute;
+  inset: 0;
   touch-action: none;
+  visibility: hidden;
 }
 
-/* Error states */
-.error-screen {
-  display: flex;
-  flex-direction: column;
+.stage[data-on] {
+  visibility: visible;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+button {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+a {
+  color: inherit;
+}
+
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 0.2rem solid #fff;
+  outline-offset: 0.3rem;
+}
+
+::selection {
+  background: var(--color-primary);
+  color: var(--navy);
+}
+
+input {
+  caret-color: var(--color-primary);
+}
+
+.icon {
+  display: block;
+  width: 1em;
+  height: 1em;
+  flex: none;
+}
+
+.wordmark,
+.peak {
+  display: block;
+}
+
+/* --- Pieces shared by every screen ------------------------------------------------------------ */
+
+/* A small wide heading over a short line. */
+.head {
+  position: relative;
+  padding-bottom: 0.8rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.head::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 6.4rem;
+  height: 1px;
+  background: var(--line-bright);
+}
+
+.head small {
+  float: right;
+  font-size: 1.5rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--color-text-muted);
+}
+
+/* Key caps, as in the corner of the screen while you ride. */
+kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 2.7rem;
+  height: 2.6rem;
+  padding: 0 0.65rem;
+  background: rgba(12, 22, 48, 0.86);
+  box-shadow: inset 0 0 0 1px rgba(226, 237, 255, 0.4);
+  font: 600 1.45rem / 1 'DINish', sans-serif;
+  color: #fff;
+}
+
+/* The one bright thing on a page: what happens next. */
+.cta,
+.btn {
+  position: relative;
+  z-index: 0;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 100%;
-  height: 100vh;
-  background: var(--color-background);
-  padding: 32px;
-  text-align: center;
+  gap: 1.2rem;
+  min-height: max(6.4rem, 44px);
+  padding: 0 4rem;
+  font-size: 2.3rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--navy);
+  transition: transform var(--quick);
 }
 
-.error-icon {
-  font-size: 64px;
-  margin-bottom: 8px;
+.cta::before,
+.btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--color-primary);
+  transition: background-color var(--quick);
 }
 
-.error-title {
-  font-size: 24px;
-  margin-bottom: 4px;
-}
-
-.error-message {
-  font-size: 16px;
-  color: var(--color-text-muted);
-  margin-bottom: 16px;
-  max-width: 420px;
-}
-
-.error-reload {
-  border: none;
-  border-radius: 4px;
-  font-size: 18px;
+.btn {
+  min-height: max(5.2rem, 44px);
+  padding: 0 2.8rem;
+  font-size: 1.7rem;
   font-weight: 600;
-  padding: 16px;
-  width: 100%;
-  max-width: 320px;
-  cursor: pointer;
-  color: #ffffff;
+  color: var(--color-text);
+}
+
+.btn::before {
+  background: var(--glass-deep);
+  box-shadow: inset 0 0 0 1px var(--line-bright);
+}
+
+.cta:hover::before {
+  background: #ff8436;
+}
+
+.btn:hover::before {
+  background: rgba(44, 66, 120, 0.86);
+}
+
+.cta:active,
+.btn:active {
+  transform: scale(0.94);
+}
+
+.cta:active::before {
+  background: #fff;
+}
+
+.btn:active::before {
   background: var(--color-primary);
 }
 
-.error-reload:active {
+.cta:focus-visible,
+.btn:focus-visible {
+  outline: none;
+}
+
+.cta:focus-visible::before {
+  box-shadow: 0 0 0 0.3rem var(--color-background), 0 0 0 0.55rem #fff;
+}
+
+.btn:focus-visible::before {
+  background: rgba(44, 66, 120, 0.92);
+  box-shadow: inset 0 0 0 0.25rem #fff;
+}
+
+.cta:disabled,
+.btn:disabled {
+  opacity: 0.35;
+  filter: grayscale(0.5);
+  transform: none;
+}
+
+/* A quiet action. */
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.8rem;
+  min-height: max(4rem, 44px);
+  padding: 0 0.4rem;
+  font-size: 1.7rem;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  transition: transform var(--quick);
+}
+
+.link:hover,
+.link[aria-pressed='true'] {
+  color: var(--color-text);
+}
+
+.link:active {
   transform: scale(0.95);
+}
+
+.link:disabled {
+  opacity: 0.35;
+}
+
+/* A navy panel in a pale hairline, for anything with words or numbers to read. */
+.sheet {
+  position: relative;
+  background: var(--glass-deep);
+  box-shadow: inset 0 0 0 1px var(--line-bright);
+}
+
+/* The foot of a screen: what this is, in pairs split by hairlines, and the line it lives by. */
+.strip {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  height: calc(6.4rem + var(--safe-b));
+  padding: 0 calc(4.4rem + var(--safe-r)) var(--safe-b) calc(4.4rem + var(--safe-l));
+  background: var(--glass-deep);
+  border-top: 1px solid var(--line);
+  font-size: 1.5rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.strip span {
+  display: flex;
+  align-items: center;
+  gap: 1.4rem;
+}
+
+.strip span + span {
+  margin-left: 3.2rem;
+  padding-left: 3.2rem;
+  border-left: 1px solid var(--line-bright);
+  line-height: 3rem;
+}
+
+.strip .peak {
+  width: 5rem;
+}
+
+.strip .icon {
+  font-size: 2.8rem;
+}
+
+.strip em {
+  margin-left: auto;
+  font-style: normal;
+  letter-spacing: 0.2em;
+}
+
+/* Phones have no room for a strip, so the name alone stays. */
+@media (max-height: 500px), (max-aspect-ratio: 1/1) {
+  .strip {
+    inset: calc(1.6rem + var(--safe-t)) calc(2rem + var(--safe-r)) auto auto;
+    height: auto;
+    padding: 0;
+    background: none;
+    border: 0;
+  }
+
+  .strip :is(span + span, em) {
+    display: none;
+  }
+}
+
+/* A choice of a few. The mark under the chosen one is the same line as under the menu. */
+.seg {
+  display: flex;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.seg button {
+  position: relative;
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.9rem;
+  min-height: max(4.8rem, 44px);
+  padding: 0 1rem;
+  font-size: 1.6rem;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.seg button + button {
+  border-left: 1px solid var(--line);
+}
+
+.seg button::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 0.35rem;
+  background: var(--color-primary);
+  opacity: 0;
+  transform: scaleX(0.3);
+  transition: transform var(--quick), opacity var(--quick);
+}
+
+.seg button:hover:not(:disabled) {
+  color: var(--color-text);
+}
+
+.seg button:active:not(:disabled) > * {
+  transform: scale(0.95);
+}
+
+.seg button[aria-pressed='true'] {
+  background: rgba(186, 210, 255, 0.16);
+  color: #fff;
+  font-weight: 600;
+}
+
+.seg button[aria-pressed='true']::after {
+  opacity: 1;
+  transform: none;
+}
+
+.seg button:focus-visible {
+  outline-offset: -0.2rem;
+}
+
+.seg button:disabled {
+  color: rgba(222, 233, 252, 0.42);
+}
+
+.seg small {
+  font-size: 1.4rem;
+  font-weight: 400;
+}
+
+.seg .icon {
+  font-size: 2.6rem;
+}
+
+.field {
+  display: flex;
+  gap: 0.8rem;
+}
+
+.field input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: max(5rem, 44px);
+  padding: 0 1.6rem;
+  background: rgba(6, 11, 24, 0.6);
+  box-shadow: inset 0 0 0 1px var(--line-bright);
+  font-size: max(1.8rem, 16px);
+  letter-spacing: 0.04em;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.field input::placeholder {
+  color: rgba(222, 233, 252, 0.55);
+  letter-spacing: 0;
+}
+
+.field input:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 0.2rem #fff;
+}
+
+.bar {
+  position: relative;
+  height: 0.4rem;
+  background: rgba(206, 224, 255, 0.22);
+  overflow: hidden;
+}
+
+.bar i {
+  position: absolute;
+  inset: 0;
+  background: var(--color-primary);
+  transform-origin: 0 50%;
+}
+
+/* One entrance for a whole screen: each part follows the one before it. */
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateX(var(--from, -2.4rem));
+  }
+}
+
+.in {
+  animation: arrive 460ms cubic-bezier(0.16, 0.9, 0.24, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+
+.in.right {
+  --from: 2.4rem;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The cut between the two mountains. */
+.veil {
+  position: absolute;
+  inset: 0;
+  background: var(--color-background);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 260ms ease-out, visibility 0s 260ms;
+}
+
+.veil[data-on] {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 160ms ease-in;
+}
+
+/* Only said when the dark lasts: the first race on a new machine. */
+.veil p {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 1.8rem;
+  font-size: 2rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+  opacity: 0;
+}
+
+.veil p .peak {
+  width: 9rem;
+  color: var(--color-text);
+}
+
+.veil[data-on] p {
+  opacity: 1;
+  transition: opacity 300ms ease-out 700ms;
+}
+
+/* Slim, and without the arrows Windows puts on its own. */
+::-webkit-scrollbar {
+  width: 0.5rem;
+  height: 0.5rem;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(206, 224, 255, 0.26);
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* A race starting over. */
+.blink {
+  position: absolute;
+  inset: 0;
+  background: var(--color-background);
+  pointer-events: none;
+  animation: blink 420ms ease-out both;
+}
+
+@keyframes blink {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+.error-screen {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 1.6rem;
+  height: 100%;
+  padding: 0 max(8vw, 2.4rem);
+}
+
+.error-screen .peak {
+  width: 12rem;
+}
+
+.error-screen h2 {
+  font-size: 4rem;
+  text-transform: uppercase;
+}
+
+.error-screen p {
+  max-width: 46ch;
+  font-size: 2rem;
+  color: var(--color-text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0s !important;
+    transition-duration: 1ms !important;
+  }
 }

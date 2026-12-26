@@ -1,4 +1,4 @@
-import RundotGameAPI from '@series-inc/rundot-game-sdk/api';
+import { keep, recall } from './store';
 import { TODAY, dayNumber } from './tracks';
 
 /** The daily challenge: finish today's track to keep the streak going. */
@@ -27,7 +27,7 @@ export class Daily {
   async load(): Promise<void> {
     let raw: string | null = null;
     try {
-      raw = await RundotGameAPI.appStorage.getItem(KEY);
+      raw = await recall(KEY);
     } catch {
       /* not saved anywhere yet */
     }
@@ -49,7 +49,7 @@ export class Daily {
     this.state = { streak, longest: Math.max(this.state.longest, streak), last: day };
     this.changed(this.state);
     const text = JSON.stringify(this.state);
-    RundotGameAPI.appStorage.setItem(KEY, text).catch(() => undefined);
+    void keep(KEY, text);
     return true;
   }
 }

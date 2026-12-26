@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import './atmosphere';
 import { keyFor, keyName, readKeys, type Keys } from './keys';
 import RundotGameAPI from '@series-inc/rundot-game-sdk/api';
+import { KeyStick } from './steer';
 import { Avalanche } from './Avalanche';
 import { AvalancheView } from './AvalancheView';
 import { Afterburner, Shockwave, Debris, DiamondDust, GroundRush, Powder, SkiTrail, Snowfall } from './Effects';
@@ -10,7 +11,7 @@ import { Friends } from './Friends';
 import { Jobs } from './jobs';
 import { Daily } from './daily';
 import { Online, type OnlineStart } from './Online';
-import { GameEventEmitter, type Callout, type GameState, type Mode, type RaceResult, type RacerInfo, type Tick } from './GameEvents';
+import { GameEventEmitter, type Callout, type Finisher, type GameState, type Mode, type RaceResult, type RacerInfo, type RunResult, type Tick } from './GameEvents';
 import { PadInput, type PadAction } from './Gamepad';
 import { buzz } from './haptics';
 import { GoldView } from './GoldView';
@@ -22,11 +23,13 @@ import { LineView } from './LineView';
 import { OUTFITS, packLook, unpackLook, type Outfit, type Ride } from './models';
 import { buildPodium, SPOTS, STAGE } from './podium';
 import { Post } from './Post';
+import { Pace } from './alpine/perf';
 import { GhostRecorder, ghostAt, loadGhost, saveGhost, type GhostRun } from './ghost';
 import type { RiderStyle } from './RiderAnim';
 import { HEX_BY, PACE_SCALE, fastestFair, hasHexGhost, hexGhost, isRecording, medalOf, medalTimes, recordHex, tierFor } from './medals';
 import { challengeTrack, myName, shareChallenge, type Challenge, type ShareResult } from './challenge';
 import { rankRun, timeToScore } from './ranking';
+import { keep as store, recall } from './store';
 import { RIVALS, Rival } from './Rival';
 import { SkiAudio, type Song } from './SkiAudio';
 import { MAX_EDGE, RAGE_TIME, SHIELD_TIME, ROCKET_TIME, HOVER_TIME, HOVER_LAST, SURF_TIME, SkiPhysics, type CrashReason, type SkiEvent, type SkiInput } from './SkiPhysics';
@@ -73,6 +76,7 @@ import {
   bendSpeed,
 } from './terrain';
 import type { TrickWay } from './tricks';
+import { note, reached } from './stats';
 import { TODAY, TRACKS, clock, courseById, nextTrack, paceDistance, trackById, mercy, sleighOpen, unlocked, visit, type Career, type Track } from './tracks';
 import { ZONES, zoneOf } from './zones';
 
@@ -81,7 +85,13 @@ const TIERS = ['Nice air', 'Huge air', 'Insane air', 'Absolute zero'];
 const TONES = ['nice', 'huge', 'insane', 'zero'] as const;
 const SLOPPY = ['Sloppy', 'Ugly landing', 'Barely', 'Nearly ate it'];
 const WIPEOUTS = ['Wipeout', 'Face plant', 'Yard sale', 'Eat snow'];
+/** Home first, by the clock. Then whoever is still out there, and last whoever left. */
+const byFinish = (a: Finisher, b: Finisher): number => {
+  const rank = (f: Finisher) => (f.out === 'left' ? 2 : f.out ? 1 : 0);
+  return rank(a) - rank(b) || a.time - b.time;
+};
 const any = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)]!;
+const FRAME_TARGET = 13.4; // milliseconds, a little under what 70 frames a second allows
 const DRAG_RANGE = 62; // px of drag for full input
 const FOCUS_TIME = 2.5; // real seconds in a full focus bar
 const FOCUS_REFILL = 9;
@@ -287,14 +297,8 @@ export class GameScene {
   private frameId = 0;
   private resizeObserver: ResizeObserver;
   private baseFov = 60;
-  /** Share of full resolution being drawn. Falls on slow machines, recovers on fast ones. */
-  private resolution = 1;
-  private frameAverage = 1 / 60;
-  private sinceScale = 0;
-  /** Sharpness and frame time when the current run of cuts began. */
-  private cutFrom: { resolution: number; frame: number } | null = null;
-  /** Frame time that cutting could not improve: the browser or battery saver is holding it there. */
-  private floor = 0;
+  /** Times the graphics chip and trades sharpness for speed, the same one the open mountain uses. */
+  private pace!: Pace;
   /** Light graphics. Everyone starts here; machines that can do more are upgraded on the title screen. */
   private lite = true;
   private framesToTest = 25;
@@ -364,6 +368,9 @@ export class GameScene {
   private sunOnScreen = new THREE.Vector3();
 
   private keys = new Set<string>();
+  private keyStick = new KeyStick();
+  /** Seconds the pull key goes on being a flip key after a landing. */
+  private flipping = 0;
   private buttons = new Set<Button>();
   /** The air boost was asked for since the last step. */
   private nudgeQueued = false;
@@ -378,10 +385,15 @@ export class GameScene {
   /** Rises with every push of the key (and slowly while held), fades when you stop. */
   private tempo = 0;
 
-  constructor(private container: HTMLDivElement, private mode: Mode) {
+  /** Built asleep, it draws nothing until `setActive(true)`. */
+  constructor(private container: HTMLDivElement, private mode: Mode, awake = true) {
+    this.active = awake;
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+    // Asking after errors makes the page wait for every shader in turn.
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
+    this.watchPace();
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.9;
+    this.renderer.toneMappingExposure = 0.78;
     this.renderer.shadowMap.enabled = SHADOW_MAPS;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.info.autoReset = false;
@@ -442,11 +454,13 @@ export class GameScene {
     // Let React subscribe before the first state event.
     queueMicrotask(() => this.setState('ready'));
     this.clock.start();
-    this.frame();
+    if (awake) this.frame();
+    else this.sleep();
   }
 
   /** Browsers keep sound off until a click or key. The first one starts the menu music. */
   private firstGesture = () => {
+    if (!this.active) return;
     this.audio.unlock();
     window.removeEventListener('pointerdown', this.firstGesture);
     window.removeEventListener('keydown', this.firstGesture);
@@ -457,7 +471,139 @@ export class GameScene {
     return Promise.all(this.models.map((m) => m.seen));
   }
 
-  private onVisibility = () => (document.hidden ? this.sleep() : this.wake());
+  private onVisibility = () => {
+    if (!this.active) return;
+    if (document.hidden) this.sleep();
+    else this.wake();
+  };
+
+  /** Off while the mountain is on screen: no drawing, no keys, no sound. */
+  private active = true;
+  setActive(on: boolean): void {
+    if (on === this.active) return;
+    this.active = on;
+    cancelAnimationFrame(this.frameId);
+    if (!on) return this.sleep();
+    this.wake();
+    this.resize();
+    this.frameId = requestAnimationFrame(this.frame);
+  }
+
+  private warming = false;
+  private warmed = new Set<string>();
+  /**
+   * While the menus are up: get the slow parts of the first race out of the way, one at a time. It stops as soon as
+   * `idle` says no, because a run on the mountain needs the whole machine, and carries on from there next time.
+   */
+  async warm(idle: () => boolean): Promise<void> {
+    if (this.warming) return;
+    this.warming = true;
+    const go = () => !this.active && !this.contextLost && idle();
+    const rest = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    try {
+      while (go() && this.post.paint(6)) await rest(24);
+      const things: [string, THREE.Object3D][] = [];
+      this.scene.traverse((o) => {
+        const { material, geometry } = o as THREE.Mesh;
+        if (!material || !geometry) return;
+        const made = (Array.isArray(material) ? material : [material]).map((m) => m.uuid).join();
+        things.push([[made, o.type, (o as THREE.InstancedMesh).isInstancedMesh, o.receiveShadow, Object.keys(geometry.attributes)].join(), o]);
+      });
+      for (const [key, thing] of things) {
+        if (this.warmed.has(key)) continue;
+        if (!go()) return;
+        this.warmed.add(key);
+        await this.post.compile(thing);
+        await rest(16);
+      }
+    } catch {
+      /* the race compiles whatever is missing when it starts */
+    } finally {
+      this.warming = false;
+    }
+  }
+
+  /** The last picture stays up while the graphics card gets ready. */
+  private held = false;
+  /** Which version of the graphics has been made ready. */
+  private readied: 'lite' | 'full' | null = null;
+
+  /**
+   * Behind the dark, before the first race: have the graphics card make everything it is going to need. Otherwise each
+   * thing is made the moment it first shows up, and the game stands still for it. A `strong` one gets the full graphics.
+   * `go` starts the run first, because half of a course is only put on the snow then. It holds still until all is ready.
+   */
+  async prepare(strong: boolean, go?: () => void): Promise<void> {
+    if (strong && this.lite && !this.graphics && this.mode === 'laptop') {
+      this.lite = false;
+      this.buildQuality();
+    }
+    if (this.worldDue) this.buildWorld();
+    go?.();
+    const now = this.lite ? 'lite' : 'full';
+    if (this.readied === now || this.contextLost) return;
+    this.readied = now;
+    this.held = true;
+    const samples = this.world.samples();
+    this.scene.add(samples);
+    try {
+      this.advance(0);
+      this.onePass();
+      await Promise.race([this.post.compile(this.scene), new Promise((r) => setTimeout(r, 9000))]);
+      this.drawAll();
+      // It has to hold the full graphics with room to spare. If not, back to the light ones while it is still dark.
+      if (!this.lite && !this.graphics && this.timeFrames(5) > 7) {
+        this.lite = true;
+        this.buildQuality();
+        this.scene.add(samples);
+        this.readied = 'lite';
+        await Promise.race([this.post.compile(this.scene), new Promise((r) => setTimeout(r, 9000))]);
+        this.drawAll();
+      }
+    } catch (err) {
+      console.warn('Not everything is ready', err);
+    } finally {
+      this.scene.remove(samples);
+      (samples.children[0] as THREE.Mesh).geometry.dispose();
+      this.held = false;
+      this.pace.settle();
+    }
+  }
+
+  /** Drawing both sides of something see-through takes two passes, and each has its material made anew. Flat things need one. */
+  private onePass() {
+    this.scene.traverse((o) => {
+      const { material } = o as THREE.Mesh;
+      for (const m of material ? [material].flat() : []) if (m.transparent && m.side === THREE.DoubleSide) m.forceSinglePass = true;
+    });
+  }
+
+  /** One picture with everything in it, hidden things too: shadows and the lens have parts that only drawing makes. */
+  private drawAll() {
+    const undo: (() => void)[] = [];
+    const visit = (o: THREE.Object3D, shown: boolean) => {
+      const lit = shown && o.visible;
+      if ((o as THREE.Light).isLight) {
+        // One light more or less and every material would have to be made again.
+        if (!lit && o.visible) {
+          o.visible = false;
+          undo.push(() => (o.visible = true));
+        }
+      } else {
+        const { visible, frustumCulled } = o;
+        if (!visible || frustumCulled) undo.push(() => Object.assign(o, { visible, frustumCulled }));
+        o.visible = true;
+        o.frustumCulled = false;
+      }
+      for (const c of o.children) visit(c, lit);
+    };
+    visit(this.scene, true);
+    try {
+      this.renderNow();
+    } finally {
+      for (const back of undo) back();
+    }
+  }
 
   /** The app went to the background: stop the run and the sound. */
   private sleep() {
@@ -470,6 +616,7 @@ export class GameScene {
   private wake() {
     this.audio.resume();
     this.clock.getDelta();
+    this.pace.settle();
   }
 
   private onContextLost = (e: Event) => {
@@ -482,9 +629,14 @@ export class GameScene {
   private onContextRestored = () => {
     this.contextLost = false;
     this.lite = true;
+    this.watchPace();
     this.buildQuality();
     this.resume();
   };
+
+  private watchPace() {
+    this.pace = new Pace(this.renderer.getContext() as WebGL2RenderingContext, () => (this.mode === 'phone' ? [0.45, 1] : [0.55, 1]));
+  }
 
   /** Everything whose cost depends on the mode. Rebuilt when the mode changes. */
   private buildQuality() {
@@ -528,6 +680,7 @@ export class GameScene {
       const m = (o as THREE.Mesh).material;
       if (m) for (const x of Array.isArray(m) ? m : [m]) x.needsUpdate = true;
     });
+    this.pace.settle();
     this.resize();
     this.advance(0);
   }
@@ -852,6 +1005,8 @@ export class GameScene {
   /** Friends to call as soon as there is a room to call them to. */
   private calling = new Set<string>();
   private seeking = false;
+  /** The results on screen. */
+  private shown: RunResult | null = null;
 
   /** Bring a friend to the race you are in, or open one for the two of you. */
   inviteFriend(id: string): void {
@@ -869,7 +1024,7 @@ export class GameScene {
     const look = Math.max(0, OUTFITS.findIndex((o) => o.jacket === this.outfit.jacket && o.trim === this.outfit.trim));
     this.online = new Online(
       this.friends,
-      { look: packLook(look, this.outfit.pattern ?? 0, this.outfit.hat ?? 0), sled: this.skier.sled },
+      { look: packLook(look, this.outfit.pattern ?? 0, this.outfit.hat ?? 0), sled: this.skier.sled, sleigh: this.ride === 'sleigh' },
       {
         lobby: (lobby) => {
           this.events.emit('lobby', lobby);
@@ -886,6 +1041,10 @@ export class GameScene {
           }
         },
         start: (start) => this.beginOnline(start),
+        news: () => this.lateNews(),
+        line: (title, detail) => {
+          if (this.state === 'playing') this.events.emit('rating', { title, detail, level: 0 });
+        },
         shout: (i, text) => {
           this.audio.click();
           if (i >= 0) this.chatter.put(i, this.rivals[i]?.spec.name ?? '', text);
@@ -915,7 +1074,25 @@ export class GameScene {
     if (!this.online || this.state !== 'gameover') return;
     this.toGate();
     this.setState('ready');
-    this.online.ready();
+    // The connection went during the race. Back into the same room, if it is still there.
+    if (this.online.broken) this.joinOnline(this.online.room || 'quick');
+    else this.online.ready();
+  }
+
+  /** Somebody came in, or gave up, while you were reading the results. */
+  private lateNews(): void {
+    const shown = this.shown;
+    const net = this.online;
+    if (this.state !== 'gameover' || !net?.racing || !shown?.race?.online) return;
+    const order = shown.race.order.map((o): Finisher => {
+      const i = o.out && o.id ? net.ids.indexOf(o.id) : -1;
+      if (i < 0) return o;
+      const time = net.timeOf(i);
+      if (time !== null) return { ...o, time, out: undefined };
+      return { ...o, out: net.hasLeft(i) ? 'left' : 'riding' };
+    });
+    this.shown = { ...shown, race: { ...shown.race, order: order.sort(byFinish) } };
+    this.events.emit('result', this.shown);
   }
 
   onlineGo(): void {
@@ -928,12 +1105,22 @@ export class GameScene {
 
   /** Dress the three other skiers as the people you are racing, or back as themselves. */
   private castRivals(racers: OnlineStart['racers'] | null) {
+    // Two people in the same jacket cannot be told apart at speed, so on your screen the other one gets a spare.
+    const worn = new Set([this.outfit.jacket]);
+    const dress = (look: number) => {
+      const own = unpackLook(look);
+      const spare = worn.has(own.jacket) ? OUTFITS.find((o) => !worn.has(o.jacket)) : undefined;
+      const on = spare ? { ...own, jacket: spare.jacket, trim: spare.trim, trousers: spare.trousers } : own;
+      worn.add(on.jacket);
+      return on;
+    };
     this.rivals.forEach((r, i) => {
       const who = racers?.[i];
       const was = RIVALS[i]!;
       r.away = racers !== null && !who;
-      r.spec = who ? { ...was, name: who.name, outfit: unpackLook(who.look), ride: who.sled ? 'sledge' : 'skis' } : was;
-      r.skier.sled = r.spec.ride === 'sledge';
+      r.spec = who ? { ...was, name: who.name, outfit: dress(who.look), ride: who.sleigh ? 'sleigh' : who.sled ? 'sledge' : 'skis' } : was;
+      r.skier.sled = r.spec.ride !== 'skis';
+      r.skier.heavy = r.spec.ride === 'sleigh';
       const model = this.models[i + 1]!;
       model.wear(r.spec.outfit);
       model.setRide(r.spec.ride);
@@ -1038,7 +1225,8 @@ export class GameScene {
     this.intro = isRace() && fromMenu ? INTRO : 0;
     this.setState('playing');
     if (this.countdown && !this.intro) this.callCountdown(COUNTDOWN);
-    RundotGameAPI.analytics.recordCustomEvent('run_started', { mode: this.mode, course: course.id });
+    note('run_started', { mode: this.mode, course: course.id, kind: this.online ? (this.online.alone ? 'online_alone' : 'online') : isRace() ? 'race' : 'outrun', racers: this.online ? this.online.ids.length + 1 : 0 });
+    reached('riding');
   }
 
   private endIntro() {
@@ -1199,7 +1387,7 @@ export class GameScene {
       this.best = score;
       void this.saveBest();
     }
-    this.events.emit('result', {
+    this.shown = {
       score,
       distance,
       best: this.best,
@@ -1209,7 +1397,8 @@ export class GameScene {
       thrown: Math.round(this.thrown),
       bestTrick,
       race,
-    });
+    };
+    this.events.emit('result', this.shown);
     this.setState('gameover');
     this.events.emit('ranking', null);
     const daily = race?.daily;
@@ -1218,7 +1407,8 @@ export class GameScene {
         if (this.state === 'gameover') this.events.emit('ranking', ranking);
       });
     }
-    RundotGameAPI.analytics.recordCustomEvent('run_ended', {
+    reached('finished_run');
+    note('run_ended', {
       course: course.id,
       score,
       distance: Math.round(distance),
@@ -1262,14 +1452,18 @@ export class GameScene {
     const track = trackById(course.id)!;
     const time = this.finishTimes[this.rivals.length] ?? this.runTime;
     this.lastRun = null;
-    const order = [
+    const order: Finisher[] = [
       { name: 'You', time, you: true },
       ...this.rivals.filter((r) => !r.away).map((r) => {
         const i = this.rivals.indexOf(r);
         const left = Math.max(0, track.length - r.skier.distance);
-        return { name: r.spec.name, time: this.finishTimes[i] ?? Math.max(time + 0.05, this.runTime + left / 34), you: false, id: this.racingOnline ? this.online!.ids[i] : undefined };
+        const home = this.finishTimes[i] ?? null;
+        const known = { name: r.spec.name, time: home ?? Math.max(time + 0.05, this.runTime + left / 34), you: false };
+        // Real people get a real time, or none.
+        return this.racingOnline ? { ...known, id: this.online!.ids[i], out: home !== null ? undefined : this.online!.hasLeft(i) ? 'left' : 'riding' } : known;
       }),
-    ].sort((a, b) => a.time - b.time);
+    ];
+    order.sort(byFinish);
     const place = order.findIndex((o) => o.you) + 1;
     const was = this.career.results[track.id];
     if (course.flying) {
@@ -1290,8 +1484,21 @@ export class GameScene {
     const shareable = this.lastRun !== null;
     const times = medalTimes(track);
     const tier = shareable ? tierFor(times, time) : 0;
-    if (this.online?.racing) return { daily: false, online: true, track: track.name, time, bestTime: was?.time ?? time, newBest: false, order, opened: null, shareable, medal: times ? { tier, was: tier, times } : undefined };
     const before = medalOf(track, was?.time);
+    // Against real people it counts like any other race: your best time, the medal and the next track.
+    if (this.online) {
+      const index = TRACKS.indexOf(track);
+      const after = index < 0 ? undefined : TRACKS[index + 1];
+      const wasOpen = after ? unlocked(this.career, index + 1) : true;
+      const newBest = shareable && (!was || time < was.time);
+      if (shareable) {
+        this.career = { ...this.career, results: { ...this.career.results, [track.id]: { place: Math.min(place, was?.place ?? 9), time: Math.min(time, was?.time ?? Infinity) } } };
+        this.events.emit('career', this.career);
+        void this.saveCareer();
+      }
+      const opened = after && !wasOpen && unlocked(this.career, index + 1) ? after.name : null;
+      return { daily: false, online: true, track: track.name, time, bestTime: Math.min(time, was?.time ?? Infinity), newBest, order, opened, shareable, medal: times ? { tier, was: before, times } : undefined };
+    }
     // Recording the Hex times: the quickest finish on each track is kept to export.
     const hexSaved = !!this.lastRun && isRecording() && recordHex(track, time, this.lastRun);
     if (hexSaved) this.events.emit('rating', { title: 'Hex record', detail: clock(time), level: 4, tone: 'perfect' });
@@ -1357,7 +1564,7 @@ export class GameScene {
     void this.jobs.load();
     void this.daily.load();
     try {
-      const raw = await RundotGameAPI.appStorage.getItem('career');
+      const raw = await recall('career');
       const saved = raw ? (JSON.parse(raw) as Career) : null;
       if (saved && typeof saved.results === 'object') {
         // Yesterday's race is gone. Its result goes too.
@@ -1376,32 +1583,25 @@ export class GameScene {
   }
 
   private async saveCareer() {
-    try {
-      await RundotGameAPI.appStorage.setItem('career', JSON.stringify(this.career));
-    } catch {
-      /* storage is unavailable outside RUN */
-    }
+    await store('career', JSON.stringify(this.career));
   }
 
   private async loadBest() {
     try {
-      this.best = Number(await RundotGameAPI.appStorage.getItem('best-ski')) || 0;
+      this.best = Number(await recall('best-ski')) || 0;
     } catch {
       /* storage is unavailable outside RUN */
     }
   }
 
   private async saveBest() {
-    try {
-      await RundotGameAPI.appStorage.setItem('best-ski', String(this.best));
-    } catch {
-      /* storage is unavailable outside RUN */
-    }
+    await store('best-ski', String(this.best));
   }
 
   // --- Input -----------------------------------------------------------------
 
   private onPointerDown = (e: PointerEvent) => {
+    if (!this.active) return;
     if (e.button === 1) {
       // Middle click: the air boost. Never the browser's autoscroll.
       e.preventDefault();
@@ -1518,6 +1718,7 @@ export class GameScene {
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
+    if (!this.active) return;
     // Sliders keep their own keys, apart from the way out.
     if (e.target instanceof HTMLInputElement && e.code !== 'Escape') return;
     // Menus keep their usual keys. Only skiing listens to the player's own.
@@ -1539,7 +1740,7 @@ export class GameScene {
       if (this.skier.dead) return this.skipCrash();
       this.jumpQueued = true;
     }
-    if (code === 'KeyC' || code === 'KeyV') this.toggleView();
+    if (code === 'KeyV') this.toggleView();
     // On the snow: tap to kick, hold to grab. In the air they are tricks.
     if (this.skier.grounded || this.skier.clearance < 1.5) {
       if (code === 'KeyQ') this.strikeDown(-1);
@@ -1659,9 +1860,14 @@ export class GameScene {
     // Your head settles back to the fall line when the mouse rests.
     this.glance.multiplyScalar(Math.exp(-STEP * 0.9));
     const gaze = this.eyesOn ? Math.sign(this.glance.x) * Math.max(0, Math.abs(this.glance.x) - 0.05) * 1.5 : 0;
-    const steer = clamp(dragX + gaze + this.pad.steer + held(null, 'KeyD', 'ArrowRight') - held(null, 'KeyA', 'ArrowLeft'));
+    // A stick, a thumb or the mouse already says how much. Keys have to be told apart by how long they are held.
+    const steer = clamp(dragX + gaze + this.pad.steer + this.keyStick.step(STEP, held(null, 'KeyD', 'ArrowRight') - held(null, 'KeyA', 'ArrowLeft')));
     // Pull back (drag down / S) lifts the nose.
     const pitch = clamp(dragY + (Math.abs(this.pad.pitch) > 0.4 ? this.pad.pitch : 0) + held(null, 'KeyS', 'ArrowDown') - held(null, 'KeyW', 'ArrowUp'));
+    // S slows you down on the snow, and slides you through a turn, the same as on the open mountain. Held through a back
+    // flip it is still the flip key on landing: it only brakes once you have let go, or after a moment.
+    const pulling = held(null, 'KeyS', 'ArrowDown') === 1;
+    this.flipping = !pulling || me.dead ? 0 : me.grounded ? Math.max(0, this.flipping - STEP) : 0.45;
     // Which way you point picks the trick.
     const way: TrickWay = steer < -0.4 ? 'left' : steer > 0.4 ? 'right' : pitch < -0.4 ? 'up' : pitch > 0.4 ? 'down' : 'any';
     if (this.asked && (me.move || me.grounded || (this.asked.left -= STEP) <= 0)) this.asked = null;
@@ -1673,8 +1879,8 @@ export class GameScene {
     return {
       steer,
       pitch,
-      brake: this.mouseBrake || held('brake', 'ShiftLeft', 'ShiftRight') === 1,
-      oneSki: held('one', 'KeyV') === 1,
+      brake: this.mouseBrake || held('brake', 'ShiftLeft', 'ShiftRight') === 1 || (pulling && me.grounded && this.flipping <= 0),
+      oneSki: held('one', 'KeyC') === 1,
       nudge: this.takeNudge(),
       jump,
       tempo: this.tempo,
@@ -1690,11 +1896,17 @@ export class GameScene {
   private frame = () => {
     this.frameId = requestAnimationFrame(this.frame);
     const raw = this.clock.getDelta();
-    if (this.contextLost) return;
-    this.tuneResolution(raw);
+    if (this.contextLost || this.held) return;
+    // Background tabs report huge gaps. They say nothing about the machine.
+    if (raw > 0.25) this.pace.settle();
+    const began = performance.now();
     this.pad.poll(this.onPad);
     this.advance(Math.min(raw, 0.1));
+    this.pace.begin();
     this.renderNow();
+    this.pace.end();
+    // A level picked by hand stays exactly where it was put.
+    if (!this.graphics && this.pace.step(raw, performance.now() - began, FRAME_TARGET, 'medium')) this.resize();
     if (this.state === 'ready' && this.framesToTest > 0 && --this.framesToTest === 0) this.calibrate();
   };
 
@@ -1776,33 +1988,13 @@ export class GameScene {
     this.resize();
   }
 
-  /** Trade pixels for frame rate, so weak laptops stay smooth and strong ones stay sharp. */
-  private tuneResolution(raw: number) {
-    // Background tabs report huge gaps. They say nothing about the machine.
-    if (raw > 0.25 || this.graphics) return;
-    this.frameAverage += (raw - this.frameAverage) * 0.06;
-    this.sinceScale += raw;
-    if (this.sinceScale < 1) return;
-    // Speed is the whole game, so smoothness comes before sharpness.
-    const slow = this.frameAverage > Math.max(1 / 55, this.floor * 1.15);
-    const fast = this.frameAverage < 1 / 57;
-    if (!slow) this.cutFrom = null;
-    else if (!this.cutFrom) this.cutFrom = { resolution: this.resolution, frame: this.frameAverage };
-    else if (this.cutFrom.resolution - this.resolution > 0.2 && this.frameAverage > this.cutFrom.frame * 0.92) {
-      // Fewer pixels bought nothing, so pixels are not the problem. Hand them back.
-      this.floor = this.frameAverage;
-      this.resolution = this.cutFrom.resolution;
-      this.cutFrom = null;
-      this.sinceScale = 0;
-      this.resize();
-      return;
-    }
-    const next = THREE.MathUtils.clamp(this.resolution + (slow ? -0.07 : fast ? 0.04 : 0), 0.45, 1);
-    if (next !== this.resolution && !(fast && this.sinceScale < 4)) {
-      this.resolution = next;
-      this.sinceScale = 0;
-      this.resize();
-    }
+  /** Share of full resolution being drawn. Falls on slow machines, recovers on fast ones. */
+  private get resolution(): number {
+    return this.pace.scale;
+  }
+  private set resolution(share: number) {
+    this.pace.scale = share;
+    this.pace.settle(1.2);
   }
 
   private get timeScale(): number {
@@ -1812,8 +2004,6 @@ export class GameScene {
     // Near stand-still, so a glance over the shoulder never costs you the race.
     if (this.cinematic > 0) return isRace() ? 0.14 : 0.35;
     if (this.hitStop > 0) return 0.06;
-    // The nosedive save window: time drags so the moment can be read, and caught.
-    if (this.skier.saveCue > 0 && !this.skier.dead) return 0.42;
     // Time to enjoy the view.
     if (this.lookingBack && this.eagle.hunting) return 0.4;
     if (this.bossCam.left > 0 && !this.skier.dead) {
@@ -1905,8 +2095,7 @@ export class GameScene {
     this.shock.update(gameDt);
     this.holes.update(gameDt);
     // At 400 km/h the skis trail white-hot sparks.
-    const flung = p.dead || p.plunge ? 0 : p.flingShare;
-    this.burner.update(gameDt, this.time, p.dead || (p.plunge && !p.sled) ? 0 : Math.max(flung, p.hoverLeft > 0 ? 1 : p.drifting ? 0.3 + p.charge * 0.35 : p.overdrive > 0 || p.rageTime > 0 ? 1 : p.talon ? 0.55 : 0), p, flung > 0.05 ? 1 : p.drifting ? p.charge : -1);
+    this.burner.update(gameDt, this.time, p.dead || (p.plunge && !p.sled) ? 0 : (p.hoverLeft > 0 ? 1 : p.drifting ? 0.3 + p.charge * 0.35 : p.overdrive > 0 || p.rageTime > 0 ? 1 : p.talon ? 0.55 : 0), p, p.drifting ? p.charge : -1);
     this.beacon.update(p.distance, this.time, this.state === 'playing' && !p.dead && this.cine.left <= 0 && this.sinceFinish < 0);
     this.line.update(p.distance, p.speed, this.time, this.state === 'playing' && !p.dead ? this.focusShown : 0);
     const peak = peakNear(p.distance, PEAK_WARNING + 40, 60);
@@ -2037,7 +2226,8 @@ export class GameScene {
     if (me.dead) this.models[0]!.stepRagdoll(STEP);
     else {
       const input: SkiInput = done ? { steer: drive(me).steer, pitch: 0, brake: true } : this.readInput();
-      const easing = Math.abs(input.steer) > Math.abs(this.steer) && input.steer * this.steer >= 0 ? 0.08 : 0.16;
+      // Only enough to take the edge off a thumb. The keys are eased already.
+      const easing = this.keyStick.value ? 0.4 : Math.abs(input.steer) > Math.abs(this.steer) && input.steer * this.steer >= 0 ? 0.12 : 0.2;
       this.steer += (input.steer - this.steer) * easing;
       this.stepHint();
       SkiPhysics.hazards = this.slide.boulders;
@@ -3009,34 +3199,6 @@ export class GameScene {
         });
         if (e.clean) this.shoutNear('trick');
         break;
-      case 'saveWindow':
-        this.audio.saveCue();
-        buzz(this.mode, 'light');
-        this.flash = Math.max(this.flash, 0.08);
-        break;
-      case 'save': {
-        const big = e.burst > 0;
-        this.feet.set(me.x, me.y + 0.3, me.z);
-        this.shock.fire(this.feet, me.slopeAngle(), big ? 10 + e.timing * 6 : 5, e.perfect ? 0xffd23f : 0xbfe8ff);
-        this.powder.burst(this.feet, big ? 90 : 40, big ? 14 : 8, 0.7, new THREE.Vector3(me.vx * 0.25, 4, me.vz * 0.25));
-        this.audio.stomp(1);
-        if (big) this.audio.sonic();
-        this.hitStop = big ? 0.09 : 0.05;
-        this.punch = big ? 30 : 12;
-        this.shake = Math.max(this.shake, big ? 0.9 : 0.4);
-        this.flash = Math.max(this.flash, big ? 0.45 : 0.15);
-        buzz(this.mode, 'heavy');
-        this.events.emit('rating', {
-          title: e.perfect ? 'Perfect save' : 'Saved it',
-          detail: big ? `${Math.round(e.burst * 3.6)} km/h` : 'Fling still recharging',
-          level: big ? 3 : 1,
-          tone: big ? (e.perfect ? 'insane' : 'huge') : 'nice',
-        });
-        break;
-      }
-      case 'flingEnd':
-        if (e.hit) this.events.emit('rating', { title: 'Clipped it', detail: 'Fling over', level: 1, tone: 'sloppy' });
-        break;
       case 'iceDive': {
         // The sledge lands a few metres ahead of the rider, so that is where the ice goes.
         const ahead = e.sled ? 3.2 : 0.6;
@@ -3289,18 +3451,15 @@ export class GameScene {
     return Math.max(0, 4 - place);
   }
 
-  /** Where each nosedive and ice-dive animation is up to, for the rider rig. */
+  /** Where each head-first and ice-dive animation is up to, for the rider rig. */
   private diveMoves(p: SkiPhysics): DiveMoves {
     if (p.dead) return NO_DIVE;
     const air = !p.grounded && !p.cable && !p.plunge;
-    const err = air && !p.move && !p.pulling ? -p.landingError() : 0;
+    const err = air && !p.move ? -p.landingError() : 0;
     const under = p.plunge && p.plunge.kind === 'lake' && !p.plunge.sled;
     const out = this.time - this.outAt;
     return {
       nose: air && p.airTime > 0.3 ? THREE.MathUtils.clamp((err - 0.35) / 0.5, 0, 1) : 0,
-      pulling: p.pulling,
-      saved: p.savedAgo,
-      fling: p.grounded ? p.flingShare : 0,
       ram: (p.plunge && p.plunge.kind === 'curtain' && !p.plunge.sled) || (air && p.diveHeld && !p.sled) ? 1 : 0,
       under: under ? Math.min(1, p.plunge!.t / p.plunge!.len) : -1,
       out: out < 1 ? out : -1,
@@ -3633,7 +3792,7 @@ export class GameScene {
     this.locked += (tucked - this.locked) * ease(tucked ? 4 : 7);
     const falling = riding && !p.grounded && !p.cable ? Math.min(1, p.airTime * 1.4) * Math.min(1, p.clearance / 5) : 0;
     this.float += (falling - this.float) * ease(falling > this.float ? 3 : 10);
-    const power = riding ? (p.overdrive > 0 ? 1 : 0) + (p.boost > 0 ? 0.35 : 0) + (p.rageTime > 0 ? 0.5 : 0) + p.flingShare * 1.4 : 0;
+    const power = riding ? (p.overdrive > 0 ? 1 : 0) + (p.boost > 0 ? 0.35 : 0) + (p.rageTime > 0 ? 0.5 : 0) : 0;
     this.thrust += (Math.min(1.4, power) - this.thrust) * ease(power > this.thrust ? 9 : 2.2);
     this.focusShown += ((this.focusing ? 1 : 0) - this.focusShown) * ease(9);
     const fov = this.baseFov + fast * fast * (this.firstPerson ? 26 : 19) + surge * (this.firstPerson ? 0.32 : 0.26) + this.locked * 5 + (p.drifting ? 3 + p.charge * 5 : 0) + this.thrust * (this.firstPerson ? 11 : 8) + this.punch * (this.firstPerson ? 1 : 0.6) - this.focusShown * 15 - (this.firstPerson ? 0 : this.aloft * 8) + (p.rageTime > 0 ? 9 : 0) + (this.firstPerson ? 8 + this.float * 9 : 0) + this.hyper * this.hyper * (this.firstPerson ? 10 : 7);
@@ -3999,8 +4158,6 @@ export class GameScene {
       combo: p.combo,
       airborne,
       clearance: p.clearance,
-      // In the middle of a trick you are nowhere near ready to land. The marker comes home as it finishes.
-      landingError: p.move ? Math.max(0, 1 - p.moveAt / 0.78) * 1.5 * (p.move.flip && p.move.flip < 0 ? -1 : 1) : p.landingError(),
       trick: trick?.name ?? '',
       trickPoints: (trick?.points ?? 0) * p.combo,
       boosting: p.boost > 0 || p.rageTime > 0,
@@ -4018,9 +4175,7 @@ export class GameScene {
       avalanche: this.slide.active && p.surf <= 0 ? Math.max(0, p.distance - this.slide.distance) : null,
       surfing: p.surf / SURF_TIME,
       dive: {
-        cue: p.dead ? 'none' : p.saveCue > 0 ? 'save' : (p.plunge && !p.plunge.boosted && p.plunge.kind === 'lake' && !p.plunge.sled) || p.spring > 0 ? 'jump' : 'none',
-        timing: p.saveCue,
-        fling: p.flingShare,
+        cue: p.dead ? 'none' : (p.plunge && !p.plunge.boosted && p.plunge.kind === 'lake' && !p.plunge.sled) || p.spring > 0 ? 'jump' : 'none',
       },
       race: isRace() ? { time: this.finishTimes[this.rivals.length] ?? this.runTime, left: Math.max(0, course.length - p.distance) } : null,
       next: p.dead ? null : this.nextFeature(),
@@ -4047,6 +4202,8 @@ export class GameScene {
   // --- Rendering -------------------------------------------------------------
 
   private resize() {
+    // Asleep there is nobody to size it for. Waking up does it.
+    if (!this.active) return;
     const { clientWidth: w, clientHeight: h } = this.container;
     if (!w || !h || !this.post) return;
     const cap = this.mode === 'phone' ? 1.5 : 2;

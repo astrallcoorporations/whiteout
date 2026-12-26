@@ -1,0 +1,1363 @@
+/* What fills the pages: lists, choices, numbers. Shared by the menus, the pause screen and the results. */
+.crumb {
+  position: absolute;
+  left: calc(5.2rem + var(--safe-l));
+  top: 16.2rem;
+  display: flex;
+  align-items: baseline;
+  gap: 2rem;
+}
+
+.crumb h2 {
+  font-size: 5.4rem;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.crumb p {
+  font-size: 1.9rem;
+  color: rgba(228, 238, 255, 0.82);
+}
+
+.menu:not([data-page='play']) .cards {
+  --gap: 1.3rem;
+  top: 23rem;
+}
+
+.menu:not([data-page='play']) .card .words {
+  right: 1rem;
+}
+
+.menu:not([data-page='play']) .card b {
+  font-size: 2.5rem;
+  white-space: nowrap;
+}
+
+.menu:not([data-page='play']) .card small {
+  font-size: 1.55rem;
+}
+
+.page {
+  top: 22rem;
+}
+
+.side,
+.page.two > .sheet {
+  display: flex;
+  flex-direction: column;
+  padding: 2.8rem 3rem;
+}
+
+.side {
+  position: absolute;
+  right: 0;
+  top: -6rem;
+  bottom: 0;
+  width: 52rem;
+}
+
+.side.start {
+  left: 0.4rem;
+  right: auto;
+  top: 1.2rem;
+}
+
+.side > .cta {
+  align-self: flex-start;
+  min-width: 26rem;
+  margin: 2rem 0 0;
+}
+
+.page.two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2.4rem;
+}
+
+.page.two > .sheet {
+  min-height: 0;
+}
+
+.scroll {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2.1rem;
+  min-height: 0;
+  /* Room for the focus ring, which would be cut off at the edge. */
+  margin: -0.6rem -1rem;
+  padding: 0.6rem 1rem 1.6rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.scroll > * {
+  flex: none;
+}
+
+.scroll section > .head {
+  margin-bottom: 1.2rem;
+}
+
+.note .stars {
+  margin-right: 1rem;
+}
+
+.note {
+  font-size: 1.65rem;
+  color: var(--color-text-muted);
+}
+
+.title p {
+  margin-top: 0.6rem;
+  font-size: 1.85rem;
+  color: rgba(228, 238, 255, 0.86);
+}
+
+.title .facts {
+  margin-top: 1.4rem;
+}
+
+/* The numbers that matter beside the name. */
+.title.split {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem 2.4rem;
+}
+
+.title.split .facts {
+  gap: 1rem 2.6rem;
+  margin: 0;
+}
+
+.title.split dd {
+  white-space: nowrap;
+}
+
+/* --- Numbers --- */
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.8rem 3.4rem;
+}
+
+.facts.grid {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  justify-content: space-between;
+}
+
+.fact {
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+.fact dt {
+  font-size: 1.5rem;
+  color: var(--color-text-muted);
+}
+
+.fact dd {
+  font-size: 2.3rem;
+  font-weight: 600;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--color-secondary);
+}
+
+.level {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 2.6rem;
+  align-items: center;
+}
+
+.level > small {
+  grid-column: 1;
+  font-size: 1.6rem;
+  color: var(--color-text-muted);
+}
+
+.level > b {
+  grid-column: 1;
+  min-width: 5rem;
+  font-size: 6.4rem;
+  font-weight: 700;
+  line-height: 0.95;
+  font-variant-numeric: tabular-nums;
+}
+
+.level > div {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  align-self: end;
+  padding-bottom: 0.4rem;
+}
+
+.level .bar {
+  display: block;
+  height: 0.6rem;
+}
+
+.level p {
+  display: flex;
+  align-items: baseline;
+  gap: 1.4rem;
+  margin-bottom: 0;
+  margin-top: 0.9rem;
+  font-size: 2rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.level p small {
+  font-size: 1.6rem;
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+.level .earned {
+  color: var(--color-secondary);
+}
+
+.level[data-up] > b {
+  color: var(--color-secondary);
+}
+
+/* --- The mountain from the side --- */
+.card .num {
+  position: absolute;
+  left: 2.2rem;
+  top: 50%;
+  width: 7.4rem;
+  transform: translateY(-50%);
+  text-align: center;
+  font-size: 2.3rem;
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.card .num small {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 400;
+}
+
+.card .num .medal {
+  display: block;
+  margin: 0 auto;
+}
+
+.card .num ~ .words,
+.card:nth-child(1) .num ~ .words {
+  left: 11.4rem;
+}
+
+.ridge {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.ridge .rock {
+  fill: rgba(150, 184, 240, 0.13);
+}
+
+.ridge .crest {
+  fill: none;
+  stroke: rgba(222, 235, 255, 0.72);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+
+.ridge circle {
+  fill: rgba(222, 235, 255, 0.8);
+}
+
+.ridge .here {
+  fill: #fff;
+  stroke: var(--color-primary);
+  stroke-width: 3;
+}
+
+.ridge .fall {
+  stroke: rgba(255, 255, 255, 0.6);
+  stroke-width: 1.2;
+  stroke-dasharray: 3 4;
+}
+
+.ridge text {
+  fill: #fff;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* --- Choices with a picture --- */
+.tiles {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 1rem;
+  padding: 0 0.6rem;
+}
+
+.tiles button {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  font-size: 1.45rem;
+  line-height: 1.2;
+  color: var(--color-text-muted);
+}
+
+.tiles .shot {
+  position: relative;
+  width: 100%;
+  height: 5rem;
+  overflow: hidden;
+  transition: transform var(--quick);
+}
+
+.tiles .shot img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.tiles .shot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 1px var(--line-bright);
+}
+
+.tiles button:active .shot {
+  transform: scale(0.92);
+}
+
+.tiles button[aria-pressed='true'] {
+  color: #fff;
+  font-weight: 600;
+}
+
+.tiles button[aria-pressed='true'] .shot::after {
+  box-shadow: inset 0 0 0 0.3rem var(--color-primary);
+}
+
+/* --- Lists --- */
+.goals li,
+.ranks li,
+.friends li,
+.jobs li,
+.line,
+.hexrec li {
+  display: flex;
+  align-items: center;
+  gap: 1.4rem;
+  min-height: 4.4rem;
+  font-size: 1.8rem;
+}
+
+.goals li + li,
+.ranks li + li,
+.friends li + li,
+.moves > div + div {
+  border-top: 1px solid rgba(206, 224, 255, 0.1);
+}
+
+.goals b,
+.ranks b,
+.jobs b,
+.hexrec li b {
+  margin-left: auto;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.goals li:not([data-got]) .medal {
+  opacity: 0.45;
+}
+
+.ranks span:first-child {
+  width: 2.4rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+
+.ranks span:nth-child(2) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ranks li[data-you] {
+  margin: 0 -1rem;
+  padding: 0 1rem;
+  background: rgba(160, 195, 255, 0.2);
+  font-weight: 600;
+}
+
+.ranks [data-out] {
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+.ranks .link {
+  margin-left: auto;
+}
+
+.ranks .link + b {
+  margin-left: 0;
+}
+
+.medal {
+  display: block;
+  flex: none;
+}
+
+.medal-ladder {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.medal-ladder li {
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 1rem;
+  align-items: center;
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+
+.medal-ladder li > :first-child {
+  grid-row: 1 / 3;
+}
+
+.medal-ladder span {
+  align-self: end;
+  color: var(--color-text-muted);
+}
+
+.medal-ladder b {
+  align-self: start;
+  font-size: 1.8rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.medal-ladder [data-now] .medal {
+  animation: struck 620ms cubic-bezier(0.2, 1.2, 0.3, 1) 700ms backwards;
+}
+
+.mystery {
+  display: grid;
+  place-items: center;
+  border: 1px dashed rgba(211, 161, 255, 0.8);
+  border-radius: 50%;
+  font-size: 1.8rem;
+  font-style: normal;
+  font-weight: 600;
+  color: #d3a1ff;
+}
+
+.shelf {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1.7rem 1.4rem;
+}
+
+.shelf li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 1.2rem;
+  align-items: center;
+  line-height: 1.25;
+}
+
+.shelf li > :first-child {
+  grid-row: 1 / 3;
+}
+
+.shelf b {
+  align-self: end;
+  overflow: hidden;
+  font-size: 1.7rem;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shelf span {
+  align-self: start;
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+
+.jobs li {
+  flex-wrap: wrap;
+  gap: 0.7rem 1.4rem;
+  padding: 0.7rem 0;
+}
+
+.jobs .bar {
+  flex: 1 0 100%;
+}
+
+.jobs [data-done] {
+  color: var(--color-text-muted);
+}
+
+.jobs [data-done] b {
+  color: var(--color-secondary);
+}
+
+/* --- Racing --- */
+.ladder {
+  position: absolute;
+  left: 0.8rem;
+  top: 1.1rem;
+  bottom: 0;
+  width: 52rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.4rem;
+}
+
+.ladder ol {
+  display: contents;
+}
+
+.ladder li {
+  flex: 1 1 0;
+  max-height: 5.6rem;
+}
+
+.ladder ol:last-child li:first-child {
+  margin-top: 1rem;
+}
+
+.ladder {
+  gap: 0.4rem;
+}
+
+.ladder button {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 4rem;
+  transition: transform var(--quick);
+}
+
+.ladder button::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--glass-deep);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.ladder button:active {
+  transform: scale(0.97);
+}
+
+.ladder button[aria-pressed='true']::before {
+  background: rgba(52, 78, 142, 0.9);
+  box-shadow: inset 0 0 0 1px #fff;
+}
+
+.ladder button[aria-pressed='true'] i {
+  color: var(--color-secondary);
+}
+
+.ladder button:focus-visible {
+  outline-offset: -0.2rem;
+}
+
+.ladder .in-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 1.4rem;
+  padding: 0 2rem 0 2.2rem;
+}
+
+.ladder i {
+  width: 5.4rem;
+  font-size: 1.6rem;
+  font-style: normal;
+  color: var(--color-text-muted);
+}
+
+.ladder ol:first-child i {
+  width: 2.2rem;
+  font-size: 1.9rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.ladder b {
+  font-size: 2.1rem;
+  font-weight: 600;
+}
+
+.ladder i + b + span {
+  margin-left: auto;
+  font-size: 1.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ladder button:disabled {
+  color: rgba(222, 233, 252, 0.5);
+}
+
+.ladder .in-row > .icon {
+  width: 2.8rem;
+  font-size: 2rem;
+}
+
+.racing .side {
+  width: 62rem;
+}
+
+.go {
+  display: flex;
+  align-items: center;
+  gap: 3rem;
+}
+
+.side > .go {
+  margin: 2.4rem 0 0;
+}
+
+.side > .go .cta {
+  min-width: 26rem;
+}
+
+.track-map {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.track-map path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.track-map .canyon {
+  stroke: rgba(180, 206, 250, 0.2);
+  stroke-width: 24;
+  stroke-linecap: butt;
+}
+
+.track-map .lake {
+  stroke: rgba(84, 160, 255, 0.42);
+  stroke-width: 18;
+}
+
+.track-map .ice {
+  stroke: #8fd3ff;
+  stroke-width: 5;
+}
+
+.track-map .alert {
+  fill: var(--color-secondary);
+  stroke: none;
+}
+
+.track-map .gate {
+  fill: #fff;
+}
+
+.rivals {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.rivals li {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  font-size: 1.75rem;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.rivals small {
+  display: block;
+  font-size: 1.6rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+}
+
+.kit-pic {
+  display: block;
+  width: 5rem;
+  height: 5rem;
+}
+
+.challenge-banner {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 1.2rem 1.6rem;
+  box-shadow: inset 0 0 0 1px var(--color-primary);
+  font-size: 1.9rem;
+}
+
+.challenge-banner b {
+  font-size: 2.3rem;
+  color: var(--color-secondary);
+}
+
+/* --- Customise: rows of framed pieces, as on a kit sheet --- */
+.kits {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.7rem;
+}
+
+.kits.few {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.kits button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  height: max(7.4rem, 48px);
+  background: rgba(60, 84, 146, 0.24);
+  box-shadow: inset 0 0 0 1px var(--line-bright);
+  font-size: 4rem;
+}
+
+.kits .kit-pic {
+  width: auto;
+  height: 80%;
+  transition: transform var(--quick);
+}
+
+.kits button:hover:not(:disabled) .kit-pic {
+  transform: scale(1.06);
+}
+
+.kits button:active:not(:disabled) .kit-pic {
+  transform: scale(0.88);
+}
+
+.kits button[aria-pressed='true'] {
+  background: rgba(96, 126, 200, 0.36);
+  box-shadow: inset 0 0 0 0.3rem var(--color-primary);
+}
+
+.kits button:disabled :is(.kit-pic, .icon:first-child) {
+  opacity: 0.35;
+  filter: grayscale(0.5);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2.4rem;
+}
+
+.kits small {
+  position: absolute;
+  right: 0.4rem;
+  bottom: 0.3rem;
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: max(1.4rem, 11px);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.kits small .icon {
+  font-size: 1.3rem;
+}
+
+/* --- Settings --- */
+.line {
+  justify-content: space-between;
+  min-height: 6rem;
+}
+
+.line .seg {
+  flex: 0 1 70%;
+}
+
+.line .btn {
+  margin-right: 0.8rem;
+}
+
+.slide {
+  display: grid;
+  grid-template-columns: 30% 1fr 4.4rem;
+  align-items: center;
+  min-height: max(4.8rem, 44px);
+  font-size: 1.8rem;
+}
+
+.slide b {
+  text-align: right;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.slide input {
+  height: 44px;
+  -webkit-appearance: none;
+  appearance: none;
+  background: linear-gradient(#fff, #fff) 0 50% / calc(var(--at) * 100%) 0.3rem no-repeat, linear-gradient(rgba(206, 224, 255, 0.24), rgba(206, 224, 255, 0.24)) 0 50% / 100% 0.3rem no-repeat;
+  cursor: pointer;
+}
+
+.slide input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 1.5rem;
+  height: 2.6rem;
+  background: #fff;
+  box-shadow: 0 0 1.2rem rgba(127, 188, 255, 0.6);
+  transform: skewX(var(--slant));
+}
+
+.slide input::-moz-range-thumb {
+  width: 1.5rem;
+  height: 2.6rem;
+  border: 0;
+  background: #fff;
+  transform: skewX(var(--slant));
+}
+
+.slide input:focus-visible {
+  outline-offset: 0;
+}
+
+.moves {
+  margin-top: 0.8rem;
+}
+
+.moves > div {
+  display: grid;
+  grid-template-columns: 26% 1fr;
+  align-items: center;
+  min-height: 4.4rem;
+  font-size: 1.75rem;
+}
+
+.moves dt {
+  font-weight: 500;
+}
+
+.moves dd {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  color: var(--color-text-muted);
+}
+
+.moves.short {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 3rem;
+}
+
+.moves.short > div {
+  grid-template-columns: 1fr auto;
+  border-top: 1px solid rgba(206, 224, 255, 0.1);
+}
+
+.key {
+  display: grid;
+  place-items: center;
+  min-height: 4.2rem;
+  min-width: 3.4rem;
+}
+
+.key:hover kbd {
+  background: rgba(70, 98, 156, 0.9);
+}
+
+.key:active kbd {
+  transform: scale(0.92);
+}
+
+.key[aria-pressed='true'] kbd {
+  background: #fff;
+  color: var(--navy);
+}
+
+/* --- Friends --- */
+.friends .field {
+  align-items: center;
+  margin-bottom: 0.6rem;
+}
+
+.friends.scroll {
+  gap: 1.2rem;
+}
+
+.field .btn {
+  margin: 0 0.6rem;
+}
+
+.friends li > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.friends li {
+  min-height: 6rem;
+}
+
+.friends li small {
+  display: block;
+  font-size: 1.5rem;
+  color: var(--color-text-muted);
+}
+
+.friends li[data-online] small {
+  color: var(--color-primary);
+}
+
+.friends .btn {
+  padding: 0 2rem;
+}
+
+.code {
+  letter-spacing: 0.12em;
+  font-weight: 600;
+  color: var(--color-text);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.under {
+  position: absolute;
+  left: 0.8rem;
+  top: 28.4rem;
+  display: grid;
+  gap: 3.2rem;
+  width: 44rem;
+}
+
+.under .head {
+  margin-bottom: 1.4rem;
+}
+
+.under .field {
+  align-items: center;
+}
+
+/* --- Recording the Hex times --- */
+.hexrec li {
+  min-height: 3.2rem;
+  font-size: 1.6rem;
+}
+
+.hexrec li[data-none] {
+  color: var(--color-text-muted);
+}
+
+.hexrec p {
+  font-size: 1.6rem;
+  color: var(--color-text-muted);
+}
+
+.hexrec-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 2rem;
+}
+
+/* As tall as the list of friends, no taller. */
+.multi .side {
+  bottom: auto;
+  max-height: calc(100% + 6rem);
+}
+
+/* --- Phones, held sideways --- */
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) {
+  .crumb {
+    left: calc(10.8rem + var(--safe-l));
+    top: 9.2rem;
+    align-items: center;
+    height: 5rem;
+  }
+
+  .crumb h2 {
+    font-size: 2.8rem;
+  }
+
+  .crumb p {
+    display: none;
+  }
+
+  .menu:not([data-page='play']) > footer {
+    display: flex;
+    left: calc(2.4rem + var(--safe-l));
+    top: 8.6rem;
+    bottom: auto;
+  }
+
+  .menu > footer button::before {
+    content: '';
+    width: 0.9rem;
+    height: 0.9rem;
+    margin: 0 0.6rem 0 0.4rem;
+    border: solid currentColor;
+    border-width: 0 0 0.2rem 0.2rem;
+    transform: rotate(45deg);
+  }
+
+  .menu:not([data-page='play']) .cards {
+    --gap: 0.7rem;
+    --h: min(7.6rem, calc((100dvh - 16.4rem - var(--gap) * 4 - var(--safe-b)) / 5.2));
+    top: 14.8rem;
+  }
+
+  .page {
+    top: 14.8rem;
+  }
+
+  .side,
+  .racing .side {
+    top: -5.4rem;
+    width: 58rem;
+    padding: 1.8rem 2rem 1.4rem;
+  }
+
+  .side.start {
+    top: 0;
+    width: 62rem;
+  }
+
+  .side > .cta,
+  .side > .go {
+    margin-top: 1rem;
+  }
+
+  .page.two > .sheet {
+    padding: 1.8rem 2rem;
+  }
+
+  .page h2 {
+    font-size: 3rem;
+  }
+
+  .ladder {
+    left: 0;
+    width: 52rem;
+    overflow-y: auto;
+    scrollbar-width: none;
+    touch-action: pan-y;
+  }
+
+  .ladder li {
+    flex: none;
+    height: 44px;
+    max-height: none;
+  }
+
+  .ladder button {
+    margin-left: 1rem;
+    width: calc(100% - 2rem);
+  }
+
+  .kits {
+    grid-template-columns: repeat(7, 1fr);
+  }
+
+  .kits small {
+    right: 0.3rem;
+    top: 0.3rem;
+  }
+
+  .facts.grid {
+    grid-template-columns: repeat(3, auto);
+  }
+
+  .shelf {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .under {
+    top: 19rem;
+    gap: 1.4rem;
+  }
+}
+
+/* --- Upright --- */
+@media (max-aspect-ratio: 1/1) {
+  .crumb {
+    left: 10.8rem;
+    top: calc(10.8rem + var(--safe-t));
+    align-items: center;
+    height: 5rem;
+  }
+
+  .crumb h2 {
+    font-size: 2.6rem;
+  }
+
+  .crumb p {
+    display: none;
+  }
+
+  .menu:not([data-page='play']) > footer {
+    display: flex;
+    left: 1.6rem;
+    top: calc(10.8rem + var(--safe-t));
+    bottom: auto;
+  }
+
+  .menu > footer button::before {
+    content: '';
+    width: 0.9rem;
+    height: 0.9rem;
+    margin: 0 0.6rem 0 0.4rem;
+    border: solid currentColor;
+    border-width: 0 0 0.2rem 0.2rem;
+    transform: rotate(45deg);
+  }
+
+  .page {
+    top: calc(16.4rem + var(--safe-t));
+    left: 1.6rem;
+    right: 1.6rem;
+  }
+
+  /* The cards become a row to flick through, with the details under it. */
+  .menu:not([data-page='play']) .cards {
+    --h: 8.6rem;
+    left: 0;
+    right: 0;
+    top: calc(16rem + var(--safe-t));
+    bottom: auto;
+    flex-direction: row;
+    gap: 0.6rem;
+    height: 11.4rem;
+    padding: 1.4rem 2.6rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+    touch-action: pan-x;
+  }
+
+  .menu:not([data-page='play']) .cards .card:nth-child(n) {
+    --l: 0rem;
+    flex: none;
+    width: 27rem;
+    height: var(--h);
+    scroll-snap-align: center;
+  }
+
+  .menu:not([data-page='play']) .cards .card .words {
+    left: 10.8rem;
+    right: 1rem;
+  }
+
+  .menu:not([data-page='play']) .cards .card b {
+    font-size: 1.9rem;
+  }
+
+  .menu:not([data-page='play']) .cards .card small {
+    font-size: 1.45rem;
+    line-height: 1.2;
+  }
+
+  .menu:not([data-page='play']) .cards ~ .page {
+    top: calc(27.4rem + var(--safe-t));
+  }
+
+  .side,
+  .racing .side {
+    position: relative;
+    top: 0;
+    width: auto;
+    height: 100%;
+    padding: 2rem 2rem 1.8rem;
+  }
+
+  .side > .cta,
+  .side > .go .cta {
+    flex: 1 1 auto;
+    align-self: stretch;
+    margin-right: 0.8rem;
+  }
+
+  .side > .cta {
+    flex: none;
+  }
+
+  .page.two {
+    display: block;
+  }
+
+  .page.two > .sheet {
+    display: block;
+    padding: 2rem;
+  }
+
+  .page.two > .sheet + .sheet {
+    margin-top: 1.6rem;
+  }
+
+  .page.two .scroll {
+    overflow: visible;
+  }
+
+  .ladder {
+    position: static;
+    flex-direction: row;
+    width: auto;
+    margin: 0 -1.6rem 1.2rem;
+    padding: 0.8rem 2.4rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+    touch-action: pan-x;
+  }
+
+  .ladder li {
+    flex: none;
+    height: 7.4rem;
+    max-height: none;
+  }
+
+  .ladder ol:last-child li:nth-child(1) {
+    margin: 0;
+  }
+
+  .ladder button {
+    width: 19rem;
+    margin: 0 0.3rem;
+  }
+
+  .ladder .in-row {
+    flex-wrap: wrap;
+    gap: 0.2rem 0.8rem;
+    padding: 0 2rem;
+  }
+
+  .ladder i,
+  .ladder ol:first-child i {
+    width: auto;
+    font-size: 1.5rem;
+  }
+
+  .ladder b {
+    flex: 1 1 70%;
+    font-size: 1.8rem;
+  }
+
+  .ladder i + b + span {
+    margin-left: 0;
+    font-size: 1.6rem;
+  }
+
+  .ladder .medal,
+  .ladder .in-row > .icon {
+    margin-left: auto;
+  }
+
+  .racing {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .racing .side {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .facts.grid {
+    grid-template-columns: repeat(3, auto);
+  }
+
+  .shelf {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .medal-ladder,
+  .rivals {
+    flex-wrap: wrap;
+  }
+
+  .tiles {
+    gap: 0.6rem;
+  }
+
+  .tiles button {
+    font-size: 1.3rem;
+  }
+
+  .seg button {
+    padding: 0 0.4rem;
+    font-size: 1.5rem;
+  }
+
+  .line {
+    flex-wrap: wrap;
+    padding: 0.6rem 0;
+  }
+
+  .line .seg {
+    flex: 1 0 100%;
+  }
+
+  .moves.short {
+    display: block;
+  }
+
+  .menu:not([data-page='play']) .cards.two-up ~ .page.multi {
+    top: calc(27.4rem + var(--safe-t));
+  }
+
+  .under {
+    position: static;
+    width: auto;
+    margin-bottom: 2rem;
+    padding: 2rem;
+    background: var(--glass-deep);
+  }
+
+  .multi .side {
+    height: auto;
+    min-height: 30rem;
+  }
+}
+
+/* On a phone-sized screen the back button says back; its key is for the strip. */
+@media (max-height: 500px), (max-aspect-ratio: 1/1) {
+  .menu > footer kbd {
+    display: none;
+  }
+}

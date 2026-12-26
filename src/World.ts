@@ -48,7 +48,8 @@ import {
   snowmanGeometry,
   type Kind,
 } from './world/resort';
-import { ROCK_GLSL, blankTexture, firGeometry, firMaterial, loadSurfaces, stoneMaterial } from './world/realism';
+import { CRAG_GLSL, plainSheet, stoneMaterial } from './world/realism';
+import { loadRaceArt, type RaceArt } from './world/alpine';
 import { mistRings, mountainRing, skyMesh, skyUniforms } from './world/sky';
 
 import { Range } from './world/range';
@@ -98,6 +99,8 @@ const PALETTE = ZONES.map((z) => {
     zone: z,
   };
 });
+/** The same firs under three skies. */
+const PINE = [new THREE.Color(1, 1, 1), new THREE.Color(0.86, 0.95, 1.08), new THREE.Color(1.1, 0.94, 0.86)];
 const paletteOf = (index: number) => PALETTE[index % PALETTE.length]!;
 
 /** Snow carved by hundreds of skis. The long curved grooves are what make speed readable. */
@@ -137,15 +140,15 @@ function snowTexture(size: number): THREE.CanvasTexture {
       }
     }
   };
-  for (let i = 0; i < 70; i++) {
-    groove(Math.random() * size, (Math.random() - 0.5) * 40 * k, 1, Math.random() * 6, (1 + Math.random() * 6) * k, 0.1 + Math.random() * 0.24);
+  for (let i = 0; i < 34; i++) {
+    groove(Math.random() * size, (Math.random() - 0.5) * 90 * k, 1, Math.random() * 6, (1 + Math.random() * 4) * k, 0.04 + Math.random() * 0.1);
   }
   // Pairs of sweeping turns, the way a skier actually carves.
   for (let i = 0; i < 9; i++) {
     const x = Math.random() * size;
     const sway = (60 + Math.random() * 130) * k;
     const phase = Math.random() * 6;
-    for (const gap of [0, 30 * k]) groove(x + gap, sway, 1 + (i % 2), phase, (4 + Math.random() * 3) * k, 0.32);
+    for (const gap of [0, 30 * k]) groove(x + gap, sway, 1 + (i % 2), phase, (3 + Math.random() * 3) * k, 0.2);
   }
   for (let i = 0; i < 1600; i++) {
     g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.7)' : 'rgba(130,160,212,0.22)';
@@ -158,7 +161,7 @@ function snowTexture(size: number): THREE.CanvasTexture {
   return tex;
 }
 
-function snowMaterial(map: THREE.Texture, phone: boolean, rich: boolean, time: { value: number }, rock: { value: THREE.Texture }): THREE.MeshStandardMaterial | THREE.MeshLambertMaterial {
+function snowMaterial(map: THREE.Texture, phone: boolean, rich: boolean, time: { value: number }, crag: { value: THREE.Texture }, powder: { value: THREE.Texture }): THREE.MeshStandardMaterial | THREE.MeshLambertMaterial {
   // Snow covers most of the screen, so the light version uses the cheapest lit material there is.
   if (phone) map.anisotropy = 4;
   const mat = phone
@@ -166,11 +169,12 @@ function snowMaterial(map: THREE.Texture, phone: boolean, rich: boolean, time: {
     : new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.8 });
   if (!phone) {
     mat.bumpMap = map;
-    mat.bumpScale = 2.2;
+    mat.bumpScale = 1.5;
   }
   mat.onBeforeCompile = (shader) => {
     shader.uniforms['uTime'] = time;
-    shader.uniforms['tRock'] = rock;
+    shader.uniforms['tCrag'] = crag;
+    shader.uniforms['tPowder'] = powder;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSnowPos;\nvarying vec3 vSnowN;')
       .replace('#include <fog_vertex>', '#include <fog_vertex>\nvSnowPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvSnowN = normal;');
@@ -179,49 +183,42 @@ function snowMaterial(map: THREE.Texture, phone: boolean, rich: boolean, time: {
         varying vec3 vSnowPos;
         varying vec3 vSnowN;
         uniform float uTime;
-        ${ROCK_GLSL}
-        float cliffLight = 0.0;
+        uniform sampler2D tPowder;
+        ${CRAG_GLSL}
+        vec3 cragLean = vec3(0.0, 1.0, 0.0);
         float cellHash(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
         float cellNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(cellHash(i), cellHash(i + vec2(1, 0)), f.x), mix(cellHash(i + vec2(0, 1)), cellHash(i + vec2(1, 1)), f.x), f.y); }`)
       // Ski tracks belong on snow. Bare rock (dark vertex colour) keeps none of them.
       .replace('#include <map_fragment>', `
-        float bareRock = 1.0 - smoothstep(0.3, 0.62, vColor.b);
-        vec3 beforeMap = diffuseColor.rgb;
+        float wall = 1.0 - smoothstep(0.3, 0.62, vColor.b);
+        float bareRock = 0.0;
+        vec3 cragColor = vec3(0.0);
+        if (wall > 0.01) {
+          cragAt(vSnowPos, normalize(vSnowN), distance(cameraPosition, vSnowPos), wall, vColor.rgb, cragColor, cragLean, bareRock);
+          // Where the wall holds snow it is snow, whatever the ground underneath is painted.
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.93, 1.0), wall);
+        }
         #include <map_fragment>
-        if (bareRock > 0.01) {
-          vec3 sn = normalize(vSnowN);
-          vec3 face = rockFaceAt(vSnowPos, sn);
-          cliffLight = dot(face, vec3(0.4, 0.4, 0.2));
-          vec3 rockFace = mix(beforeMap * (0.55 + cliffLight * 7.5), face * 2.2, 0.2);
-          // Snow clings to the ledges.
-          float ledge = smoothstep(0.5, 0.75, sn.y * 0.75 + cliffLight * 0.9 + cellNoise(vSnowPos.zy * 0.35) * 0.22);
-          rockFace = mix(rockFace, vec3(0.86, 0.91, 1.0), ledge * 0.9);
-          cliffLight *= 1.0 - ledge;
-          diffuseColor.rgb = mix(diffuseColor.rgb, rockFace, bareRock);
-        }`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, cragColor, bareRock);`)
+      // The paint underneath says where rock may show. It is not the colour of it.
+      .replace('#include <color_fragment>', 'diffuseColor.rgb *= mix(vColor, vec3(1.0), wall);')
       .replace('#include <normal_fragment_maps>', `
-        vec3 smoothNormal = normal;
         #include <normal_fragment_maps>
-        normal = normalize(mix(normal, rockBump(smoothNormal, -vViewPosition, cliffLight, 0.9), bareRock));
-        #ifdef RICH_SNOW
-          // Wind ripples: low ridges the wind has combed across the snow. Centimetres high, or they paint stripes on the run.
-          {
-            vec2 wp = vSnowPos.xz;
-            float ripple = sin(dot(wp, vec2(0.83, 0.56)) * 1.9 + cellNoise(wp * 0.09) * 7.0) * 0.5 + 0.5;
-            ripple *= ripple * (0.35 + 0.65 * cellNoise(wp * 0.045 + 3.0));
-            // Broad wind-carved swells under the fine ripples, so the snow keeps its shape further off.
-            ripple += cellNoise(wp * 0.16 + 7.0) * 0.6 + cellNoise(wp * 0.37 + 2.0) * 0.25;
-            vec3 vp = -vViewPosition;
-            vec3 rdx = dFdx(vp), rdy = dFdy(vp);
-            vec3 rr1 = cross(rdy, normal), rr2 = cross(normal, rdx);
-            float rdet = dot(rdx, rr1);
-            float rAmount = 0.06 * (1.0 - smoothstep(12.0, 90.0, length(vp))) * (1.0 - bareRock);
-            vec3 bent = abs(rdet) * normal - rAmount * sign(rdet) * (dFdx(ripple) * rr1 + dFdy(ripple) * rr2);
-            // A zero vector would normalize to NaN, and NaN is what made the black box. Keep the old normal then.
-            if (dot(bent, bent) > 1e-24) normal = normalize(bent);
-          }
-        #endif`)
+        // Drifts, wind crust and loose grain, from the same sheet the open mountain's snow is made of.
+        {
+          float far = length(vViewPosition);
+          vec2 wp = vSnowPos.xz;
+          vec2 lie = (texture2D(tPowder, vec2(wp.x * 0.8 - wp.y * 0.6, wp.x * 0.6 + wp.y * 0.8) * 0.0187).rg - 0.5) * 0.34;
+          lie += (texture2D(tPowder, wp * 0.071 + 0.37).rg - 0.5) * 0.3 * (1.0 - smoothstep(40.0, 240.0, far));
+          #ifdef RICH_SNOW
+            lie += (texture2D(tPowder, wp * 0.41).rg - 0.5) * 0.3 * (1.0 - smoothstep(12.0, 80.0, far));
+            lie += (texture2D(tPowder, vec2(wp.x * 0.77 + wp.y * 0.64, wp.y * 0.77 - wp.x * 0.64) * 1.9).rg - 0.5) * 0.4 * (1.0 - smoothstep(4.0, 24.0, far));
+          #endif
+          normal = normalize(normal + (viewMatrix * vec4(lie.x, 0.0, lie.y, 0.0)).xyz * (1.0 - bareRock));
+        }
+        normal = normalize(mix(normal, (viewMatrix * vec4(cragLean, 0.0)).xyz, bareRock));
+`)
       .replace('#include <opaque_fragment>', `
         vec3 toEye = cameraPosition - vSnowPos;
         float eyeDist = length(toEye);
@@ -243,11 +240,12 @@ function snowMaterial(map: THREE.Texture, phone: boolean, rich: boolean, time: {
         outgoingLight *= mix(vec3(1.0), vec3(0.62, 0.7, 0.88), smoothstep(0.5, 0.72, cloud));
         // Looking toward the sun, light scatters through the snow and the surface glows warm.
         float glaze = pow(max(0.0, dot(reflect(-normalize(vViewPosition), normal), sunView)), 9.0);
-        outgoingLight += sunTint * vec3(1.0, 0.82, 0.62) * glaze * 0.17 * (1.0 - bareRock);
         // Grazing light skims the snow and picks up the sky: a cool sheen toward the horizon, like real powder.
         float facing = max(dot(normal, normalize(vViewPosition)), 0.0);
         // Clamped: a hair over 1 would hand pow a negative number, which makes NaN, which the bloom smears into black boxes.
         outgoingLight += vec3(0.1, 0.13, 0.19) * pow(clamp(1.0 - facing, 0.0, 1.0), 2.5) * (1.0 - bareRock);
+        // Stone in the shade still sees the bright snow all round it.
+        outgoingLight += cragColor * vec3(0.17, 0.21, 0.28) * bareRock;
         float sunOn = 1.0;
         #if NUM_DIR_LIGHTS > 0
           // Light and shade the way snow really takes them. directLight still holds the sun after its shadow test.
@@ -260,6 +258,8 @@ function snowMaterial(map: THREE.Texture, phone: boolean, rich: boolean, time: {
           float shadeLum = dot(outgoingLight, vec3(0.3, 0.59, 0.11));
           vec3 softShade = shadeLum * vec3(0.7, 0.92, 1.3) * 1.42 + vec3(0.006, 0.014, 0.034);
           outgoingLight = mix(outgoingLight, softShade, inShade * 0.75 * onSnow);
+          // Only where the sun gets to it.
+          outgoingLight += sunTint * vec3(1.0, 0.82, 0.62) * glaze * 0.17 * onSnow * smoothstep(0.0, 0.2, sunOn);
           // Sunlit snow is the brightest thing on the mountain: push it to a clean, slightly warm white.
           outgoingLight *= mix(vec3(1.0), vec3(1.1, 1.07, 1.02), smoothstep(0.08, 0.4, sunOn) * onSnow);
         #endif
@@ -319,14 +319,17 @@ class Pool {
     this.n = 0;
   }
 
-  put(m: THREE.Matrix4) {
-    if (this.n < this.cap) this.mesh.setMatrixAt(this.n++, m);
+  put(m: THREE.Matrix4, tint?: THREE.Color) {
+    if (this.n >= this.cap) return;
+    if (tint) this.mesh.setColorAt(this.n, tint);
+    this.mesh.setMatrixAt(this.n++, m);
   }
 
   end() {
     this.mesh.count = this.n;
     this.mesh.visible = this.n > 0;
     this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
   }
 }
 
@@ -352,10 +355,13 @@ export class World {
   readonly snowMat: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial;
   private propMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
   private mats = new Materials();
-  private cliffMap = { value: blankTexture() as THREE.Texture };
-  private stoneMap = { value: blankTexture() as THREE.Texture };
-  private stoneMat = stoneMaterial(this.stoneMap);
-  private firMat: THREE.Material | null = null;
+  private crag = { value: plainSheet() as THREE.Texture };
+  private powder = { value: plainSheet() as THREE.Texture };
+  private stoneMat = stoneMaterial(this.crag);
+  /** The wind in the flags. */
+  private kitTime: { value: number } | null = null;
+  /** Everything borrowed from the open mountain. Until it lands, the painted stand-ins do. */
+  private art: { near: Pool[]; mid: Pool[]; far: Pool[]; stones: Pool[] } | null = null;
   private gone = false;
 
   private trees: Pool[];
@@ -372,7 +378,7 @@ export class World {
 
   private features = new Map<string, THREE.Group>();
   private lifts = new Map<number, Lift>();
-  private range = new Range(VIEW + (BEHIND + 1) * CHUNK_LEN);
+  private range: Range;
   private gondolas: Pool;
 
   private tower = new THREE.Group();
@@ -406,7 +412,11 @@ export class World {
   /** `rich` turns on the close-up snow detail (wind ripples, prism glints). Everything but phones gets it. */
   constructor(private phone: boolean, rich = !phone) {
     this.snow = snowTexture(phone ? 512 : 1024);
-    this.snowMat = snowMaterial(this.snow, phone, rich, this.uniforms.time, this.cliffMap);
+    this.snowMat = snowMaterial(this.snow, phone, rich, this.uniforms.time, this.crag, this.powder);
+    this.mats.time = this.uniforms.time;
+    this.mats.powder = this.powder;
+    this.mats.stone = this.stoneMat;
+    this.range = new Range(VIEW + (BEHIND + 1) * CHUNK_LEN, this.snowMat);
     this.cols = phone ? 60 : 96;
     this.heights = new Float32Array((ROWS + 3) * (this.cols + 3));
     this.buildSlots();
@@ -457,19 +467,53 @@ export class World {
     this.backdrop.add(this.sky, mountainRing(this.uniforms), mistRings(this.uniforms, phone));
     this.group.add(this.backdrop, this.range.mesh);
     this.look(0);
-    void loadSurfaces()
-      .then(({ cliff, stone, fir }) => {
-        if (this.gone) return;
-        this.cliffMap.value = cliff;
-        this.uniforms.tRock.value = cliff;
-        this.stoneMap.value = stone;
-        this.firMat = firMaterial(fir);
-        ZONES.forEach((z, i) => {
-          this.trees[i]!.dress(firGeometry(z, true), this.firMat!);
-          this.farTrees[i]!.dress(firGeometry(z, false), this.firMat!);
-        });
+    void loadRaceArt()
+      .then((art) => {
+        if (!this.gone) this.wear(art);
       })
-      .catch((err: unknown) => console.warn('Photographed surfaces unavailable, keeping the painted ones', err));
+      .catch((err: unknown) => console.warn('No mountain art for the races, keeping the painted pieces', err));
+  }
+
+  /** Swap the painted stand-ins for the open mountain's trees, stone, huts and lift. */
+  private wear(art: RaceArt) {
+    this.crag.value = art.crag;
+    this.uniforms.tRock.value = art.crag;
+    this.powder.value = art.powder;
+    const near = (DETAIL_AHEAD + BEHIND + 1) * 38;
+    const pool = (geo: THREE.BufferGeometry, mat: THREE.Material, cap: number, shadow: boolean) => {
+      const p = new Pool(this.group, geo, mat, cap, shadow);
+      this.pools.push(p);
+      return p;
+    };
+    this.art = {
+      near: art.firs.map((f) => pool(this.phone ? f.mid : f.near, art.bough, near, true)),
+      // Too far off for the shadow map to reach.
+      mid: art.firs.map((f) => pool(f.mid, art.bough, near, false)),
+      far: art.firs.map((f) => pool(f.far, art.card, SLOTS * 38, false)),
+      stones: art.stones.map((g) => pool(g, this.stoneMat, SLOTS * 7, true)),
+    };
+    this.cabins.dress(art.cabin.clone(), art.wall);
+    this.lamps.dress(art.cabinLamps.clone(), art.lamp);
+    this.resort.chalet.dress(art.chalet.clone(), art.wall);
+    this.chaletLights.dress(art.chaletLamps.clone(), art.lamp);
+    this.resort.fence.dress(art.fence.clone(), art.wall);
+    this.resort.banner.dress(art.banner.clone(), art.wall);
+    this.gondolas.dress(art.gondola.clone(), art.wall);
+    this.kitTime = art.kit.time;
+    const { geo, mat } = art.kit;
+    for (const [pool, name] of [
+      [this.logs, 'felled_log'], [this.poles, 'marker_pole'], [this.resort.snowcat, 'groomer'], [this.resort.rack, 'ski_rack'], [this.resort.snowman, 'snowman'],
+      [this.resort.sign, 'trail_sign'], [this.resort.flags, 'feather_flags'], [this.resort.gateRed, 'race_gate_red'], [this.resort.gateBlue, 'race_gate_blue'],
+    ] as const) pool.dress(geo[name].clone(), mat);
+    // Whatever already stands was built without the models: build it again.
+    for (const [start, lift] of this.lifts) {
+      this.drop(lift.group);
+      this.lifts.delete(start);
+    }
+    for (const g of this.features.values()) this.drop(g);
+    this.features.clear();
+    this.queue.clear();
+    this.here = NaN;
   }
 
   // --- Per frame -------------------------------------------------------------
@@ -502,6 +546,7 @@ export class World {
     this.moveGondolas(s, time);
     this.look(s);
     this.uniforms.time.value = time;
+    if (this.kitTime) this.kitTime.value = time;
     this.backdrop.position.copy(eye);
   }
 
@@ -734,10 +779,19 @@ export class World {
         }
         q.setFromEuler(e.set(0, o.rot, 0));
         sc.setScalar(o.scale);
+        const art = this.art;
+        const pick = Math.floor(rnd(o.x * 1.7 + o.z * 0.31) * 997);
         if (o.type === 'tree') {
           p.y -= 0.15;
-          (near ? this.trees : this.farTrees)[zone]!.put(m.compose(p, q, sc));
-        } else this.rocks[zone]!.put(m.compose(p, q, sc));
+          if (!art) (near ? this.trees : this.farTrees)[zone]!.put(m.compose(p, q, sc));
+          else {
+            const tint = PINE[zone]!;
+            // The picture turns itself, so it only wants a place and a size.
+            if (!near) art.far[pick % 3]!.put(m.compose(p, q.identity(), sc), tint);
+            else (Math.abs(c - here) <= 1 ? art.near : art.mid)[pick % 3]!.put(m.compose(p, q, sc), tint);
+          }
+        } else if (art) art.stones[pick % art.stones.length]!.put(m.compose(p, q, sc), paletteOf(zone).rock);
+        else this.rocks[zone]!.put(m.compose(p, q, sc));
       }
       for (const sp of spiresIn(c)) {
         m.compose(p.set(sp.x, sp.y, sp.z), q.setFromEuler(e.set(0, sp.rot, 0)), sc.set(sp.width, sp.tall, sp.width));
@@ -870,6 +924,25 @@ export class World {
   }
 
   /** The course changed: refill everything from the new one, keeping meshes and compiled shaders. */
+  /** A speck of everything a course can be built from, for the graphics card to get ready before any of it comes into view. */
+  samples(): THREE.Group {
+    const speck = new THREE.BufferGeometry();
+    const three = (...v: number[]) => new THREE.Float32BufferAttribute([...v, ...v, ...v], v.length);
+    speck.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0.001, 0, 0, 0, 0.001, 0], 3));
+    speck.setAttribute('normal', three(0, 1, 0));
+    speck.setAttribute('color', three(1, 1, 1));
+    speck.setAttribute('uv', three(0, 0));
+    const { solid, ice, glow, cave, lake, packed, dye, stone } = this.mats;
+    const all = new THREE.Group();
+    for (const m of [solid, ice, glow, cave, lake, packed, dye, stone, this.propMat, this.snowMat]) {
+      if (!m) continue;
+      const mesh = new THREE.Mesh(speck, m);
+      mesh.castShadow = mesh.receiveShadow = m !== glow;
+      all.add(mesh);
+    }
+    return all;
+  }
+
   refresh() {
     for (const slot of this.slots) slot.chunk = NaN;
     for (const g of this.features.values()) this.drop(g);
@@ -964,7 +1037,6 @@ export class World {
     this.gone = true;
     this.range.dispose();
     this.stoneMat.dispose();
-    this.firMat?.dispose();
     this.group.traverse((o) => {
       const mesh = o as THREE.Mesh;
       mesh.geometry?.dispose();

@@ -1,6 +1,6 @@
-// Headless checks for the nosedive save and the ice dive.
+// Headless checks for landing hands off and the ice dive.
 // Run: npx esbuild scripts/dive-test.ts --bundle --platform=node --outfile=node_modules/.tmp/dive.cjs && node node_modules/.tmp/dive.cjs
-import { SkiPhysics, type SkiInput, type SkiEvent } from '../src/SkiPhysics';
+import { SkiPhysics } from '../src/SkiPhysics';
 import { drive } from '../src/bot';
 import { course, curtainS, lakeAt, secretAt, setCourse } from '../src/terrain';
 import { TRACKS } from '../src/tracks';
@@ -13,8 +13,8 @@ const check = (ok: boolean, what: string) => {
   console.log(`  ${ok ? 'ok ' : 'BAD'} ${what}`);
 };
 
-/** Drop the rider out of the sky nose-first at `s`, press the key at `pressAt` of the save window (or never), and ride on. */
-function nosedive(s: number, pressAt: number | null, key: 'dive' | 'pull', secs = 6, sled = false) {
+/** Drop the rider out of the sky tipped over by `tip` radians, hands off, and ride on. */
+function drop(s: number, tip: number, sled = false) {
   const me = new SkiPhysics();
   me.daring = true;
   me.sled = sled;
@@ -22,99 +22,37 @@ function nosedive(s: number, pressAt: number | null, key: 'dive' | 'pull', secs 
   me.y += 16;
   me.grounded = false;
   me.vy = -3;
-  me.pitch = me.slopeAngle() - 1.3;
-  const events: SkiEvent[] = [];
-  let pressed = false;
+  me.pitch = me.slopeAngle() + tip;
+  const before = me.speed;
   let crashed = '';
-  const speeds: number[] = [];
-  const start = me.distance;
-  let landedAt = -1;
-  for (let t = 0; t < secs && !me.dead; t += DT) {
-    const input: SkiInput = { steer: 0, pitch: 0, flip: 0 };
-    if (landedAt >= 0) Object.assign(input, { steer: drive(me).steer });
-    if (!pressed && pressAt !== null && me.saveCue >= pressAt) {
-      pressed = true;
-      if (key === 'dive') input.dive = true;
-      else input.pitch = 1;
-    }
-    for (const e of me.step(DT, input)) {
-      events.push(e);
+  let error = 0;
+  let top = 0;
+  let down = false;
+  for (let t = 0; t < 4 && !me.dead; t += DT) {
+    if (!me.grounded && !down) error = me.landingError();
+    for (const e of me.step(DT, { steer: down ? drive(me).steer : 0, pitch: 0, flip: 0 })) {
       if (e.type === 'crash') crashed = e.reason;
-      if (
-        (e.type === 'save' || e.type === 'land' || e.type === 'touch' || e.type === 'crash') &&
-        landedAt < 0
-      )
-        landedAt = t;
+      if (e.type === 'land' || e.type === 'touch') down = true;
     }
-    if (landedAt >= 0 && Math.abs(t - landedAt - Math.round(t - landedAt)) < DT / 2)
-      speeds.push(kmh(me.speed));
+    if (down) top = Math.max(top, me.speed);
     if (![me.x, me.y, me.z, me.speed].every(Number.isFinite)) throw new Error('NaN');
   }
-  return { me, events, crashed, speeds, gained: me.distance - start };
+  return { crashed, error, before, top };
 }
 
 const track = TRACKS[0]!;
 setCourse(track);
-console.log(`\nNOSEDIVE on ${track.id}`);
+console.log(`\nLANDING HANDS OFF on ${track.id}`);
 const quiet = 700; // a plain stretch
-const none = nosedive(quiet, null, 'dive');
-check(none.crashed === 'landing', `no save: crashed (${none.crashed || 'stood'})`);
-const window = none.events.some((e) => e.type === 'saveWindow');
-check(window, 'save window opened');
-for (const at of [0.1, 0.5, 0.8]) {
-  const r = nosedive(quiet, at, 'dive');
-  const save = r.events.find((e) => e.type === 'save') as
-    | Extract<SkiEvent, { type: 'save' }>
-    | undefined;
-  console.log(
-    `  press at ${at}: ${save ? `saved, timing ${save.timing.toFixed(2)}, burst ${kmh(save.burst)} km/h` : 'NO SAVE'}${r.crashed ? `, crashed ${r.crashed}` : ''}; km/h each second ${r.speeds.join(' ')}; ${r.gained.toFixed(0)} m in 6 s`,
-  );
-  check(!!save && !r.crashed, `press at ${at}: saved without crashing`);
-  if (save)
-    check(
-      kmh(save.burst) >= 399 && kmh(save.burst) <= 501,
-      `burst ${kmh(save.burst)} km/h in 400-500`,
-    );
-  check((r.speeds[4] ?? 999) < 300, `back under 300 km/h after 4 s (${r.speeds[4]})`);
-}
-const pull = nosedive(quiet, 0.7, 'pull');
-check(
-  pull.events.some((e) => e.type === 'save'),
-  'pulling back also saves',
-);
-const sledSave = nosedive(quiet, 0.7, 'dive', 6, true);
-check(
-  sledSave.events.some((e) => e.type === 'save') && !sledSave.crashed,
-  'saves on the sledge too',
-);
-
-// Two saves back to back: the second saves you but does not fling.
-{
-  const me = new SkiPhysics();
-  me.daring = true;
-  let bursts = 0;
-  let saves = 0;
-  for (const s of [700, 900]) {
-    const keep = { points: me.points };
-    me.reset(s, 0, 30);
-    me.points = keep.points;
-    me.y += 16;
-    me.grounded = false;
-    me.vy = -3;
-    me.pitch = me.slopeAngle() - 1.3;
-    for (let t = 0, pressed = false; t < 3 && !me.dead; t += DT) {
-      const go = !pressed && me.saveCue > 0.7;
-      if (go) pressed = true;
-      for (const e of me.step(DT, { steer: 0, pitch: 0, flip: 0, dive: go }))
-        if (e.type === 'save') {
-          saves++;
-          if (e.burst > 0) bursts++;
-        }
-    }
+for (const sled of [false, true])
+  for (const tip of [-1.7, -1.3, -0.8, 0.8, 1.3, 1.7]) {
+    const r = drop(quiet, tip, sled);
+    const how = `${sled ? 'sledge' : 'skis'} ${tip < 0 ? 'nose down' : 'nose up'} ${Math.abs(tip)}`;
+    console.log(`  ${how}: met the snow ${r.error.toFixed(2)} off, ${kmh(r.before)} -> top ${kmh(r.top)} km/h ${r.crashed}`);
+    check(!r.crashed, `${how}: landed on their feet`);
+    check(kmh(r.top) < 260, `${how}: no burst of speed (${kmh(r.top)} km/h)`);
   }
-  // reset() clears the cooldown between runs, so this only proves both saved.
-  check(saves === 2, `two saves in a row both save (${saves}, ${bursts} flung)`);
-}
+check(drop(quiet, Math.PI).crashed === 'landing', 'flat on their back is still a fall');
 
 // --- Lake dive --------------------------------------------------------------------------------------------------
 function lakeRun(sled: boolean, mode: 'air' | 'stomp', jumpUnder: boolean) {

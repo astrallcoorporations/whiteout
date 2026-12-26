@@ -1,14 +1,7 @@
-import { useState, type MouseEvent } from 'react';
+import { useState } from 'react';
 import type { ShareOutcome, ShareResult } from '../challenge';
 import type { RaceResult } from '../GameEvents';
 import { clock } from '../tracks';
-import './challenge.css';
-
-/** Drop focus once pressed, as the other menu buttons do, so Space drives the game again. */
-const pick = (act: () => void) => (e: MouseEvent<HTMLElement>) => {
-  e.currentTarget.blur();
-  act();
-};
 
 /** On the race card: who sent you here and the time to beat. */
 export function ChallengeBanner({ name, time }: { name: string; time: number }) {
@@ -70,9 +63,9 @@ export function ShareRunButton({
     <>
       <button
         type="button"
-        className="challenge-btn"
+        className="btn"
         disabled={state === 'sending'}
-        onClick={pick(send)}
+        onClick={send}
       >
         {state === null
           ? answer

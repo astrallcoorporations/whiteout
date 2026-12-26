@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 /**
- * Hand-keyed rider animations for the dive moves: the head-first nosedive, the pull-up save, the 400 km/h aero tuck,
+ * Hand-keyed rider animations for the dive moves: head-first in the air,
  * the skis-together ram through ice, the dive under lake ice and the spring back out, the boost-up jump, and on a
  * sledge the throw, the leap and the catch.
  *
@@ -55,12 +55,6 @@ export interface DiveRig {
 export interface DiveMoves {
   /** 0..1 head-first in the air. */
   nose: number;
-  /** Pulling out of a nosedive, before the snow arrives. */
-  pulling: boolean;
-  /** Since the saved nosedive hit the snow. */
-  saved: number;
-  /** 0..1 of the fling still on: the low aero tuck. */
-  fling: number;
   /** 0..1 skis shoved out in front together. */
   ram: number;
   /** 0..1 through the dive under lake ice. */
@@ -75,9 +69,6 @@ export interface DiveMoves {
 
 export const NO_DIVE: DiveMoves = {
   nose: 0,
-  pulling: false,
-  saved: -1,
-  fling: 0,
   ram: 0,
   under: -1,
   out: -1,
@@ -172,37 +163,6 @@ const NOSE = at({
   footZ: 0.16,
   footOut: 0.09,
 });
-/** The pull-up: knees yanked to the chest, arms flung back for balance, tips up to meet the snow. */
-const PULL = at({
-  hipY: 0.56,
-  hipZ: 0.12,
-  back: 0.55,
-  handFwd: -0.18,
-  handUp: 0.16,
-  handOut: 0.6,
-  skiPitch: 0.4,
-  footY: 0.36,
-  footZ: -0.12,
-});
-/** Meeting the snow: folded right down over the boots. */
-const STOMP = at({
-  hipY: 0.47,
-  hipZ: 0.2,
-  back: 1.05,
-  handFwd: 0.42,
-  handUp: -0.26,
-  handOut: 0.46,
-});
-/** Downhill racer's egg: chest on the knees, fists under the chin. */
-const AERO = at({
-  hipY: 0.6,
-  hipZ: 0.18,
-  back: 1.22,
-  handFwd: 0.42,
-  handUp: -0.13,
-  handOut: 0.1,
-  footOut: 0.1,
-});
 /** Skis off and held together like a spear out front, tips down at the ice, legs tucked up behind. */
 const RAM = at({
   hipY: 0.78,
@@ -268,11 +228,6 @@ const TUCK = at({
   footZ: -0.05,
 });
 
-const PULL_KEYS: [number, Body][] = [
-  [0, PULL],
-  [0.12, STOMP],
-  [0.36, AERO],
-];
 const UNDER_KEYS: [number, Body][] = [
   [0, RAM],
   [0.2, STREAM],
@@ -320,7 +275,7 @@ export function reach(
 
 export class DiveAnimator {
   /** Smoothed weights, so nothing snaps. */
-  private w = { nose: 0, ram: 0, fling: 0, pull: 0 };
+  private w = { nose: 0, ram: 0 };
 
   /** Lay the dive moves over the pose the rig already has. Call after the rig poses itself, before skinning. */
   apply(rig: DiveRig, m: DiveMoves, dt: number) {
@@ -328,23 +283,18 @@ export class DiveAnimator {
       from + (to - from) * (1 - Math.exp(-rate * dt));
     const w = this.w;
     if (rig.sledding) {
-      w.nose = w.ram = w.fling = w.pull = 0;
+      w.nose = w.ram = 0;
       if (m.thrown >= 0) this.sledThrow(rig, m.thrown);
       return;
     }
     w.nose = ease(w.nose, m.nose, 7);
     w.ram = ease(w.ram, m.ram, 16);
-    w.fling = ease(w.fling, m.fling, 5);
-    w.pull = ease(w.pull, m.pulling ? 1 : 0, 22);
 
-    if (w.fling > 0.01) this.lay(rig, AERO, w.fling * 0.9);
     if (w.nose > 0.01) {
-      // A little flail in the arms: nobody holds a nosedive still.
+      // A little flail in the arms: nobody goes head-first quite still.
       const f = Math.sin(rig.time * 11) * 0.05;
       this.lay(rig, { ...NOSE, handOut: NOSE.handOut + f, handUp: NOSE.handUp - f }, w.nose);
     }
-    if (w.pull > 0.01) this.lay(rig, PULL, w.pull);
-    if (m.saved >= 0) this.lay(rig, keys(PULL_KEYS, m.saved), fade(m.saved, 0.42, 0.8));
     if (w.ram > 0.01) this.lay(rig, RAM, w.ram);
     if (m.under >= 0) this.lay(rig, keys(UNDER_KEYS, m.under), 1);
     if (m.out >= 0) this.lay(rig, keys(OUT_KEYS, m.out), fade(m.out, 0.3, 0.55));

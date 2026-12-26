@@ -17,7 +17,8 @@ When reasoning about orientation, movement, and camera placement, **assume all m
 
 ## File Structure (as-shipped)
 
-- **src/main.tsx** — Entry point. Applies theme via `applyTheme(theme)`, mounts `<App />` inside `ErrorBoundary` and `StrictMode`
+- **src/main.tsx** — Entry point. Lets the loading screen in `index.html` be drawn first, then imports `start.tsx`. Keep it tiny
+- **src/start.tsx** — Starts the app. Applies theme via `applyTheme(theme)`, mounts `<App />` inside `ErrorBoundary` and `StrictMode`
 - **src/App.tsx** — Shell: mounts `GameScene`, subscribes to game events, renders HUD overlay (score display, game-over panel)
 - **src/GameScene.ts** — Game class. Owns Three.js renderer, camera, scene, lights, controls, `requestAnimationFrame` loop, state machine, asset loading, and event emitter. Extend this for game logic
 - **src/GameEvents.ts** — Typed event emitter (`GameEventEmitter`) and `GameState` type. The bridge between game logic and React UI
@@ -37,7 +38,7 @@ When reasoning about orientation, movement, and camera placement, **assume all m
 - **HUD overlay:** `App.tsx` renders a `.hud` div as an absolute-positioned sibling of `.scene-container`. It listens to game events and renders score, game-over panel, etc. HUD elements use `pointer-events: none` on the container, `pointer-events: auto` on interactive children.
 - **Score:** Call `game.setScore(n)` or `game.addScore(delta)` from game logic — these emit `scoreChange` which the HUD picks up automatically.
 - **RundotGameAPI:** Import `RundotGameAPI from '@series-inc/rundot-game-sdk/api'`. Use `RundotGameAPI.cdn.fetchAsset('filename.png')` (returns Promise<Blob>) for CDN assets; `RundotGameAPI.appStorage` for persistence; `RundotGameAPI.ads`, `RundotGameAPI.popups`, `RundotGameAPI.system.getSafeArea()` / `getDevice()` / `getEnvironment()`; `RundotGameAPI.error()` for logging. No initialization in code — SDK is wired by Vite plugin.
-- **Theme:** Edit `src/theme.ts`. `applyTheme(theme)` runs once in main.tsx; CSS uses variables like `var(--color-primary)`. Only color tokens — no spacing/radius/font variables.
+- **Theme:** Edit `src/theme.ts`. `applyTheme(theme)` runs once in start.tsx; CSS uses variables like `var(--color-primary)`. Only color tokens — no spacing/radius/font variables.
 
 ## What to Modify
 

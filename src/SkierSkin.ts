@@ -19,22 +19,18 @@ export function loadSkin(): Promise<THREE.Group> {
   return template;
 }
 
-/**
- * The source rig carries a 0.01 armature scale that packing applies twice to the mesh and once to the
- * hips, leaving a full-size skeleton with a microscopic body. Bring the mesh back to the skeleton.
- */
+/** Packing takes the source for centimetres, so body and skeleton both come back a hundred times too small. */
 function restoreScale(source: THREE.Group): THREE.Group {
-  source.updateMatrixWorld(true);
   source.traverse((o) => {
     const mesh = o as THREE.SkinnedMesh;
     if (!mesh.isSkinnedMesh) return;
     mesh.geometry.computeBoundingBox();
     const box = mesh.geometry.boundingBox!;
     if (box.max.y - box.min.y < 0.1) {
-      const hips = mesh.skeleton.bones[0]!.position;
-      mesh.geometry.scale(1e4, 1e4, 1e4);
-      mesh.geometry.translate(hips.x * -99, hips.y * -99, hips.z * -99);
+      mesh.geometry.scale(100, 100, 100);
+      for (const bone of mesh.skeleton.bones) bone.position.multiplyScalar(100);
     }
+    source.updateMatrixWorld(true);
     mesh.skeleton.calculateInverses();
   });
   return source;
@@ -53,14 +49,16 @@ interface Rest {
   dir: THREE.Vector3; // toward the next joint at rest
 }
 
-/** Red jacket and blue helmet are the source colours. Swap them per racer in the shader. */
+/** The source wears a blue jacket and orange trousers. Swap them per racer in the shader, keeping every fold and seam. */
 export function outfitMaterial(source: THREE.Material, outfit: Outfit | null): THREE.MeshStandardMaterial {
   const map = (source as THREE.MeshStandardMaterial).map ?? null;
   if (map) map.anisotropy = 4;
-  const mat = new THREE.MeshStandardMaterial({ map, roughness: 0.62 });
+  const normalMap = (source as THREE.MeshStandardMaterial).normalMap ?? null;
+  const mat = new THREE.MeshStandardMaterial({ map, normalMap, roughness: 0.86 });
   if (!outfit) return mat;
   const jacket = new THREE.Color(outfit.jacket);
   const trim = new THREE.Color(outfit.trim);
+  const trousers = new THREE.Color(outfit.trousers);
   const eyes = { value: 0 };
   const pattern = { value: outfit.pattern ?? 0 };
   mat.userData['eyes'] = eyes;
@@ -72,17 +70,21 @@ export function outfitMaterial(source: THREE.Material, outfit: Outfit | null): T
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLimb = limb;\nvCloth = position;');
     shader.uniforms['uJacket'] = { value: jacket };
     shader.uniforms['uTrim'] = { value: trim };
+    shader.uniforms['uLegs'] = { value: trousers };
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uJacket;\nuniform vec3 uTrim;\nuniform float uEyes;\nuniform float uPattern;\nvarying float vLimb;\nvarying vec3 vCloth;')
+      .replace('#include <common>', '#include <common>\nuniform vec3 uJacket;\nuniform vec3 uTrim;\nuniform vec3 uLegs;\nuniform float uEyes;\nuniform float uPattern;\nvarying float vLimb;\nvarying vec3 vCloth;')
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
         // Looking out of this head: keep the legs, drop the chest you would be looking through. Skier adds clean sleeves.
         if (uEyes > 0.5 && vLimb < 0.6) discard;
+        float vSheen = 0.86;
         {
           vec3 c = diffuseColor.rgb;
-          float red = smoothstep(0.06, 0.2, c.r - max(c.g, c.b) * 1.35) * (1.0 - smoothstep(0.13, 0.24, c.g / max(c.r, 0.01)));
-          float blue = smoothstep(0.03, 0.14, c.b - c.r * 1.5);
+          float light = dot(c, vec3(0.2126, 0.7152, 0.0722));
+          float blue = smoothstep(1.3, 1.9, c.b / (c.r + 0.004)) * smoothstep(0.010, 0.026, c.b);
+          float low = 1.0 - smoothstep(0.50, 0.56, vCloth.y);
+          float orange = smoothstep(1.9, 2.9, c.r / (c.b + 0.004)) * smoothstep(0.02, 0.045, c.r) * (1.0 - smoothstep(0.12, 0.2, vCloth.y));
           // Printed cloth: the second colour laid over the jacket in one of a few designs.
           vec3 q = vCloth * 1.0;
           float print = 0.0;
@@ -94,14 +96,21 @@ export function outfitMaterial(source: THREE.Material, outfit: Outfit | null): T
             else print = smoothstep(-0.004, 0.004, q.x);
           }
           vec3 cloth = mix(uJacket, uPattern > 2.5 && uPattern < 3.5 ? uJacket * 0.35 : uTrim, print);
-          diffuseColor.rgb = mix(c, cloth * (0.25 + c.r * 1.5), red);
-          diffuseColor.rgb = mix(diffuseColor.rgb, uTrim * (0.15 + c.b * 1.7), blue * (1.0 - red));
+          // Real dye is never as pure as a colour picker.
+          cloth = mix(vec3(dot(cloth, vec3(0.2126, 0.7152, 0.0722))), cloth, 0.66) * 1.12;
+          vec3 legs = mix(vec3(dot(uLegs, vec3(0.2126, 0.7152, 0.0722))), uLegs, 0.66) * 1.12;
+          diffuseColor.rgb = mix(c, cloth * clamp(light / 0.137, 0.3, 1.7), blue * low);
+          diffuseColor.rgb = mix(diffuseColor.rgb, legs * clamp(light / 0.27, 0.3, 1.7), orange);
+          // Cloth is dull, the helmet has a sheen and the lens is a mirror.
+          vSheen = mix(0.86, 0.42, smoothstep(0.56, 0.60, vCloth.y));
+          vSheen = mix(vSheen, 0.10, blue * (1.0 - low));
         }`,
-      );
+      )
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vSheen;');
   };
-  mat.userData['wear'] = { jacket, trim, pattern };
+  mat.userData['wear'] = { jacket, trim, pattern, trousers };
   // Same program for every outfit; only the uniforms differ.
-  mat.customProgramCacheKey = () => 'skier-outfit';
+  mat.customProgramCacheKey = () => 'skier-outfit-4';
   return mat;
 }
 

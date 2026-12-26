@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
   CHUNK_LEN,
   canyonAt,
@@ -20,7 +21,9 @@ import {
 } from '../terrain';
 import { LANE, laneX, routeAt } from '../shortcuts';
 import { Build, at, rnd } from './build';
-import { assemble, layers, type Materials } from './features';
+import { raceArt } from './alpine';
+import { assemble, layers, stand, type Layers, type Materials } from './features';
+import { crowdGeometry } from './kit';
 
 /**
  * Ski-resort dressing: chalets, snowcats, ski racks, snowmen, piste signs, flags, race fencing, banners and slalom
@@ -67,27 +70,85 @@ export function chaletGeometry(): { solid: THREE.BufferGeometry; glow: THREE.Buf
   return { solid: b.geometry(), glow: glow.geometry() };
 }
 
-/** Piste basher, parked: red body and cab on wide tracks, blade in front, tiller behind. Faces +Z. */
+/** A box with softened edges. */
+const soft = (w: number, h: number, d: number, r: number) => new RoundedBoxGeometry(w, h, d, 2, r);
+
+/** Side outline (z forward, y up) pulled out sideways to `wide`, centred, edges eased. */
+function slab(outline: [number, number][], wide: number, ease = 0.05): THREE.BufferGeometry {
+  const shape = new THREE.Shape(outline.map(([z, y]) => new THREE.Vector2(z, y)));
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: wide - ease * 2, bevelEnabled: ease > 0, bevelThickness: ease, bevelSize: ease, bevelOffset: -ease, bevelSegments: 2, curveSegments: 1 });
+  // Drawn facing +X with depth along +Z: turn it to face +Z.
+  return geo.translate(0, 0, ease - wide / 2).rotateY(-Math.PI / 2);
+}
+
+/** Piste basher, parked: raked glass cab forward on wide tracks, blade in front, tiller behind. Faces +Z. */
 export function snowcatGeometry(): THREE.BufferGeometry {
   const b = new Build();
-  const red = 0xd8262f;
+  const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  const red = lin(0xb3161f);
+  const steel = lin(0x7d858f);
+  const dark = lin(0x1b1d22);
+  const glass = lin(0x16222f);
+  // Snow lies on whatever faces up.
+  const dusted = (base: THREE.Color) => (p: THREE.Vector3, n: THREE.Vector3) => (n.y > 0.8 && rnd(Math.round(p.x * 3) * 7 + Math.round(p.z * 3)) > 0.25 ? lin(SNOW, 0.95) : base);
   for (const s of [-1, 1]) {
-    b.add(new THREE.BoxGeometry(0.95, 0.95, 4.6), 0x24262c, at(s * 1.3, 0.5, 0));
-    for (const z of [-1.6, -0.55, 0.55, 1.6]) b.add(new THREE.CylinderGeometry(0.36, 0.36, 0.2, 10).rotateZ(Math.PI / 2), 0x8a9099, at(s * 1.83, 0.5, z));
+    // Track: a belt round five wheels, raked up at both ends, with a bar across every link.
+    const belt: [number, number][] = [[-2.35, 0.62], [-1.95, 0.06], [1.9, 0.06], [2.45, 0.68], [2.2, 1.04], [-2.1, 1.0]];
+    b.add(slab(belt, 1.12, 0.03).translate(s * 1.42, 0, 0), dark);
+    for (let i = 0; i < belt.length; i++) {
+      const [z0, y0] = belt[i]!;
+      const [z1, y1] = belt[(i + 1) % belt.length]!;
+      const n = Math.max(1, Math.round(Math.hypot(z1 - z0, y1 - y0) / 0.3));
+      for (let k = 0; k < n; k++) {
+        const u = (k + 0.5) / n;
+        b.add(new THREE.BoxGeometry(1.2, 0.09, 0.07), steel, at(s * 1.42, y0 + (y1 - y0) * u, z0 + (z1 - z0) * u, -Math.atan2(y1 - y0, z1 - z0)));
+      }
+    }
+    for (const z of [-1.75, -0.9, 0, 0.9, 1.8]) {
+      b.add(new THREE.CylinderGeometry(0.37, 0.37, 0.1, 18).rotateZ(Math.PI / 2), dark, at(s * 2.0, 0.52, z));
+      b.add(new THREE.CylinderGeometry(0.24, 0.24, 0.14, 14).rotateZ(Math.PI / 2), steel, at(s * 2.0, 0.52, z));
+    }
+    // Mudguard, steps, mirror and lights on this side.
+    b.add(soft(1.16, 0.09, 3.9, 0.04), dusted(red), at(s * 1.42, 1.2, -0.1));
+    b.beam(V(s * 1.12, 2.55, 1.55), V(s * 1.5, 2.6, 1.75), 0.05, dark);
+    b.add(soft(0.1, 0.42, 0.24, 0.04), dark, at(s * 1.55, 2.55, 1.76));
+    b.add(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 12).rotateX(Math.PI / 2), 0xfff1d0, at(s * 0.72, 1.55, 2.12), 2.4);
+    b.add(new THREE.CylinderGeometry(0.1, 0.1, 0.08, 12).rotateX(Math.PI / 2), 0xfff1d0, at(s * 0.7, 3.12, 1.32), 2.4);
   }
-  b.add(new THREE.BoxGeometry(2.3, 1.0, 3.2), red, at(0, 1.45, -0.3));
-  b.add(new THREE.BoxGeometry(2.0, 1.25, 1.8), red, at(0, 2.55, 0.35));
-  // Glass all round the cab.
-  b.add(new THREE.BoxGeometry(2.04, 0.75, 1.5), 0x1b3352, at(0, 2.65, 0.35));
-  b.add(new THREE.BoxGeometry(1.7, 0.75, 1.84), 0x1b3352, at(0, 2.65, 0.35));
-  b.add(new THREE.BoxGeometry(2.1, 0.12, 1.9), SNOW, at(0, 3.24, 0.35));
-  b.add(new THREE.BoxGeometry(1.2, 0.18, 0.3), 0xffa41f, at(0, 3.38, 0.35), 2.2);
-  // Blade on two arms.
-  b.add(new THREE.BoxGeometry(3.6, 1.15, 0.22), 0xc9ced6, at(0, 0.75, 2.75, -0.18, 0, 0));
-  for (const s of [-0.9, 0.9]) b.beam(new THREE.Vector3(s, 1.1, 1.2), new THREE.Vector3(s, 0.85, 2.6), 0.16, 0x3a3f4c);
-  // Tiller and its comb.
-  b.add(new THREE.BoxGeometry(3.3, 0.6, 1.0), 0x3a3f4c, at(0, 0.55, -2.85));
-  b.add(new THREE.BoxGeometry(3.4, 0.08, 0.6), 0x24262c, at(0, 0.2, -3.5));
+  b.add(soft(1.9, 0.75, 4.1, 0.08), dark, at(0, 0.92, -0.05));
+  // Cab: one outline from the side, glass set into it all round.
+  b.add(slab([[0.05, 1.25], [2.05, 1.25], [2.12, 1.72], [1.42, 3.0], [0.15, 3.0]], 2.1, 0.09), dusted(red));
+  b.add(slab([[0.28, 1.95], [1.86, 1.95], [1.34, 2.84], [0.3, 2.84]], 2.14, 0.02), glass);
+  b.add(new THREE.BoxGeometry(1.78, 1.18, 0.05), glass, at(0, 2.33, 1.79, -0.5));
+  b.beam(V(-0.55, 1.86, 2.1), V(-0.1, 2.5, 1.76), 0.035, dark);
+  b.add(soft(2.0, 0.16, 1.5, 0.07), lin(SNOW, 0.95), at(0, 3.07, 0.75));
+  b.add(soft(1.5, 0.1, 0.12, 0.04), dark, at(0, 3.12, 1.3));
+  b.add(new THREE.CylinderGeometry(0.1, 0.12, 0.2, 10), 0xffa41f, at(0.6, 3.24, 0.35), 2.2);
+  // Engine deck behind, with louvres, a rail and an exhaust.
+  b.add(slab([[-2.25, 1.25], [0.05, 1.25], [0.05, 2.15], [-1.9, 1.95], [-2.25, 1.7]], 1.95, 0.08), dusted(red));
+  for (let i = 0; i < 5; i++) for (const s of [-1, 1]) b.add(new THREE.BoxGeometry(0.04, 0.05, 0.95), dark, at(s * 0.98, 1.45 + i * 0.1, -1.0));
+  b.add(new THREE.CylinderGeometry(0.07, 0.07, 0.85, 10), steel, at(-0.7, 2.4, -0.35));
+  for (const s of [-1, 1]) b.beam(V(s * 0.85, 2.0, -1.8), V(s * 0.85, 2.5, -1.75), 0.05, dark);
+  b.beam(V(-0.85, 2.5, -1.75), V(0.85, 2.5, -1.75), 0.05, dark);
+  // Blade: a hollow curve with side wings, on two arms and two rams.
+  const curve = Array.from({ length: 7 }, (_, i) => { const u = i / 6; return V(0, 0.08 + u * 1.15, 3.2 - Math.sin(u * Math.PI) * 0.2 + u * 0.08); });
+  for (let i = 0; i < 6; i++) {
+    const p = curve[i]!;
+    const q = curve[i + 1]!;
+    const lean = Math.atan2(q.z - p.z, q.y - p.y);
+    const paint = i < 1 ? steel : i > 4 ? lin(0xe0a21a) : red;
+    b.add(new THREE.BoxGeometry(3.5, p.distanceTo(q) + 0.02, 0.07), paint, at(0, (p.y + q.y) / 2, (p.z + q.z) / 2, lean));
+    for (const s of [-1, 1]) b.add(new THREE.BoxGeometry(0.75, p.distanceTo(q) + 0.02, 0.07), paint, at(s * 2.05, (p.y + q.y) / 2, (p.z + q.z) / 2 + 0.16, lean, -s * 0.45));
+  }
+  for (const s of [-1, 1]) {
+    b.beam(V(s * 0.75, 0.75, 1.7), V(s * 0.95, 0.5, 3.0), 0.17, dark);
+    b.beam(V(s * 0.4, 1.15, 1.9), V(s * 0.5, 0.95, 3.0), 0.09, steel);
+  }
+  // Tiller: drum under a hood, and the comb that leaves the corduroy.
+  for (const s of [-1, 1]) b.beam(V(s * 0.6, 1.0, -2.0), V(s * 0.7, 0.7, -2.95), 0.15, dark);
+  b.add(new THREE.CylinderGeometry(0.42, 0.42, 4.1, 14, 1, false, 0, Math.PI * 2).rotateZ(Math.PI / 2), dusted(dark), at(0, 0.5, -3.1));
+  b.add(soft(4.2, 0.1, 0.75, 0.04), dusted(red), at(0, 0.86, -3.15, 0.15));
+  b.add(new THREE.BoxGeometry(4.2, 0.05, 0.75), dark, at(0, 0.16, -3.7, -0.12));
   return b.geometry();
 }
 
@@ -222,6 +283,19 @@ function quietBank(s: number, side: number): boolean {
   return !peakNear(s, 25, 25);
 }
 
+const up = new THREE.Vector3(0, 1, 0);
+const lean = new THREE.Vector3();
+const tip = new THREE.Quaternion();
+
+/** The turn from level to the slope under a square `foot` metres each way, and the height its middle rests at. */
+function lay(x: number, s: number, foot: number, spot: THREE.Vector3, sink: number): THREE.Quaternion {
+  const h = (dx: number, dz: number) => rimHeight(x + dx * foot, -s + dz * foot);
+  const [a, b, c, d] = [h(-1, -1), h(1, -1), h(-1, 1), h(1, 1)];
+  lean.set((a + c - b - d) / (4 * foot), 1, (a + b - c - d) / (4 * foot)).normalize();
+  spot.y = (a + b + c + d + 2 * rimHeight(x, -s)) / 6 - sink;
+  return tip.setFromUnitVectors(up, lean);
+}
+
 /** Room around a spot, clear of every tree and rock. */
 const clear = (x: number, s: number, r: number, obstacles: Obstacle[]) => obstacles.every((o) => o.type === 'log' || Math.hypot(o.x - x, -o.z - s) > r + o.r);
 
@@ -239,7 +313,8 @@ function fenced(c: number, s: number): boolean {
 export function dressChunk(c: number, obstacles: Obstacle[], cabinSide: number, lite: boolean, put: (kind: Kind, m: THREE.Matrix4) => void) {
   if (c < 0) return;
   const base = c * CHUNK_LEN;
-  const place = (kind: Kind, x: number, s: number, yaw: number, sink = 0, roll = 0) => {
+  // `foot` is half the length of a long flat base: those lie on the slope the way it runs, not level and half buried.
+  const place = (kind: Kind, x: number, s: number, yaw: number, sink = 0, foot = 0) => {
     // The gold line is a promise: wherever it swings out wide, the dressing makes way.
     if (Math.abs(x - lineX(s)) < 6) return;
     // Hidden lanes stay hidden, and clear: nothing stands in one or its walls.
@@ -247,7 +322,9 @@ export function dressChunk(c: number, obstacles: Obstacle[], cabinSide: number, 
     const route = routeAt(s, 10);
     if (route && Math.abs(x - laneX(route, s)) < LANE + 14) return;
     p.set(x, rimHeight(x, -s) - sink, -s);
-    put(kind, m.compose(p, q.setFromEuler(e.set(0, yaw, roll, 'YXZ')), sc));
+    q.setFromEuler(e.set(0, yaw, 0));
+    if (foot) q.premultiply(lay(x, s, foot, p, sink));
+    put(kind, m.compose(p, q, sc));
   };
   // Facing the run from either bank: +Z turned to point at the middle.
   const faceRun = (side: number) => -side * (Math.PI / 2);
@@ -263,7 +340,7 @@ export function dressChunk(c: number, obstacles: Obstacle[], cabinSide: number, 
       if (!clear(x, s, 6.5, obstacles)) continue;
       place('chalet', x, s, faceRun(side) + (rnd(c * 8.1) - 0.5) * 0.3, 0.2);
       const rx = trackCenter(s + 5) + side * (out - 6.5);
-      if (clear(rx, s + 5, 1.8, obstacles)) place('rack', rx, s + 5, faceRun(side), 0.15);
+      if (clear(rx, s + 5, 1.8, obstacles)) place('rack', rx, s + 5, faceRun(side), 0.04, 1.2);
       if (!lite) {
         const mx = trackCenter(s - 6) + side * (out - 7.5);
         if (clear(mx, s - 6, 1.2, obstacles)) place('snowman', mx, s - 6, faceRun(side) + 0.4, 0.1);
@@ -280,8 +357,7 @@ export function dressChunk(c: number, obstacles: Obstacle[], cabinSide: number, 
     const s = base + (0.15 + rnd(c * 2.1) * 0.7) * CHUNK_LEN;
     const x = trackCenter(s) + side * (halfAt(s) + 5.5 + rnd(c * 7.3) * 2.5);
     if (quietBank(s, side) && clear(x, s, 3.5, obstacles)) {
-      const tilt = Math.atan((rimHeight(x + 1, -s) - rimHeight(x - 1, -s)) / 2);
-      place('snowcat', x, s, Math.PI - Math.atan(drift(s)) + (rnd(c) - 0.5) * 0.4, 0.15, tilt * 0.85);
+      place('snowcat', x, s, Math.PI - Math.atan(drift(s)) + (rnd(c) - 0.5) * 0.4, 0.07, 2.1);
     }
   }
 
@@ -329,6 +405,29 @@ export function dressChunk(c: number, obstacles: Obstacle[], cabinSide: number, 
   }
 }
 
+/** Lamplight in the starter's window, flags behind the hut and a pair at the edge of the run. */
+function dressStart(l: Layers, s: number, side: number, hut: THREE.Matrix4) {
+  // Warm at the bottom where the lamp stands, dimmer toward the rafters.
+  const low = new THREE.Color(0xffb45a).multiplyScalar(1.5);
+  const high = new THREE.Color(0x7a3c14);
+  for (let k = 0; k < 6; k++) {
+    const [x0, x1] = [-1.5 + k * 0.4, -1.1 + k * 0.4];
+    const at0 = (x: number, y: number) => new THREE.Vector3(x, y, 2.225).applyMatrix4(hut);
+    const a = low.clone().multiplyScalar(0.7 + rnd(k * 3.1) * 0.5);
+    l.glow.tri(at0(x0, 1.3), at0(x1, 1.3), at0(x0, 2.4), a, a, high).tri(at0(x1, 1.3), at0(x1, 2.4), at0(x0, 2.4), a, high, high);
+  }
+  for (let k = 0; k < 3; k++) {
+    const fs = s - 7 - k * 2.6;
+    const fx = trackCenter(fs) + side * (halfAt(fs) + 3.4);
+    stand(l, (['flag_red', 'flag_white', 'flag_navy'] as const)[k]!, at(fx, rimHeight(fx, -fs) - 0.1, -fs));
+  }
+  for (const sd of [-1, 1]) {
+    const bs = s + 6;
+    const bx = trackCenter(bs) + sd * (halfAt(bs) + 1.6);
+    stand(l, sd < 0 ? 'flag_red' : 'flag_navy', at(bx, rimHeight(bx, -bs) - 0.1, -bs, 0, 0, 0, 1.15));
+  }
+}
+
 /** Timber start house by the start line, with its clock, flags and banners. */
 export function buildStartHouse(mats: Materials, s: number): THREE.Group {
   const l = layers();
@@ -336,6 +435,10 @@ export function buildStartHouse(mats: Materials, s: number): THREE.Group {
   const x = trackCenter(s) + side * (halfAt(s) + 6.5);
   const y = rimHeight(x, -s);
   const mt = at(x, y, -s, 0, -side * (Math.PI / 2), 0);
+  if (stand(l, 'start_hut', mt)) {
+    dressStart(l, s, side, mt);
+    return assemble(l, mats);
+  }
   const part = (geo: THREE.BufferGeometry, tint: number, lx: number, ly: number, lz: number, rx = 0) => l.solid.add(geo, tint, mt.clone().multiply(at(lx, ly, lz, rx)));
   part(new THREE.BoxGeometry(6, 6, 4.6), 0x8a5a34, 0, 1.4, 0);
   part(new THREE.BoxGeometry(6.4, 0.6, 5.2), 0x4e2d1a, 0, 4.6, 0);
@@ -374,6 +477,14 @@ export function buildGrandstand(mats: Materials, s: number): THREE.Group {
   const y = rimHeight(x, -at0);
   const yaw = -side * (Math.PI / 2) + Math.atan(drift(at0));
   const mt = at(x, y, -at0, 0, yaw, 0);
+  const art = raceArt();
+  if (art && stand(l, 'grandstand', mt)) {
+    const g = assemble(l, mats);
+    const people = new THREE.Mesh(crowdGeometry(s).applyMatrix4(mt), art.kit.crowd);
+    people.receiveShadow = true;
+    g.add(people);
+    return g;
+  }
   const part = (geo: THREE.BufferGeometry, tint: number | THREE.Color, lx: number, ly: number, lz: number, gain = 1) => (gain > 1 ? l.glow : l.solid).add(geo, tint, mt.clone().multiply(at(lx, ly, lz)), gain);
   // Stepped rows rising away from the run (local -Z), dug into the bank.
   for (let r = 0; r < 5; r++) {

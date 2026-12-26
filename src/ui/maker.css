@@ -1,0 +1,427 @@
+/* The map maker: the mountain fills the screen, and the tools sit round its edge. */
+.maker {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.maker :is(button, input, aside, .palette) {
+  pointer-events: auto;
+}
+
+/* --- Labels on the snow --- */
+.maker .pins {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  contain: strict;
+}
+
+.maker .pins span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  opacity: 0;
+}
+
+.maker .pins b {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  min-width: 3rem;
+  padding: 0.3rem 0.9rem;
+  transform: translate(-50%, -0.8rem);
+  background: var(--navy);
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 2.2rem;
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.maker .pins b::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 1px;
+  height: 0.8rem;
+  background: var(--navy);
+}
+
+.maker .pins [data-tone='finish'] b,
+.maker .pins [data-tone='start'] b {
+  background: var(--color-primary);
+  color: var(--navy);
+}
+
+/* --- Along the top --- */
+.maker header {
+  position: absolute;
+  left: calc(2.4rem + var(--safe-l));
+  right: calc(2.4rem + var(--safe-r));
+  top: calc(2rem + var(--safe-t));
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+}
+
+.maker .title-in input {
+  width: 34rem;
+  height: max(5.2rem, 44px);
+  padding: 0 1.4rem;
+  background: var(--glass-deep);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: max(2.4rem, 16px);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.maker .title-in input:hover {
+  box-shadow: inset 0 0 0 1px var(--line-bright);
+}
+
+.maker .title-in input:focus {
+  box-shadow: inset 0 0 0 0.2rem #fff;
+}
+
+.maker .hush {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.maker .status {
+  flex: 0 1 auto;
+  padding: 1rem 1.6rem;
+  background: var(--glass-deep);
+  font-size: 1.7rem;
+  line-height: 1.3;
+}
+
+.maker .status[data-ready] {
+  color: var(--color-secondary);
+}
+
+.maker .does {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-left: auto;
+}
+
+.maker .does .cta,
+.maker .does .btn {
+  min-height: max(5.2rem, 44px);
+  margin: 0 0.6rem;
+  padding: 0 2.8rem;
+  font-size: 1.8rem;
+  white-space: nowrap;
+}
+
+.maker .tool {
+  display: grid;
+  place-items: center;
+  width: max(5rem, 44px);
+  height: max(5rem, 44px);
+  background: var(--glass-deep);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 2.6rem;
+  transition: transform var(--quick);
+}
+
+.maker .tool:hover:not(:disabled) {
+  background: rgba(44, 66, 120, 0.92);
+}
+
+.maker .tool:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.maker .tool:disabled {
+  color: rgba(222, 233, 252, 0.34);
+}
+
+.maker .tool.flip .icon {
+  transform: scaleX(-1);
+}
+
+.maker .tool.bad:hover {
+  background: #a3302a;
+}
+
+/* --- Down the left --- */
+.maker aside {
+  position: absolute;
+  background: var(--glass-deep);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.maker aside h3 {
+  font-size: 1.5rem;
+  font-weight: 500;
+  color: var(--color-text-muted);
+}
+
+.maker .where {
+  left: calc(2.4rem + var(--safe-l));
+  top: 9.6rem;
+  display: grid;
+  width: 19.6rem;
+  padding: 1.4rem 0 1.2rem;
+}
+
+.maker .where h3 {
+  padding: 0 1.6rem 0.4rem;
+}
+
+.maker .where > button {
+  min-height: max(3.8rem, 40px);
+  padding: 0 1.6rem;
+  font-size: 1.75rem;
+  font-weight: 500;
+  text-align: left;
+}
+
+.maker .where > button:hover {
+  background: rgba(186, 210, 255, 0.14);
+}
+
+.maker .where > button:active {
+  background: var(--color-primary);
+  color: var(--navy);
+}
+
+.maker .where button + h3 {
+  margin-top: 1rem;
+}
+
+.maker .lights {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  padding: 0 1rem;
+}
+
+.maker .lights .tool {
+  width: 100%;
+  height: max(4rem, 40px);
+  background: none;
+  box-shadow: none;
+  font-size: 2.2rem;
+  color: var(--color-text-muted);
+}
+
+.maker .lights .tool[aria-pressed='true'] {
+  background: rgba(186, 210, 255, 0.18);
+  color: #fff;
+  box-shadow: inset 0 -0.3rem 0 var(--color-primary);
+}
+
+/* --- The piece in hand --- */
+.maker .piece {
+  right: calc(2.4rem + var(--safe-r));
+  bottom: calc(18rem + var(--safe-b));
+  padding: 1.4rem 1.4rem 1.6rem;
+}
+
+.maker .piece h3 {
+  margin-bottom: 1rem;
+  font-size: 2.1rem;
+  font-weight: 600;
+  color: #fff;
+}
+
+.maker .piece .row {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.maker .piece .link {
+  padding: 0 1rem;
+}
+
+.maker .piece .tool {
+  background: rgba(186, 210, 255, 0.1);
+}
+
+.maker .piece .bar {
+  display: block;
+  margin-top: 1.2rem;
+}
+
+/* --- Along the bottom --- */
+.maker footer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  justify-items: center;
+  padding: 0 calc(2.4rem + var(--safe-r)) calc(1.2rem + var(--safe-b)) calc(2.4rem + var(--safe-l));
+}
+
+.maker .palette {
+  display: flex;
+  max-width: 100%;
+  background: var(--glass-deep);
+  box-shadow: inset 0 0 0 1px var(--line-bright);
+}
+
+.maker .palette section {
+  display: flex;
+}
+
+.maker .palette section + section {
+  border-left: 1px solid var(--line-bright);
+}
+
+.maker .palette button {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0.6rem;
+  width: 9rem;
+  height: 9.4rem;
+  font-size: 1.5rem;
+  font-weight: 500;
+  color: rgba(232, 240, 255, 0.9);
+}
+
+.maker .palette button .icon {
+  font-size: 3.6rem;
+  transition: transform var(--quick);
+}
+
+.maker .palette button:hover:not(:disabled) {
+  background: rgba(186, 210, 255, 0.12);
+}
+
+.maker .palette button:hover:not(:disabled) .icon {
+  transform: translateY(-0.2rem);
+}
+
+.maker .palette button:active:not(:disabled) .icon {
+  transform: scale(0.88);
+}
+
+.maker .palette button[aria-pressed='true'] {
+  background: var(--color-primary);
+  color: var(--navy);
+  font-weight: 600;
+}
+
+.maker .palette button:disabled {
+  opacity: 0.35;
+}
+
+.maker .palette button:focus-visible {
+  outline-offset: -0.3rem;
+}
+
+.maker .hints {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.4rem 2.2rem;
+  margin-top: 1rem;
+  padding: 0.5rem 1.6rem;
+  background: var(--glass-deep);
+  font-size: 1.5rem;
+}
+
+.maker .hints span {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.maker .hints em {
+  font-style: normal;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Phones --- */
+@media (max-height: 500px), (max-aspect-ratio: 1/1) {
+  .maker header {
+    flex-wrap: wrap;
+    gap: 0.8rem;
+    left: calc(1.2rem + var(--safe-l));
+    right: calc(1.2rem + var(--safe-r));
+    top: calc(1.2rem + var(--safe-t));
+  }
+
+  .maker .title-in {
+    flex: 1 1 14rem;
+  }
+
+  .maker .title-in input {
+    width: 100%;
+  }
+
+  .maker .status {
+    order: 3;
+    padding: 0.7rem 1.2rem;
+  }
+
+  .maker .does {
+    gap: 0.6rem;
+  }
+
+  .maker .does .cta,
+  .maker .does .btn {
+    padding: 0 1.6rem;
+  }
+
+  .maker .where {
+    display: none;
+  }
+
+  .maker footer {
+    display: block;
+    padding: 0 0 var(--safe-b);
+  }
+
+  .maker .palette {
+    overflow-x: auto;
+    scrollbar-width: none;
+    touch-action: pan-x;
+  }
+
+  .maker .palette button {
+    width: 7.6rem;
+    height: 7.6rem;
+    font-size: 1.35rem;
+  }
+
+  .maker .hints {
+    margin: 0;
+    padding: 0.5rem 1rem;
+  }
+
+  .maker .piece {
+    right: 1.2rem;
+    bottom: calc(14rem + var(--safe-b));
+  }
+}
+
+@media (max-aspect-ratio: 1/1) {
+  .maker .does {
+    flex: 1 1 100%;
+    order: 2;
+  }
+
+  .maker .does .cta,
+  .maker .does .btn {
+    flex: 1 1 auto;
+    padding: 0 0.8rem;
+    letter-spacing: 0.04em;
+  }
+}

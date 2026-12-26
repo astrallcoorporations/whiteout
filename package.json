@@ -34,6 +34,7 @@
     "vite": "^6.3.5"
   },
   "dependencies": {
+    "@fontsource/dinish": "^5.2.1",
     "@fontsource/saira-condensed": "^5.3.1",
     "@series-inc/rundot-game-sdk": "5.34.0",
     "@series-inc/stowkit-packer-gui": "^0.1.1",

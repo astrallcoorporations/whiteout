@@ -1,0 +1,1140 @@
+/*
+ * The race, in the same hand as the open mountain: white, light, and nothing behind the numbers but a soft shadow.
+ * Everything here is laid out once. While you ride only transform, opacity and small bits of text change.
+ */
+.hud {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  color: #fff;
+  --shade: 0 0 1.4rem rgba(9, 17, 36, 0.55), 0 0.1rem 0.3rem rgba(9, 17, 36, 0.55);
+  --edge: 5rem;
+  text-shadow: var(--shade);
+  font-variant-numeric: tabular-nums;
+  contain: strict;
+}
+
+.play-layer {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}
+
+.hud[data-state='playing'] .play-layer {
+  visibility: visible;
+}
+
+.hud[data-phase='intro'] .play-layer {
+  visibility: hidden;
+}
+
+.standing,
+.tally,
+.danger,
+.callout,
+.speedo,
+.abilities,
+.trick,
+.near,
+.watching,
+.lesson,
+.dive-cue,
+.rewind,
+.intro {
+  position: absolute;
+  contain: layout style;
+}
+
+.hud .stamp {
+  position: absolute;
+  left: calc(2.8rem + var(--safe-l));
+  top: calc(5.4rem + var(--safe-t));
+  width: 4rem;
+}
+
+@media (max-height: 500px), (max-aspect-ratio: 1/1) {
+  .hud .stamp {
+    display: none;
+  }
+}
+
+/* --- Where you are, top left --- */
+.standing {
+  left: calc(8rem + var(--safe-l));
+  top: calc(4.4rem + var(--safe-t));
+}
+
+.place {
+  display: flex;
+  align-items: baseline;
+  transform-origin: 0 60%;
+}
+
+.place b {
+  font-size: 7.4rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.place small {
+  margin-left: 0.4rem;
+  font-size: 2.8rem;
+  opacity: 0.85;
+}
+
+.distance {
+  font-size: 2.4rem;
+  font-weight: 500;
+}
+
+.hud[data-course='race'] .distance {
+  display: none;
+}
+
+/* --- The clock or the score, top right --- */
+.tally {
+  right: calc(var(--edge) + var(--safe-r));
+  top: calc(5rem + var(--safe-t));
+  display: grid;
+  justify-items: end;
+  min-width: 17rem;
+}
+
+.score {
+  width: 100%;
+  padding-bottom: 0.6rem;
+  border-bottom: 0.15rem solid rgba(255, 255, 255, 0.9);
+  font-size: 4.6rem;
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: right;
+  transform-origin: 100% 60%;
+}
+
+.combo {
+  min-height: 3.8rem;
+  margin-top: 0.5rem;
+  font-size: 3rem;
+  font-weight: 700;
+  line-height: 1.2;
+  transform-origin: 100% 50%;
+}
+
+.combo:empty {
+  display: none;
+}
+
+.letters {
+  display: flex;
+  gap: 0.9rem;
+  margin-top: 0.9rem;
+  font-size: 2.1rem;
+}
+
+.letters b {
+  opacity: 0.4;
+  transition: opacity 160ms;
+}
+
+.hud[data-letters='off'] .letters {
+  visibility: hidden;
+}
+
+.hud[data-letters='1'] .letters b:nth-child(-n + 1),
+.hud[data-letters='2'] .letters b:nth-child(-n + 2),
+.hud[data-letters='3'] .letters b:nth-child(-n + 3),
+.hud[data-letters='4'] .letters b:nth-child(-n + 4),
+.hud[data-letters='talon'] .letters b {
+  opacity: 1;
+}
+
+.hud[data-letters='talon'] .letters b {
+  color: var(--color-secondary);
+}
+
+/* --- What is behind you --- */
+.danger {
+  left: 50%;
+  top: calc(4.6rem + var(--safe-t));
+  width: 34rem;
+  margin-left: -17rem;
+  opacity: 0;
+  transition: opacity 240ms;
+}
+
+.danger p {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 1.8rem;
+  font-weight: 500;
+}
+
+.danger p b {
+  font-size: 2.2rem;
+}
+
+.danger-track {
+  height: 0.4rem;
+  margin-top: 0.4rem;
+  background: rgba(255, 255, 255, 0.32);
+  overflow: hidden;
+}
+
+.danger-track i {
+  display: block;
+  height: 100%;
+  background: #fff;
+  transform-origin: 0 50%;
+}
+
+.hud:is([data-danger='near'], [data-danger='critical'], [data-danger='surf'], [data-hunt='yes'][data-danger='far'][data-phase='run'], [data-course='endless'][data-danger='far']) .danger {
+  opacity: 1;
+}
+
+.hud[data-danger='near'] .danger-track i {
+  background: var(--color-secondary);
+}
+
+.hud[data-danger='critical'] .danger-track i {
+  background: var(--color-danger);
+}
+
+.hud[data-danger='surf'] .danger-track i {
+  background: var(--color-primary);
+}
+
+/* --- What is coming --- */
+.callout {
+  left: 50%;
+  top: calc(12rem + var(--safe-t));
+  display: grid;
+  justify-items: center;
+  width: 20rem;
+  margin-left: -10rem;
+  transition: transform 160ms ease-out;
+}
+
+.callout-icon {
+  display: none;
+  font-size: 4.6rem;
+  filter: drop-shadow(0 0.1rem 0.4rem rgba(9, 17, 36, 0.6));
+}
+
+.hud[data-next='ramp'] [data-icon='ramp'],
+.hud[data-next='bigRamp'] [data-icon='bigRamp'],
+.hud[data-next='logs'] [data-icon='logs'],
+.hud[data-next='crevasse'] [data-icon='crevasse'],
+.hud[data-next='gates'] [data-icon='gates'],
+.hud[data-next='tunnel'] [data-icon='tunnel'],
+.hud[data-next='bends'] [data-icon='bends'],
+.hud[data-next='cable'] [data-icon='cable'] {
+  display: block;
+}
+
+.callout b {
+  font-size: 2.2rem;
+  font-weight: 600;
+}
+
+.hud[data-next='none'] .callout {
+  visibility: hidden;
+}
+
+.hud:not([data-cue='none']) .callout {
+  transform: scale(1.4);
+}
+
+.hud[data-cue='slow'] .callout {
+  color: var(--color-secondary);
+}
+
+/* --- The course --- */
+.map-slot {
+  position: absolute;
+  right: calc(var(--edge) - 1.4rem + var(--safe-r));
+  top: 50%;
+  transform: translateY(-44%);
+}
+
+.minimap {
+  position: relative;
+  zoom: 0.66;
+  contain: layout style;
+}
+
+@media (min-height: 860px) {
+  .minimap {
+    zoom: 0.84;
+  }
+}
+
+@media (min-height: 1200px) {
+  .minimap {
+    zoom: 1.2;
+  }
+}
+
+.minimap svg {
+  display: block;
+  overflow: visible;
+}
+
+.minimap path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.minimap .edge {
+  stroke: rgba(9, 17, 36, 0.28);
+  stroke-width: 9;
+}
+
+.minimap .run {
+  stroke: rgba(255, 255, 255, 0.92);
+  stroke-width: 3.2;
+}
+
+.minimap .snow {
+  stroke: var(--color-danger);
+  stroke-width: 6;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+}
+
+.minimap.endless .snow {
+  stroke-dasharray: none;
+}
+
+.minimap .flag {
+  stroke: #fff;
+  stroke-width: 6;
+  stroke-linecap: butt;
+}
+
+.minimap b {
+  position: absolute;
+  left: -7px;
+  top: -7px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #fff, 0 1px 5px rgba(9, 17, 36, 0.6);
+}
+
+.minimap b[data-hud='dot0'] {
+  left: -9px;
+  top: -9px;
+  width: 18px;
+  height: 18px;
+  box-shadow: 0 0 0 3px #fff, 0 1px 4px rgba(9, 17, 36, 0.6);
+}
+
+.minimap span {
+  position: absolute;
+  right: 14px;
+  bottom: -20px;
+  font-size: 25px;
+  font-weight: 500;
+}
+
+/* --- Speed, bottom left --- */
+.speedo {
+  left: calc(4.5rem + var(--safe-l));
+  bottom: calc(3.6rem + var(--safe-b));
+  width: 20rem;
+  height: 20rem;
+  text-align: center;
+}
+
+.speedo svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.speedo path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 8;
+}
+
+.speedo .rest {
+  stroke-width: 3;
+  opacity: 0.4;
+}
+
+.speedo .dial-fill,
+.speedo .rage-arc {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+}
+
+.speedo .rage-arc {
+  stroke: var(--color-secondary);
+  stroke-width: 3.4;
+}
+
+.hud[data-pace='boost'] .dial-fill {
+  stroke: var(--color-secondary);
+}
+
+.hud[data-pace='brake'] .dial-fill {
+  opacity: 0.6;
+}
+
+.hud[data-rage='full'] .rage-arc,
+.hud[data-rage='active'] .rage-arc {
+  stroke-width: 6;
+}
+
+.speedo b {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 6.7rem;
+  font-size: 5.6rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.speedo small {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 12.3rem;
+  font-size: 2rem;
+  font-weight: 500;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.rage {
+  position: absolute;
+  left: calc(8.4rem + var(--safe-l));
+  bottom: calc(23.4rem + var(--safe-b));
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  font-size: 1.8rem;
+  font-weight: 600;
+  text-shadow: inherit;
+  opacity: 0;
+  transition: opacity 200ms;
+}
+
+.hud[data-rage='full'] .rage {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.abilities {
+  left: calc(24.6rem + var(--safe-l));
+  bottom: calc(5rem + var(--safe-b));
+  display: flex;
+  gap: 1.8rem;
+}
+
+.ability {
+  display: grid;
+  justify-items: center;
+  gap: 0.4rem;
+}
+
+.ability svg {
+  width: 4.4rem;
+  height: 4.4rem;
+  overflow: visible;
+}
+
+.ability circle {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 3;
+}
+
+.ability .ring-back {
+  fill: rgba(9, 17, 36, 0.3);
+  opacity: 0.35;
+}
+
+.ability .ring {
+  stroke-dasharray: 100;
+}
+
+.ability path {
+  fill: #fff;
+  transition: opacity 160ms;
+}
+
+.ability span {
+  font-size: 1.45rem;
+  font-weight: 500;
+}
+
+.hud[data-shield='down'] [data-ability='shield'] path,
+.hud[data-rocket='charging'] [data-ability='rocket'] path,
+.hud[data-hover='charging'] [data-ability='hover'] path {
+  opacity: 0.4;
+}
+
+.hud[data-air='yes'][data-rocket='ready'] [data-ability='rocket'] :is(path, .ring),
+.hud[data-hover='on'] [data-ability='hover'] :is(path, .ring),
+.hud[data-focus='on'] [data-ability='focus'] :is(path, .ring) {
+  fill: var(--color-secondary);
+  stroke: var(--color-secondary);
+}
+
+.hud .ability .ring {
+  fill: none !important;
+}
+
+/* --- In the air --- */
+.trick {
+  right: calc(var(--edge) + var(--safe-r));
+  bottom: calc(22rem + var(--safe-b));
+  display: flex;
+  align-items: baseline;
+  gap: 1.4rem;
+  font-size: 2.6rem;
+  font-weight: 500;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 160ms;
+}
+
+.trick b {
+  font-weight: 700;
+}
+
+.hud[data-tricking='yes'] .trick {
+  opacity: 1;
+}
+
+.near {
+  left: 50%;
+  top: 32%;
+  width: 40rem;
+  margin-left: -20rem;
+  font-size: 2.6rem;
+  font-weight: 600;
+  text-align: center;
+  color: var(--color-secondary);
+  opacity: 0;
+}
+
+.hud[data-near='on'] .near {
+  opacity: 1;
+}
+
+.dive-cue {
+  left: 50%;
+  top: 56%;
+  display: grid;
+  justify-items: center;
+  gap: 1rem;
+  width: 20rem;
+  margin-left: -10rem;
+  visibility: hidden;
+}
+
+.dive-cue > b {
+  place-items: center;
+  min-width: 7rem;
+  height: 7rem;
+  padding: 0 1.4rem;
+  background: rgba(14, 22, 42, 0.86);
+  font-size: 2.8rem;
+}
+
+.dive-cue > span {
+  font-size: 2rem;
+  font-weight: 600;
+}
+
+.dive-cue .dive-jump {
+  display: none;
+}
+
+.hud[data-dive='jump'] .dive-cue {
+  visibility: visible;
+}
+
+.hud[data-dive='jump'] .dive-cue .dive-jump {
+  display: grid;
+}
+
+/* --- What you just did --- */
+.rating {
+  position: absolute;
+  left: 50%;
+  top: 22%;
+  display: grid;
+  justify-items: center;
+  width: 80rem;
+  margin-left: -40rem;
+  text-align: center;
+  text-transform: uppercase;
+  animation: said 1150ms cubic-bezier(0.16, 0.9, 0.24, 1) both;
+}
+
+.rating b {
+  font-size: 4rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.rating span {
+  font-size: 2rem;
+  font-weight: 500;
+  text-transform: none;
+}
+
+.rating[data-level='3'] b {
+  font-size: 5.6rem;
+}
+
+.rating[data-level='4'] {
+  animation-duration: 2.2s;
+}
+
+.rating[data-level='4'] b {
+  font-size: 6.6rem;
+}
+
+.rating[data-level='-1'] b,
+.rating[data-tone='sloppy'] b {
+  color: var(--color-danger);
+  font-size: 3.4rem;
+}
+
+.rating:is([data-tone='perfect'], [data-tone='insane'], [data-tone='huge'], [data-tone='zero']) b {
+  color: var(--color-secondary);
+}
+
+@keyframes said {
+  0% {
+    opacity: 0;
+    transform: scale(1.25);
+  }
+  16%,
+  72% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-1.4rem);
+  }
+}
+
+.hud[data-say='cue'] :is(.rating, .lesson),
+.hud[data-say='rating'] .lesson {
+  visibility: hidden;
+}
+
+.lesson {
+  left: 0;
+  right: 0;
+  bottom: calc(16% + var(--safe-b));
+  text-align: center;
+  font-size: 2.4rem;
+  font-weight: 500;
+}
+
+.lesson p {
+  display: none;
+  animation: fade 300ms ease-out;
+}
+
+.lesson kbd {
+  margin: 0 0.3rem;
+  vertical-align: 0.1em;
+  text-shadow: none;
+}
+
+.hud[data-hint='steer'] [data-for='steer'],
+.hud[data-hint='jump'] [data-for='jump'],
+.hud[data-hint='rocket'] [data-for='rocket'],
+.hud[data-hint='trick'] [data-for='trick'],
+.hud[data-hint='look'] [data-for='look'],
+.hud[data-hint='drift'] [data-for='drift'],
+.hud[data-hint='fly'] [data-for='fly'],
+.hud[data-hint='ghost'] [data-for='ghost'],
+.hud[data-hint='rival'] [data-for='rival'],
+.hud[data-hint='hex'] [data-for='hex'],
+.hud[data-hint='hit'] [data-for='hit'] {
+  display: block;
+}
+
+/* --- Rivals talking --- */
+.say {
+  position: absolute;
+  left: 0;
+  top: 0;
+  opacity: 0;
+  contain: layout style;
+}
+
+.say-card {
+  width: max-content;
+  max-width: 34rem;
+  padding: 0.7rem 1.4rem 0.9rem;
+  border-left: 0.3rem solid var(--who, #fff);
+  background: rgba(13, 21, 40, 0.72);
+  font-size: 1.75rem;
+  line-height: 1.3;
+  text-shadow: none;
+}
+
+.say-card b {
+  font-size: 1.5rem;
+  font-weight: 600;
+  opacity: 0.8;
+}
+
+.say-card .rest {
+  visibility: hidden;
+}
+
+.talk {
+  position: absolute;
+  left: 50%;
+  bottom: calc(5rem + var(--safe-b));
+  transform: translateX(-50%);
+  opacity: 0;
+}
+
+.talk .say-card {
+  max-width: 52rem;
+}
+
+.radio {
+  display: none;
+  margin-left: 0.8rem;
+  font-size: 1.4rem;
+  color: var(--color-secondary);
+}
+
+.hud[data-radio='yes'] .radio {
+  display: inline;
+}
+
+/* --- Down, and back again --- */
+.rewind {
+  left: 0;
+  right: 0;
+  bottom: calc(26% + var(--safe-b));
+  display: grid;
+  justify-items: center;
+  visibility: hidden;
+}
+
+.hud[data-rewind='ready'] .rewind {
+  visibility: visible;
+}
+
+.rewind .btn {
+  pointer-events: auto;
+  text-shadow: none;
+}
+
+.rewind .icon {
+  font-size: 2.6rem;
+}
+
+.rewind small:empty {
+  display: none;
+}
+
+.tape {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(0deg, rgba(200, 224, 255, 0.08) 0 2px, transparent 2px 6px), rgba(24, 44, 92, 0.26);
+  opacity: 0;
+}
+
+.hud[data-rewind='running'] .tape {
+  opacity: 1;
+}
+
+.film::before,
+.film::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 9vh;
+  background: #05080f;
+  transition: transform 260ms ease-out;
+}
+
+.film::before {
+  top: 0;
+  transform: translateY(-101%);
+}
+
+.film::after {
+  bottom: 0;
+  transform: translateY(101%);
+}
+
+.hud[data-cine='yes'] :is(.film::before, .film::after) {
+  transform: none;
+}
+
+.hud[data-cine='yes'] .film::before,
+.hud[data-cine='yes'] .film::after {
+  transform: none;
+}
+
+.watching {
+  left: 0;
+  right: 0;
+  bottom: calc(12% + var(--safe-b));
+  display: none;
+  text-align: center;
+  font-size: 2.8rem;
+}
+
+.watching small {
+  display: block;
+  margin-top: 0.8rem;
+}
+
+.hud[data-watching='yes'] .watching {
+  display: block;
+}
+
+/* --- What goes when --- */
+.hud[data-watching='yes'] :is(.abilities, .rage, .lesson, .callout, .touch),
+.hud[data-phase='finish'] :is(.abilities, .rage, .lesson, .speedo, .touch, .map-slot, .danger, .utility),
+.hud[data-cine='yes'] :is(.standing, .tally, .map-slot, .speedo, .utility, .rage, .rating, .abilities, .say, .talk),
+.hud[data-event='glide'] :is(.standing, .abilities, .callout),
+.hud[data-clean] :is(.standing, .tally, .map-slot, .speedo, .abilities, .utility, .rage, .rating, .lesson, .callout, .trick, .danger, .near, .say, .talk),
+.hud[data-phase='grid'] .callout,
+.hud[data-hint='jump'] .callout {
+  visibility: hidden;
+}
+
+/* --- The name of the track, over the flight down to the gate --- */
+.intro {
+  left: calc(8rem + var(--safe-l));
+  bottom: calc(9rem + var(--safe-b));
+  visibility: hidden;
+}
+
+.hud[data-phase='intro'] .intro {
+  visibility: visible;
+}
+
+.intro h2 {
+  font-size: 8rem;
+  font-weight: 700;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.intro p {
+  margin-top: 1rem;
+  font-size: 2.4rem;
+}
+
+/* --- Buttons --- */
+.utility {
+  position: absolute;
+  right: calc(var(--edge) + var(--safe-r));
+  bottom: calc(5rem + var(--safe-b));
+  display: flex;
+  gap: 1rem;
+  pointer-events: auto;
+}
+
+.round {
+  display: grid;
+  place-items: center;
+  width: max(4.8rem, 44px);
+  height: max(4.8rem, 44px);
+  border-radius: 50%;
+  background: rgba(13, 21, 40, 0.4);
+}
+
+.round .icon {
+  font-size: 2.2rem;
+}
+
+.round.held {
+  transform: scale(0.92);
+}
+
+.pad {
+  --s: calc(var(--d, 74px) * var(--pad-size, 1));
+  position: absolute;
+  right: calc(var(--x) * var(--pad-size, 1) + var(--safe-r));
+  bottom: calc(var(--y) * var(--pad-size, 1) + var(--safe-b));
+  width: var(--s);
+  height: var(--s);
+  border-radius: 50%;
+  background: rgba(13, 21, 40, 0.34);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.72);
+  font-size: 15px;
+  font-weight: 600;
+  text-shadow: 0 1px 3px rgba(9, 17, 36, 0.6);
+  pointer-events: auto;
+}
+
+[data-hand='left'] .pad {
+  right: auto;
+  left: calc(var(--x) * var(--pad-size, 1) + var(--safe-l));
+}
+
+.pad.held {
+  background: #fff;
+  color: var(--navy);
+  text-shadow: none;
+  transform: scale(0.94);
+}
+
+.pad.main { --d: 108px; --x: 18px; --y: 20px; font-size: 19px; }
+.pad.drift { --x: 138px; --y: 22px; }
+.pad.hit { --x: 24px; --y: 140px; }
+.pad.dive { --d: 66px; --x: 110px; --y: 112px; }
+.pad.nudge { --d: 66px; --x: 110px; --y: 112px; }
+
+/* Dive on the snow, Boost in the air: one place, two jobs. */
+.hud[data-air='yes'] .pad.dive,
+.hud:not([data-air='yes']) .pad.nudge {
+  visibility: hidden;
+}
+
+.look-back {
+  position: absolute;
+  left: calc(2.4rem + var(--safe-l));
+  top: 40%;
+  min-height: 48px;
+  padding: 0 18px;
+  background: rgba(13, 21, 40, 0.5);
+  font-weight: 600;
+  visibility: hidden;
+}
+
+.hud[data-eagle='yes'] .look-back {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.stick {
+  position: absolute;
+  top: -40px;
+  left: -78px;
+  width: 156px;
+  height: 80px;
+  border-radius: 40px;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.5);
+  visibility: hidden;
+}
+
+.stick i {
+  position: absolute;
+  top: 16px;
+  left: 54px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.hud[data-state='playing'][data-stick='on'] .stick {
+  visibility: visible;
+}
+
+/* Thumbs own the bottom corners of a phone, so the numbers move up. */
+[data-mode='phone'] .hud {
+  --edge: 2.4rem;
+}
+
+[data-mode='phone'] .standing {
+  left: calc(2.4rem + var(--safe-l));
+  top: calc(1.8rem + var(--safe-t));
+}
+
+[data-mode='phone'] .tally {
+  top: calc(1.8rem + var(--safe-t));
+}
+
+[data-mode='phone'] .danger {
+  top: calc(2rem + var(--safe-t));
+  width: 26rem;
+  margin-left: -13rem;
+}
+
+[data-mode='phone'] .callout {
+  top: calc(8.6rem + var(--safe-t));
+}
+
+[data-mode='phone'] .utility {
+  right: auto;
+  left: calc(13rem + var(--safe-l));
+  top: calc(2rem + var(--safe-t));
+  bottom: auto;
+}
+
+[data-mode='phone'] .speedo {
+  left: calc(1.8rem + var(--safe-l));
+  bottom: calc(1.4rem + var(--safe-b));
+  width: 16rem;
+  height: 16rem;
+}
+
+[data-mode='phone'] .speedo b {
+  top: 5.2rem;
+  font-size: 4.8rem;
+}
+
+[data-mode='phone'] .speedo small {
+  top: 10rem;
+  font-size: 1.6rem;
+}
+
+[data-mode='phone'] .abilities {
+  left: calc(2.4rem + var(--safe-l));
+  bottom: calc(18.4rem + var(--safe-b));
+  gap: 1rem;
+}
+
+[data-mode='phone'] .rage {
+  left: 50%;
+  bottom: calc(3rem + var(--safe-b));
+  min-height: 48px;
+  padding: 0 22px;
+  background: var(--color-secondary);
+  color: var(--navy);
+  text-shadow: none;
+  transform: translateX(-50%);
+}
+
+[data-mode='phone'] .map-slot {
+  top: 30%;
+  transform: none;
+}
+
+[data-mode='phone'] .minimap {
+  zoom: 0.42;
+}
+
+[data-mode='phone'] .trick {
+  right: auto;
+  left: 50%;
+  bottom: auto;
+  top: 34%;
+  transform: translateX(-50%);
+}
+
+[data-mode='phone'] .talk {
+  bottom: calc(7.6rem + var(--safe-b));
+}
+
+[data-mode='phone'] .hud[data-clean] .utility {
+  visibility: visible;
+}
+
+[data-hand='left'][data-mode='phone'] .speedo {
+  left: auto;
+  right: calc(1.8rem + var(--safe-r));
+}
+
+[data-hand='left'][data-mode='phone'] .abilities {
+  left: auto;
+  right: calc(2.4rem + var(--safe-r));
+}
+
+[data-hand='left'][data-mode='phone'] .map-slot {
+  right: auto;
+  left: calc(1rem + var(--safe-l));
+}
+
+@media (max-aspect-ratio: 1/1) {
+  .rating {
+    top: 26%;
+    width: 100vw;
+    margin-left: -50vw;
+    padding: 0 2rem;
+  }
+
+  .rating[data-level='4'] b {
+    font-size: 4.6rem;
+  }
+
+  [data-mode='phone'] .danger {
+    top: calc(10rem + var(--safe-t));
+  }
+
+  [data-mode='phone'] .callout {
+    top: calc(16rem + var(--safe-t));
+  }
+
+  [data-mode='phone'] .utility {
+    left: calc(14rem + var(--safe-l));
+  }
+
+  [data-mode='phone'] .speedo {
+    bottom: calc(22rem + var(--safe-b));
+  }
+
+  [data-mode='phone'] .abilities {
+    bottom: calc(39rem + var(--safe-b));
+    flex-direction: column;
+  }
+
+  [data-mode='phone'] .rage {
+    bottom: calc(30rem + var(--safe-b));
+  }
+
+  [data-mode='phone'] .talk {
+    bottom: calc(34rem + var(--safe-b));
+    width: calc(100vw - 4rem);
+  }
+
+  .intro h2 {
+    font-size: 5rem;
+  }
+
+  .intro {
+    left: 2.4rem;
+    right: 2.4rem;
+  }
+}
+
+/* A small window with a mouse: the abilities stack above the pause button, and the map stays clear of both. */
+@media (max-aspect-ratio: 1/1) {
+  [data-mode='laptop'] .abilities {
+    left: auto;
+    right: calc(var(--edge) + var(--safe-r));
+    bottom: calc(11.4rem + var(--safe-b));
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+    gap: 1rem 1.8rem;
+  }
+
+  [data-mode='laptop'] .map-slot {
+    transform: translateY(-66%);
+  }
+
+  [data-mode='laptop'] .lesson {
+    top: 24%;
+    bottom: auto;
+  }
+}
+
+@media (max-height: 560px) and (min-aspect-ratio: 1/1) {
+  [data-mode='laptop'] .minimap {
+    zoom: 0.52;
+  }
+
+  [data-mode='laptop'] .map-slot {
+    transform: translateY(-52%);
+  }
+}

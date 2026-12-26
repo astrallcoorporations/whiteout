@@ -279,7 +279,13 @@ export interface SkierPose {
   jolt?: number;
   /** Over the finish line: the medal won (0 none .. 4 Hex). Leave out while still racing. */
   cheer?: number;
-  /** The nosedive and ice-dive moves, keyed in diveAnim.ts. */
+  /** 0..1: ski low and hard, hips inside the turn and both skis well up on edge. */
+  deep?: number;
+  /** 0..1: riding stance. Knees well bent, chest over them, arms out wide and the poles trailing. */
+  low?: number;
+  /** 0..1: standing easy on both skis, poles planted, looking at the view. */
+  stand?: number;
+  /** The head-first and ice-dive moves, keyed in diveAnim.ts. */
   dive?: DiveMoves;
   time: number;
 }
@@ -299,6 +305,8 @@ const mix = THREE.MathUtils.lerp;
 export class Skier {
   readonly group = new THREE.Group();
   ragdoll = false;
+  /** What a tumbling rider lands on. The open mountain has ground of its own. */
+  ground: (x: number, z: number) => number = height;
   /** Settles once the real model is on, or has failed and the built-in body stays. */
   readonly dressed: Promise<void>;
   /** The body and skis are on, which is all the menu shows. */
@@ -330,7 +338,7 @@ export class Skier {
   private realSkis = false;
   private tips = [new THREE.Vector3(), new THREE.Vector3()];
   private loose = [0, 1].map(() => ({ vel: new THREE.Vector3(), spin: new THREE.Vector3() }));
-  private w = { lean: 0, brake: 0, air: 0, tuck: 0, push: 0, grab: 0, load: 0, float: 0, lift: 0 };
+  private w = { low: 0, deep: 0, stand: 0, lean: 0, brake: 0, air: 0, tuck: 0, push: 0, grab: 0, load: 0, float: 0, lift: 0 };
   private skin_: SkierSkin | null = null;
   private look = new THREE.Vector3(0, 1, 0);
   private stride = 1; // which leg skates next
@@ -343,6 +351,11 @@ export class Skier {
   /** Something has this rider by the shoulders: where it is holding them, in world space. */
   hold: THREE.Vector3 | null = null;
   private pin = new THREE.Vector3();
+  /** Metres the snow lets the body in: someone going under. The gear stays on top. */
+  sink = 0;
+  /** A ski left standing in the snow, and how it stands. */
+  private stuck: { at: THREE.Vector3; turn: THREE.Quaternion } | null = null;
+
   /** The gear slides on by itself instead of tumbling. */
   private glide = false;
   /** The acting on top of the procedural pose: landings, get-ups, celebrations, personality. */
@@ -535,9 +548,10 @@ export class Skier {
     if ((o.hat ?? 0) !== this.hatOn) this.putOn(o.hat ?? 0);
     this.group.traverse((x) => {
       const mat = (x as THREE.Mesh).material as THREE.Material | undefined;
-      const worn = mat?.userData?.['wear'] as { jacket: THREE.Color; trim: THREE.Color; pattern: { value: number } } | undefined;
+      const worn = mat?.userData?.['wear'] as { jacket: THREE.Color; trim: THREE.Color; trousers?: THREE.Color; pattern: { value: number } } | undefined;
       worn?.jacket.set(o.jacket);
       worn?.trim.set(o.trim);
+      worn?.trousers?.set(o.trousers);
       if (worn) worn.pattern.value = o.pattern ?? 0;
     });
     this.sleeves.forEach((b, i) => (b.mesh.geometry = (i < 2 ? limbMesh(UPPER_ARM, 0.074, 0.062, o.jacket) : forearm(o, !!this.skin_)).geometry));
@@ -628,6 +642,20 @@ export class Skier {
     return this.ride === 'sleigh' ? [this.sleigh!.body, this.sleigh!.team] : [this.sled!];
   }
 
+  private sole = new THREE.Vector3();
+
+  /** How far the skis would have to come up to clear `top`, measured on the skis themselves, wherever the pose has put them. */
+  under(top: (x: number, z: number) => number): number {
+    this.group.updateMatrixWorld();
+    let most = 0;
+    for (const ski of this.gear)
+      for (const along of [-0.8, 0, 0.8]) {
+        const p = ski.localToWorld(this.sole.set(0, 0, along));
+        most = Math.max(most, top(p.x, p.z) + 0.012 - p.y);
+      }
+    return most;
+  }
+
   /** Where the camera should look: the hips, in world space. */
   get centre(): THREE.Vector3 {
     return this.group.localToWorld(tmpC.copy(this.j.hip));
@@ -664,7 +692,8 @@ export class Skier {
     this.air.wings = this.air.chute = 0;
     if (this.wingSet) this.wingSet.visible = false;
     if (this.canopy) this.canopy.visible = false;
-    this.hold = null;
+    this.hold = this.stuck = null;
+    this.sink = 0;
     this.sled?.scale.setScalar(1);
     if (this.sleigh) {
       for (const o of [this.sleigh.body, this.sleigh.team]) o.scale.setScalar(1);
@@ -712,6 +741,9 @@ export class Skier {
     w.tuck += (p.tuck - w.tuck) * k;
     w.lean += (p.steer - w.lean) * k;
     w.push += (pushing - w.push) * (1 - Math.exp(-16 * dt));
+    w.deep += ((p.deep ?? 0) * (1 - w.air) - w.deep) * k;
+    w.low += ((p.low ?? 0) * (1 - w.air * 0.5) - w.low) * k;
+    w.stand = p.stand ?? 0;
     const phase = Math.max(0, p.pushPhase);
     // One stroke: reach forward, crunch down on the poles, follow through, recover.
     const reach = pushing * Math.max(0, Math.sin(Math.min(1, phase / 0.3) * Math.PI * 0.5) * (phase < 0.3 ? 1 : Math.max(0, 1 - (phase - 0.3) / 0.15)));
@@ -759,22 +791,23 @@ export class Skier {
     w.float += ((p.unweight ?? 0) * ground - w.float) * (1 - Math.exp(-16 * dt));
     w.lift += ((p.lift ?? 0) - w.lift) * (1 - Math.exp(-14 * dt));
     const shake = (p.shaky ?? 0) * Math.sin(p.time * 31) * 0.025;
-    let crouch = n.crouch + 0.09 + w.tuck * 0.62 + carve * 0.05 + w.load * 0.09 - w.float * 0.1 + w.brake * 0.2 + w.air * 0.16 + drive * 0.3 - reach * 0.2 + shut * 0.62 - open * 0.3 - p.dip * 1.1 - pop * 0.34;
+    let crouch = n.crouch + 0.09 + w.tuck * 0.62 + carve * 0.05 + w.load * 0.09 - w.float * 0.1 + w.brake * 0.2 + w.air * 0.16 + w.deep * (0.24 + carve * 0.16) + w.low * 0.4 * (1 - w.tuck) - w.stand * 0.06 + drive * 0.3 - reach * 0.2 + shut * 0.62 - open * 0.3 - p.dip * 1.1 - pop * 0.34;
     // Through your own eyes you stand taller, so your chest and arms stay out of the view.
     crouch = THREE.MathUtils.clamp(this.fp ? crouch * 0.6 : crouch, 0, 1);
     const bend = THREE.MathUtils.clamp(
-      n.bend + 0.5 + w.tuck * 0.72 - w.brake * 0.28 + carve * 0.12 + drive * 0.65 - reach * 0.25 - w.air * 0.1 + shut * 0.35 - open * 0.4 - p.dip * 0.5,
+      n.bend + 0.5 + w.deep * 0.2 + w.low * 0.3 * (1 - w.tuck) - w.stand * 0.36 + w.tuck * 0.72 - w.brake * 0.28 + carve * 0.12 + drive * 0.65 - reach * 0.25 - w.air * 0.1 + shut * 0.35 - open * 0.4 - p.dip * 0.5,
       0.08,
       this.fp ? 0.16 : 1.35,
     );
 
     // Skating: drive off one angled ski and glide over the other.
     const skate = w.push * Math.sin(Math.min(1, phase / 0.75) * Math.PI) * this.stride;
-    const hipY = mix(1.07, 0.6, crouch) + chatter;
+    // Skis pulled up for a grab still need room for the shins between them and the hips.
+    const hipY = Math.max(mix(1.07, 0.6, crouch), 0.6 + shut * 0.42 * w.air) + chatter;
     // Standing on one leg the hips move right over the ski that is still down.
-    j.hip.set(w.lean * 0.13 * ground - skate * 0.12 - w.lift * 0.07 + shake, hipY, 0.02 + crouch * 0.2).add(n.hip);
+    j.hip.set(w.lean * (0.13 + w.deep * 0.2) * ground - skate * 0.12 - w.lift * 0.07 + shake, hipY, 0.02 + crouch * 0.2).add(n.hip);
     // Angulation: hips drop into the turn while the shoulders stay stacked over the skis.
-    const tilt = -w.lean * 0.3 * ground + skate * 0.1 + n.tilt;
+    const tilt = -w.lean * (0.3 + w.deep * 0.16) * ground + skate * 0.1 + n.tilt;
     j.chest.set(j.hip.x + Math.sin(tilt) * SPINE, j.hip.y + Math.cos(bend) * SPINE, j.hip.z - Math.sin(bend) * SPINE);
     this.look.set(Math.sin(tilt) * 0.4 + w.lean * 0.1, 1, -0.1 - bend * 0.12).add(n.look).normalize();
     j.head.copy(j.chest).addScaledVector(this.look, 0.2);
@@ -809,14 +842,14 @@ export class Skier {
       const ski = this.skis[i]!;
       const wobble = Math.sin(p.time * 5 + i * 2) * 0.03 * w.air;
       ski.position.set(
-        s * (0.115 + w.brake * 0.29 + inside * 0.03 + w.air * 0.02 + kick * 0.2 + spread * 0.56 + boot * 0.64),
+        s * (0.115 + w.low * 0.045 + w.brake * 0.29 + inside * 0.03 + w.air * 0.02 + kick * 0.2 + spread * 0.56 + boot * 0.64),
         w.air * 0.05 + (tail + mute) * 0.4 + tuck * 0.46 + spread * 0.3 + daffy * 0.12 + inside * 0.03 + boot * 0.58 + up * (0.3 + shake * 2),
         inside * -0.07 + outside * 0.02 + wobble + kick * 0.22 - daffy * s * 0.46 - boot * 0.12 + up * 0.06,
       );
       ski.rotation.set(
         wobble + daffy * s * 0.95 + tail * 0.5 + mute * 0.15 + up * 0.3,
         s * (w.brake * 0.44 - w.air * 0.03) - kick * s * 0.42 - spread * s * 0.12,
-        -w.lean * 0.34 * ground + kick * s * 0.18 + spread * s * 0.34 + boot * s * 0.95 + w.brake * s * 0.2,
+        -w.lean * (0.34 + w.deep * 0.3) * ground + kick * s * 0.18 + spread * s * 0.34 + boot * s * 0.95 + w.brake * s * 0.2,
         'YXZ',
       );
       ski.position.add(n.ski[i]!);
@@ -846,8 +879,12 @@ export class Skier {
       hand.lerp(tmpB.set(s * 0.09, j.chest.y - 0.1, j.chest.z - 0.38), w.tuck * ground);
       // In a carve the inside hand drags low while the outside one reaches down the hill.
       hand.lerp(tmpB.set(s * 0.4 + w.lean * 0.1, j.chest.y - 0.32 - inside * 0.2 + outside * 0.1, j.chest.z - 0.2 - outside * 0.1), carve * 0.85);
+      // Riding: elbows out, hands wide and low beside the knees, uneven with every turn.
+      hand.lerp(tmpB.set(s * 0.53 + w.lean * 0.08, j.chest.y - 0.34 - inside * 0.16 + outside * 0.14, j.chest.z - 0.1 - outside * 0.08), w.low * 0.85 * (1 - w.tuck) * ground);
       hand.lerp(tmpB.set(s * 0.52, j.chest.y - 0.2, j.chest.z - 0.3), w.brake);
       hand.lerp(tmpB.set(s * (0.5 + wobble), j.chest.y + 0.05 + wobble * 4 * s, j.chest.z - 0.12), w.air * 0.85);
+      // Standing about: arms hang easy, a little forward, each hand resting on its pole.
+      hand.lerp(tmpB.set(s * 0.34, j.chest.y - 0.36, j.chest.z - 0.2 - (i ? 0.05 : 0)), w.stand);
       // Through your own eyes the hands ride higher, where you can see them work.
       if (this.fp) {
         const sway = Math.sin(p.time * 9 + i * 1.7) * 0.006 * Math.min(1, p.speed / 30);
@@ -888,10 +925,10 @@ export class Skier {
       const reachDown = Math.min(POLE * 0.97, Math.max(0.05, ha.y));
       const planted = Math.sqrt(POLE * POLE - reachDown * reachDown);
       const tip = this.tips[i]!;
-      tip.set(ha.x + s * 0.14, ha.y - mix(0.42, 0.12, w.tuck) + w.air * 0.14, ha.z + 1.0);
+      tip.set(ha.x + s * (0.14 + w.low * 0.3 * (1 - w.tuck)), ha.y - mix(0.42, 0.12, w.tuck) + w.air * 0.14, ha.z + 1.0);
       // Seen from above, poles hang down and out instead of running back along the arms.
       if (this.fp) tip.set(ha.x - s * 0.08, ha.y - 1.05, ha.z + 0.12 + w.tuck * 0.9 + Math.min(0.3, p.speed * 0.006));
-      const plant = Math.min(1, Math.max(w.push * (phase > 0.22 && phase < 0.78 ? 1 : 0.3), w.brake, inside * 0.8));
+      const plant = Math.min(1, Math.max(w.push * (phase > 0.22 && phase < 0.78 ? 1 : 0.3), w.brake, inside * 0.8, w.stand));
       tip.lerp(tmpB.set(ha.x + s * 0.06, 0, ha.z + planted), plant);
       tip.lerp(tmpB.set(ha.x + s * 0.1, 0.02, ha.z - 0.12), Math.min(1, tap * 1.4));
       n.raisePole(i, ha, tip, p.time);
@@ -901,7 +938,7 @@ export class Skier {
     this.skin();
   }
 
-  /** The nosedive and ice-dive animations, laid over the pose. */
+  /** The head-first and ice-dive animations, laid over the pose. */
   private dive(p: SkierPose, dt: number) {
     if (!p.dive || this.onFoot) return;
     this.diver.apply(
@@ -1135,8 +1172,14 @@ export class Skier {
     this.setFirstPerson(false);
   }
 
+  /** Leave one ski standing at `at`, the way they always end up. */
+  leaveSki(at: THREE.Vector3, yaw: number) {
+    if (this.sledding || !this.gear.length) return;
+    this.stuck = { at: at.clone(), turn: new THREE.Quaternion().setFromEuler(new THREE.Euler(1.32, yaw, 0.16, 'YXZ')) };
+  }
+
   stepRagdoll(dt: number) {
-    const { j, prev, hold } = this;
+    const { j, prev, hold, ground: height } = this;
     const keep = hold ? 0.985 : 0.9992;
     if (hold) this.pin.copy(j.chest).lerp(hold, 0.25);
     for (const n of JOINTS) {
@@ -1159,7 +1202,14 @@ export class Skier {
     }
     for (const n of JOINTS) {
       const p = j[n];
-      const floor = height(p.x, p.z) + (n === 'head' ? 0.15 : n === 'chest' || n === 'hip' ? 0.17 : 0.08);
+      const top = height(p.x, p.z) + (n === 'head' ? 0.15 : n === 'chest' || n === 'hip' ? 0.17 : 0.08);
+      if (this.sink > 0 && p.y < top) {
+        // Under the surface: snow packs round everything and stops it.
+        prev[n].x += (p.x - prev[n].x) * 0.14;
+        prev[n].y += (p.y - prev[n].y) * 0.05;
+        prev[n].z += (p.z - prev[n].z) * 0.14;
+      }
+      const floor = top - this.sink;
       if (p.y >= floor) continue;
       // Bounce a little, and let the snow drag on whatever is touching it.
       const vy = p.y - prev[n].y;
@@ -1170,6 +1220,12 @@ export class Skier {
     }
     this.gear.forEach((ski, i) => {
       const l = this.loose[i]!;
+      if (i === 0 && this.stuck) {
+        const k = 1 - Math.exp(-16 * dt);
+        ski.position.lerp(this.stuck.at, k);
+        ski.quaternion.slerp(this.stuck.turn, k);
+        return;
+      }
       if (this.sleigh && ski === this.sleigh.team) {
         ski.position.addScaledVector(l.vel, dt);
         ski.position.y = height(ski.position.x, ski.position.z);

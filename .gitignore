@@ -17,3 +17,6 @@ rundot/docs/
 
 .impeccable/hook.cache.json
 .vercel/
+
+# Python
+__pycache__/

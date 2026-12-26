@@ -105,42 +105,25 @@ export function logGeometry(): THREE.BufferGeometry {
   return b.geometry();
 }
 
-/** Rock tower, unit height, standing on y = 0. Scale Y is usually about five times X. */
+/** Rock needle, unit height, standing on y = 0. Scale Y is usually about five times X. */
 export function spireGeometry(zone: Zone): THREE.BufferGeometry {
-  const geo = new THREE.CylinderGeometry(0.2, 0.62, 1, 15, 20).translate(0, 0.5, 0);
+  const geo = new THREE.CylinderGeometry(1, 1, 1, 22, 26).translate(0, 0.5, 0);
   const pos = geo.getAttribute('position');
   for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
     const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const r = Math.hypot(x, z);
-    if (r < 1e-4) {
-      pos.setY(i, y + (y > 0.5 ? 0.02 : 0));
-      continue;
-    }
-    const a = Math.atan2(z, x);
-    // Strata: the tower steps outward under every ledge, with a few vertical cracks.
-    const ledge = (y * 6.5 + Math.sin(a * 2) * 0.35) % 1;
-    const k = 1.06 - ledge * 0.2 + 0.16 * Math.sin(a * 3 + y * 5) + 0.09 * Math.sin(a * 7 - y * 11);
-    pos.setXYZ(i, x * k + Math.sin(y * 4) * 0.04, y, z * k);
+    const a = Math.atan2(pos.getZ(i), pos.getX(i));
+    const middle = Math.hypot(pos.getX(i), pos.getZ(i)) < 1e-4;
+    // Sharp arêtes with gullies between them, stepping in at every shelf on the way up to a broken point.
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    const rib = 1 - Math.abs(wobble(c * 1.5 + 3, y * 1.6, s * 1.5));
+    const chip = wobble(c * 3.4, y * 7, s * 3.4 + 5);
+    const shelf = (y * 5 + wobble(c, 1, s) * 0.5 + 10) % 1;
+    const r = (0.72 * Math.pow(1 - y * 0.97, 0.8) + 0.02) * (0.5 + 0.62 * rib + 0.12 * chip + 0.14 * (0.5 - shelf));
+    pos.setXYZ(i, middle ? 0 : c * r + Math.sin(y * 3 + 1) * 0.07, y + (y > 0.05 && y < 0.99 ? chip * 0.012 : 0), middle ? 0 : s * r + Math.cos(y * 4) * 0.04);
   }
-  const rock = lin(zone.rock, 1.15);
-  const dark = lin(zone.rock, 0.55);
-  const snow = lin(zone.snow);
-  const c = new THREE.Color();
-  return new Build()
-    .add(
-      smoothed(geo),
-      (p, n) => {
-        // Undo the stretch, so "facing up" means up at the size it is drawn.
-        const up = n.y / Math.hypot(n.x * 5, n.y, n.z * 5);
-        if (up > 2) return snow;
-        return c.copy(dark).lerp(rock, 0.55 + 0.45 * Math.sin(p.y * 46 + Math.sin(p.x * 9) * 1.5));
-      },
-      undefined,
-      1,
-    )
-    .geometry();
+  const rock = lin(zone.rock, 1);
+  return new Build().add(smoothed(geo), () => rock, undefined, 1).geometry();
 }
 
 /** Striped marker pole for the edge of the run. */

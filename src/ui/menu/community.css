@@ -1,0 +1,372 @@
+/* Maps made by players: a wall of them on the left, and the one picked out on the right. */
+.community .gallery {
+  position: absolute;
+  left: 0.4rem;
+  right: 54.4rem;
+  top: 1.2rem;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 2rem 2.2rem;
+}
+
+.community .top {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  margin-bottom: 1.8rem;
+}
+
+.community .top .seg {
+  flex: 1 1 auto;
+}
+
+.community .make {
+  margin: 0 0.6rem;
+  white-space: nowrap;
+}
+
+.community .make .icon {
+  font-size: 1.8rem;
+}
+
+.community .grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(27rem, 1fr));
+  gap: 2rem 1.6rem;
+}
+
+.maptile {
+  position: relative;
+  display: block;
+  min-width: 0;
+  text-align: left;
+}
+
+.maptile .pic,
+.community .big {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  background: #1a2c57;
+}
+
+.maptile .pic {
+  height: 13rem;
+  transition: transform var(--quick);
+}
+
+.maptile:active .pic {
+  transform: scale(0.96);
+}
+
+/* The place it stands in, turned down so the drawing reads over it. */
+.maptile .pic img,
+.community .big img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.maptile .pic::before,
+.community .big::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: rgba(13, 26, 62, 0.6);
+}
+
+[data-light='golden'].pic::before,
+[data-light='golden'].big::before {
+  background: rgba(48, 26, 44, 0.58);
+}
+
+[data-light='aurora'].pic::before,
+[data-light='aurora'].big::before {
+  background: rgba(5, 32, 44, 0.76);
+}
+
+[data-light='storm'].pic::before,
+[data-light='storm'].big::before {
+  background: rgba(38, 50, 76, 0.7);
+}
+
+.maptile .pic::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  box-shadow: inset 0 0 0 1px var(--line-bright);
+}
+
+.maptile[aria-pressed='true'] .pic::after {
+  box-shadow: inset 0 0 0 0.35rem var(--color-primary);
+}
+
+.maptile:focus-visible {
+  outline: none;
+}
+
+.maptile:focus-visible .pic::after {
+  box-shadow: inset 0 0 0 0.35rem #fff;
+}
+
+.maptile > b {
+  display: block;
+  margin-top: 0.9rem;
+  overflow: hidden;
+  font-size: 1.9rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.maptile .by {
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  font-size: 1.5rem;
+  color: var(--color-text-muted);
+}
+
+.maptile .by small {
+  font-size: inherit;
+}
+
+.maptile .by small:first-child {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.maptile .n {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.maptile .n[data-on],
+.maptile .state {
+  color: var(--color-secondary);
+}
+
+/* --- A map drawn from above --- */
+.plan {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+}
+
+.plan .way {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.plan .gate {
+  fill: #fff;
+}
+
+.plan .from {
+  fill: var(--color-primary);
+  stroke: #fff;
+  stroke-width: 1.6;
+}
+
+.plan .to {
+  fill: var(--color-primary);
+  stroke: #fff;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+.plan .snow {
+  fill: rgba(226, 238, 255, 0.72);
+}
+
+.plan .line {
+  fill: none;
+  stroke: rgba(226, 238, 255, 0.72);
+  stroke-width: 1.4;
+}
+
+.plan .tree {
+  fill: rgba(160, 190, 230, 0.55);
+}
+
+/* --- The one picked out --- */
+.community .big {
+  height: 15.4rem;
+}
+
+.community .side .scroll {
+  gap: 1.7rem;
+}
+
+.community .title h2 {
+  overflow-wrap: anywhere;
+}
+
+.community .goals.across {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.community .goals.across li {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  font-size: 2rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.community .goals.across b {
+  margin: 0;
+}
+
+.community .small {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 2.4rem;
+  margin: -0.8rem 0;
+}
+
+.community .small span {
+  flex: 1 1 100%;
+  font-size: 1.7rem;
+}
+
+.community .link .icon {
+  font-size: 2.2rem;
+}
+
+.community .link[data-on] .icon,
+.community .link[data-on] {
+  color: var(--color-secondary);
+}
+
+.community .link[data-bad] {
+  color: #ff9d96;
+}
+
+.community .pair {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  margin-top: 2rem;
+}
+
+.community .blank {
+  display: grid;
+  justify-items: start;
+  gap: 1.2rem;
+  max-width: 52rem;
+  padding: 4rem 1rem;
+}
+
+.community .blank h3 {
+  font-size: 3rem;
+  font-weight: 600;
+}
+
+.community .blank p {
+  font-size: 1.9rem;
+  color: rgba(228, 238, 255, 0.86);
+}
+
+.community .blank .cta {
+  margin: 1.4rem 0 0 0.8rem;
+}
+
+@media (max-aspect-ratio: 1/1) {
+  /* Pick at the top, ride at the bottom: the button never needs scrolling to. */
+  .page.community {
+    display: flex;
+    flex-direction: column;
+    gap: 1.4rem;
+    overflow: hidden;
+  }
+
+  .community .gallery {
+    position: relative;
+    inset: auto;
+    flex: 1;
+    min-height: 0;
+    height: auto;
+    padding: 1.6rem;
+  }
+
+  .community .side {
+    position: relative;
+    inset: auto;
+    flex: none;
+    height: auto;
+    max-height: 60%;
+    padding: 1.8rem;
+  }
+
+  .community .side .scroll {
+    gap: 1.4rem;
+  }
+
+  .community .side .big,
+  .community .side section > :is(h3, header, .head):first-child {
+    display: none;
+  }
+
+  .community .side h2 {
+    font-size: 3.4rem;
+  }
+
+  .community .side .cta {
+    width: 100%;
+    margin: 1.4rem 0 0;
+  }
+
+  .community .top {
+    flex-wrap: wrap;
+    gap: 1rem;
+  }
+
+  .community .top > .btn {
+    width: 100%;
+    margin: 0;
+  }
+
+  .community .grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .maptile .pic {
+    height: 10rem;
+  }
+}
+
+@media (max-height: 500px) and (min-aspect-ratio: 1/1) {
+  .community .gallery {
+    right: 46rem;
+    padding: 1.4rem;
+  }
+
+  .community .top {
+    margin-bottom: 1rem;
+  }
+
+  .community .big {
+    height: 13rem;
+  }
+}

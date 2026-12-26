@@ -252,6 +252,10 @@ export interface LensState {
  * Full: multisampled scene, bloom, tone mapping, lens. Lite: scene, then everything else in one pass.
  * On integrated graphics the difference is several times the frame rate.
  */
+/** The ice is painted once and kept: every quality level looks through the same one. */
+let ice: HTMLCanvasElement | null = null;
+let painting: Generator<void, void> | null = null;
+
 export class Post {
   private composer: EffectComposer | null = null;
   private bloom: UnrealBloomPass | null = null;
@@ -263,9 +267,11 @@ export class Post {
   private iceTexture: THREE.CanvasTexture;
 
   constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene, private camera: THREE.Camera, lite: boolean) {
-    const canvas = document.createElement('canvas');
-    paintFrost(canvas);
-    this.iceTexture = new THREE.CanvasTexture(canvas);
+    if (!ice) {
+      ice = document.createElement('canvas');
+      painting = paintFrost(ice);
+    }
+    this.iceTexture = new THREE.CanvasTexture(ice);
 
     if (lite) {
       this.target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
@@ -310,7 +316,28 @@ export class Post {
     ((this.sift.material as THREE.ShaderMaterial).uniforms['texel']!.value as THREE.Vector2).set(1 / w, 1 / h);
   }
 
+  /** Paint the ice for `ms`. True while there is more to do. */
+  paint(ms: number): boolean {
+    if (!painting) return false;
+    const end = performance.now() + ms;
+    while (!painting.next().done) if (performance.now() > end) return true;
+    painting = null;
+    this.iceTexture.needsUpdate = true;
+    return false;
+  }
+
+  /** Have the graphics card prepare what `thing` is made of, without waiting for it. */
+  compile(thing: THREE.Object3D): Promise<unknown> {
+    // What a material compiles to depends on where it is drawn, so aim at the same place `render` does.
+    const before = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(this.composer?.readBuffer ?? this.target);
+    const done = this.renderer.compileAsync(thing, this.camera, this.scene);
+    this.renderer.setRenderTarget(before);
+    return done;
+  }
+
   render(state: LensState) {
+    if (painting) this.paint(Infinity);
     for (const [k, v] of Object.entries(state)) this.uniforms[k]!.value = v;
     if (this.composer) {
       this.composer.render();

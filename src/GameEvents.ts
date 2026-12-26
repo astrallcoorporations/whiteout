@@ -73,7 +73,6 @@ export interface Tick {
   combo: number;
   airborne: boolean;
   clearance: number;
-  landingError: number; // radians, positive = nose too high
   /** Live trick name while in the air, or an empty string. */
   trick: string;
   trickPoints: number;
@@ -97,9 +96,8 @@ export interface Tick {
   avalanche: number | null;
   /** 0..1 of the ride left while surfing the avalanche, else 0. */
   surfing: number;
-  /** Nosedive and ice dive: which button prompt is up (save the nosedive, or jump to boost up out of the ice), how close the
-   * save window is to the snow (0..1), and how much of the 400 km/h fling is left (0..1). */
-  dive: { cue: 'save' | 'jump' | 'none'; timing: number; fling: number };
+  /** Ice dive: jump now to boost up out of the ice. */
+  dive: { cue: 'jump' | 'none' };
   /** Race clock in seconds and metres to the line. Null on the endless run. */
   race: { time: number; left: number } | null;
   next: Callout | null;
@@ -130,6 +128,15 @@ export interface RunResult {
   race: RaceResult | null;
 }
 
+export interface Finisher {
+  name: string;
+  time: number;
+  you: boolean;
+  id?: string;
+  /** No time to show: still on the hill, or left before the line. */
+  out?: 'riding' | 'left';
+}
+
 export interface RaceResult {
   /** Today's race, ranked against everyone. */
   daily: boolean;
@@ -138,7 +145,7 @@ export interface RaceResult {
   bestTime: number;
   newBest: boolean;
   /** Finishing order, fastest first. Real people have an id, so you can add them. */
-  order: { name: string; time: number; you: boolean; id?: string }[];
+  order: Finisher[];
   /** Gliding: rings flown through, out of how many, and the medal they earned. */
   rings?: [number, number];
   place?: number;

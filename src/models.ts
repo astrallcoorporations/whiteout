@@ -2,7 +2,7 @@ export type Ride = 'skis' | 'sledge' | 'sleigh';
 
 /** Earned with stars: three for a win, two for second, one for third. */
 export const OUTFITS: (Outfit & { name: string; stars: number })[] = [
-  { name: 'Racer', stars: 0, jacket: 0xe3273a, trim: 0x18a6e8, trousers: 0x1c2f66 },
+  { name: 'Talon', stars: 0, jacket: 0x1f4f9c, trim: 0x2a5fae, trousers: 0xb8651f },
   { name: 'Glacier', stars: 2, jacket: 0x2f8fe8, trim: 0xf2f6ff, trousers: 0x16305c },
   { name: 'Pine', stars: 5, jacket: 0x1f9d57, trim: 0xffd23f, trousers: 0x18352a },
   { name: 'Blaze', stars: 8, jacket: 0xff7a1a, trim: 0x2a2a33, trousers: 0x2a2a33 },

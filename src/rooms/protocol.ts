@@ -4,6 +4,8 @@ export interface Seat {
   name: string;
   look: number; // index into OUTFITS
   sled: boolean;
+  /** The sledge is Santa's, with the reindeer in front. */
+  sleigh: boolean;
   /** Waiting at the gate for the next start. */
   ready: boolean;
 }
@@ -29,8 +31,10 @@ export const MAX_SEATS = 10;
 export const EMOTES = ['GG!', 'Nice one!', 'Hahaha!', 'Catch me!'];
 
 export type ToServer =
-  | { type: 'ready'; look: number; sled: boolean }
+  | { type: 'ready'; look: number; sled: boolean; sleigh: boolean }
   | { type: 'go' }
+  /** The line dropped and came back: say again whatever was missed. */
+  | { type: 'back' }
   | { type: 'ride'; state: RideState }
   | { type: 'hit'; to: string; side: number }
   | { type: 'done'; time: number }

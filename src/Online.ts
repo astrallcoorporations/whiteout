@@ -23,6 +23,8 @@ export interface Lobby {
   /** A link straight into this room, and the same as a picture to scan. */
   link: string;
   qr: string;
+  /** The line dropped, and is being picked up again. */
+  shaky: boolean;
   /** The last thing each person said, by id. */
   said: Record<string, string>;
 }
@@ -38,6 +40,10 @@ interface Handlers {
   lobby: (lobby: Lobby | null) => void;
   start: (start: OnlineStart) => void;
   struck: (side: number) => void;
+  /** Somebody reached the line or gave up. */
+  news: () => void;
+  /** Trouble with the connection, or the end of it. */
+  line: (title: string, detail: string) => void;
   /** A racer, or you as -1, has something to say. */
   shout: (i: number, text: string) => void;
 }
@@ -48,13 +54,15 @@ const MOVES = new Map<string, Move>([...Object.values(SKI_MOVES), ...Object.valu
 
 /** A live race against other people: one room, its lobby, and everyone's latest position. */
 export class Online {
-  private lobby: Lobby = { status: 'joining', code: '', you: '', seats: [], track: '', goAt: null, hold: false, message: '', link: '', qr: '', said: {} };
+  private lobby: Lobby = { status: 'joining', code: '', you: '', seats: [], track: '', goAt: null, hold: false, message: '', link: '', qr: '', shaky: false, said: {} };
   private startAt = 0;
   private sent = 0;
   private gone = false;
   private latest = new Map<string, RideState>();
   private times = new Map<string, number>();
   private left = new Set<string>();
+  /** Your own finishing time, kept in case the line was down when it was sent. */
+  private mine: number | null = null;
   /** Ids of the other racers, in rival order. */
   ids: string[] = [];
   racing = false;
@@ -70,7 +78,17 @@ export class Online {
     return this.lobby.status === 'waiting' ? this.lobby.code : '';
   }
 
-  constructor(private link: Friends, private look: { look: number; sled: boolean }, private on: Handlers) {}
+  /** The connection is gone for good, or the room is. */
+  get broken(): boolean {
+    return this.lobby.status === 'error';
+  }
+
+  /** The room you are or were in, whatever state it is in. */
+  get room(): string {
+    return this.lobby.code;
+  }
+
+  constructor(private link: Friends, private look: { look: number; sled: boolean; sleigh: boolean }, private on: Handlers) {}
 
   /** `how` is 'quick' for anyone, 'friends' for a new party, or the code of a room to join. */
   async join(how: string): Promise<void> {
@@ -81,11 +99,22 @@ export class Online {
     if (!ok) return this.fail('Online is not available here');
     this.link.onRace = (m) => this.hear(m);
     this.link.onLost = () => this.fail('Connection lost');
+    this.link.onBlip = (down) => this.blip(down);
     this.link.send({ type: 'enter', how });
   }
 
+  private blip(down: boolean) {
+    this.show({ shaky: down });
+    this.on.line(down ? 'Reconnecting' : 'Back online', '');
+    if (down) return;
+    this.link.send({ type: 'back' });
+    if (!this.racing) this.link.send({ type: 'ready', ...this.look });
+    else if (this.mine !== null) this.link.send({ type: 'done', time: this.mine });
+  }
+
   private fail(message: string) {
-    if (this.gone) return;
+    if (this.gone || this.broken) return;
+    if (this.racing) this.on.line(message, this.watching ? '' : 'Finish this one on your own');
     this.racing = false;
     this.show({ status: 'error', message });
   }
@@ -126,7 +155,7 @@ export class Online {
   leave() {
     this.gone = true;
     this.racing = false;
-    this.link.onRace = this.link.onLost = null;
+    this.link.onRace = this.link.onLost = this.link.onBlip = null;
     this.link.send({ type: 'exit' });
     this.on.lobby(null);
   }
@@ -157,7 +186,10 @@ export class Online {
       }
       case 'watch':
       case 'start': {
+        // Told again after the line dropped.
+        if (this.racing && m.at === this.startAt) break;
         this.watching = m.type === 'watch';
+        this.mine = null;
         const others = m.racers.filter((r) => r.id !== me).slice(0, 3);
         this.ids = others.map((r) => r.id);
         this.latest.clear();
@@ -178,9 +210,11 @@ export class Online {
         break;
       case 'finished':
         this.times.set(m.id, m.time);
+        this.on.news();
         break;
       case 'gone':
         this.left.add(m.id);
+        this.on.news();
         break;
     }
   }
@@ -228,6 +262,7 @@ export class Online {
   }
 
   done(time: number) {
+    this.mine = time;
     this.link.send({ type: 'done', time });
   }
 

@@ -2,13 +2,12 @@ import { useState, useSyncExternalStore } from 'react';
 import { HEX_BY, clearHexRecords, hexExport, hexRecords, isRecording, onRecording, recordingVersion, setRecording, type MedalTimes, type Tier } from '../medals';
 import { TODAY, TRACKS, clock } from '../tracks';
 import { TimeMedal } from './Medal';
-import './medals.css';
 
 /**
  * Bronze, silver and gold with their times. The fourth slot stays hidden until you hold gold,
  * then shows as ??? with the time to beat, and becomes the Hex medal once you beat it.
  */
-export function MedalLadder({ times, best, was, size = 26 }: { times: MedalTimes; best: Tier; was?: Tier; size?: number }) {
+export function MedalLadder({ times, best, was, size = 3.4 }: { times: MedalTimes; best: Tier; was?: Tier; size?: number }) {
   // Medals just won this run pop in.
   const fresh = (tier: Tier) => (was !== undefined && tier > was && tier <= best) || undefined;
   const row: [Tier, string, number][] = [
@@ -22,14 +21,14 @@ export function MedalLadder({ times, best, was, size = 26 }: { times: MedalTimes
         <li key={tier} data-got={best >= tier || undefined} data-now={fresh(tier)}>
           <TimeMedal tier={best >= tier ? tier : 0} size={size} />
           <span>{name}</span>
-          {clock(time)}
+          <b>{clock(time)}</b>
         </li>
       ))}
       {best >= 3 && (
         <li className="hex-slot" data-got={best >= 4 || undefined} data-now={fresh(4)}>
-          {best >= 4 ? <TimeMedal tier={4} size={size} /> : <b className="mystery" aria-label="Hidden medal">?</b>}
+          {best >= 4 ? <TimeMedal tier={4} size={size} /> : <i className="mystery" style={{ width: `${size}rem`, height: `${size}rem` }} aria-label="Hidden medal">?</i>}
           <span>{best >= 4 ? 'Hex' : '???'}</span>
-          {clock(times.hex)}
+          <b>{clock(times.hex)}</b>
         </li>
       )}
     </ul>
@@ -52,6 +51,7 @@ const NAMES: [string, string][] = [...TRACKS.map((t): [string, string] => [t.id,
 export function HexRecPanel() {
   const on = useRecording();
   const [said, setSaid] = useState('');
+  const [sure, setSure] = useState(false);
   if (!on) return null;
   const all = hexRecords();
   const copy = () =>
@@ -70,7 +70,7 @@ export function HexRecPanel() {
   };
   return (
     <section className="hexrec" aria-label="Hex recording">
-      <h3>Hex recording on</h3>
+      <h3 className="head">Hex recording on</h3>
       <p>Your fastest finish on each race is kept as its Hex time, ghost included.</p>
       <ul>
         {NAMES.map(([id, name]) => {
@@ -84,22 +84,24 @@ export function HexRecPanel() {
         })}
       </ul>
       <div className="hexrec-actions">
-        <button type="button" className="text-btn" onClick={() => void copy()}>
+        <button type="button" className="link" onClick={() => void copy()}>
           Copy file
         </button>
-        <button type="button" className="text-btn" onClick={download}>
+        <button type="button" className="link" onClick={download}>
           Download file
         </button>
         <button
           type="button"
-          className="text-btn"
+          className="link"
           onClick={() => {
-            if (confirm(`Clear every recorded ${HEX_BY} run on this device?`)) clearHexRecords();
+            // Asked in the button itself: RUN plays the game in a sandbox where the browser's own pop-ups never open.
+            if (sure) clearHexRecords();
+            setSure(!sure);
           }}
         >
-          Clear
+          {sure ? `Clear every ${HEX_BY} run? Press again` : 'Clear'}
         </button>
-        <button type="button" className="text-btn" onClick={() => setRecording(false)}>
+        <button type="button" className="link" onClick={() => setRecording(false)}>
           Stop recording
         </button>
       </div>

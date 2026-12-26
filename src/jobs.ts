@@ -1,4 +1,4 @@
-import RundotGameAPI from '@series-inc/rundot-game-sdk/api';
+import { keep, recall } from './store';
 import { dayNumber } from './tracks';
 
 export type JobKind = 'trick' | 'gold' | 'perfect' | 'knock' | 'cable' | 'bridge' | 'podium' | 'speed' | 'online' | 'slingshot';
@@ -60,7 +60,7 @@ export class Jobs {
 
   async load(): Promise<void> {
     try {
-      const raw = await RundotGameAPI.appStorage.getItem('daily-jobs');
+      const raw = await recall('daily-jobs');
       const saved = raw ? (JSON.parse(raw) as DailyJobs) : null;
       const today = dayNumber();
       if (saved && Array.isArray(saved.jobs)) this.state = saved.day === today ? saved : fresh(today, saved);
@@ -86,6 +86,6 @@ export class Jobs {
   /** Counting gold one by one would hammer the storage, so progress is kept at the end of a run. */
   save(): void {
     this.changed(this.state, null, false);
-    RundotGameAPI.appStorage.setItem('daily-jobs', JSON.stringify(this.state)).catch(() => undefined);
+    void keep('daily-jobs', JSON.stringify(this.state));
   }
 }

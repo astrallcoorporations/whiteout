@@ -1,0 +1,646 @@
+/*
+ * Riding the open mountain. White on snow, so every number carries its own soft shadow and nothing sits in a box.
+ * Laid out once: while you ride only transform, opacity and a few characters change, and no part can affect another.
+ */
+.ride {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  contain: strict;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 1.4rem rgba(9, 17, 36, 0.5), 0 0.1rem 0.3rem rgba(9, 17, 36, 0.5);
+}
+
+.ride[data-live] {
+  visibility: visible;
+  animation: fade 500ms ease-out;
+}
+
+.ride[data-clean] > :not(.thumbs) {
+  visibility: hidden;
+}
+
+.ride > * {
+  position: absolute;
+  contain: layout style;
+}
+
+/* --- What this run is about --- */
+.goal {
+  left: calc(7.4rem + var(--safe-l));
+  top: calc(5rem + var(--safe-t));
+  width: 36rem;
+  padding: 1rem 1.6rem 1.1rem;
+  background: rgba(15, 25, 54, 0.58);
+  box-shadow: inset 0 0 0 1px rgba(226, 237, 255, 0.34);
+  transition: opacity 300ms;
+}
+
+.goal .peak {
+  position: absolute;
+  left: -5.2rem;
+  top: 1.2rem;
+  width: 4rem;
+}
+
+.ride[data-goal='no'] .goal {
+  opacity: 0;
+}
+
+.goal h2 {
+  position: relative;
+  padding-bottom: 0.8rem;
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.goal h2::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 6.4rem;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.8);
+}
+
+.goal p {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 0.9rem;
+  font-size: 2rem;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.goal i {
+  position: relative;
+  flex: none;
+  width: 1.3rem;
+  height: 1.3rem;
+  border: 0.18rem solid #fff;
+  border-radius: 50%;
+}
+
+.ride[data-goal='done'] .goal i {
+  background: var(--color-secondary);
+  border-color: var(--color-secondary);
+}
+
+/* --- Points --- */
+.ride .tally {
+  right: calc(5rem + var(--safe-r));
+  top: calc(4.6rem + var(--safe-t));
+  display: grid;
+  justify-items: end;
+  min-width: 17rem;
+}
+
+.ride .score {
+  width: 100%;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.9);
+  font-size: 5.8rem;
+  line-height: 1.1;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ride .score b {
+  font-weight: 700;
+}
+
+.ride .score span {
+  font-size: 1.8rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.gain {
+  min-height: 2.6rem;
+  margin-top: 0.8rem;
+  font-size: 1.9rem;
+  font-weight: 500;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 260ms;
+}
+
+.chain {
+  display: grid;
+  justify-items: end;
+  gap: 0.6rem;
+  margin-top: 0.6rem;
+  opacity: 0;
+  transition: opacity 220ms;
+}
+
+.ride[data-combo='on'] .chain {
+  opacity: 1;
+}
+
+.chain b {
+  font-size: 4.4rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--color-secondary);
+  transform-origin: 100% 50%;
+}
+
+.chain .bar {
+  width: 9rem;
+  height: 0.3rem;
+}
+
+.chain .bar i {
+  transform-origin: 100% 50%;
+}
+
+/* --- The clock --- */
+.watch {
+  left: 50%;
+  top: calc(4.4rem + var(--safe-t));
+  width: 24rem;
+  margin-left: -12rem;
+  display: grid;
+  justify-items: center;
+}
+
+.watch b {
+  font-size: 4.2rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.watch span {
+  font-size: 1.9rem;
+  font-weight: 500;
+}
+
+.ride[data-timed='no'] .watch {
+  visibility: hidden;
+}
+
+/* On a map the clock is the score. Tricks still count, and still show as they happen. */
+.ride[data-mode='custom'] .score {
+  display: none;
+}
+
+.ride[data-timed='low'] .watch b {
+  color: var(--color-secondary);
+}
+
+/* --- Where to go --- */
+.marker {
+  left: 0;
+  top: 0;
+  opacity: 0;
+  transition: opacity 200ms;
+}
+
+.marker > div {
+  display: grid;
+  justify-items: center;
+  width: 14rem;
+  margin-left: -7rem;
+  transform: translateY(-100%);
+}
+
+.marker svg {
+  width: 2.6rem;
+  fill: var(--color-primary);
+  filter: drop-shadow(0 0.1rem 0.4rem rgba(9, 17, 36, 0.55));
+}
+
+.marker b {
+  margin-top: 0.3rem;
+  font-size: 2.4rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.marker i {
+  width: 1.3rem;
+  height: 1.3rem;
+  margin-top: 0.5rem;
+  border: 0.18rem solid #fff;
+  border-radius: 50%;
+}
+
+.ride:not([data-edge='no']) .marker i {
+  visibility: hidden;
+}
+
+/* Out of view: the arrow points the way instead of down at the place. */
+.ride[data-edge='left'] .marker svg {
+  transform: rotate(90deg);
+}
+
+.ride[data-edge='right'] .marker svg {
+  transform: rotate(-90deg);
+}
+
+/* --- Tricks --- */
+.now {
+  right: calc(5rem + var(--safe-r));
+  bottom: calc(35.4rem + var(--safe-b));
+  font-size: 5rem;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 140ms;
+}
+
+.now span {
+  margin-left: 0.8rem;
+  font-size: 2.4rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.feed {
+  right: calc(5rem + var(--safe-r));
+  /* Clear of the list of keys that shows at the start. */
+  bottom: calc(26rem + var(--safe-b));
+  width: 40rem;
+}
+
+.feed li {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+  gap: 1.2rem;
+  height: 3.8rem;
+  font-size: 2.3rem;
+  font-weight: 500;
+  line-height: 3.6rem;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 320ms;
+}
+
+.feed li::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 14rem;
+  height: 1px;
+  background: linear-gradient(270deg, rgba(255, 255, 255, 0.75), transparent);
+}
+
+.feed b {
+  font-weight: 700;
+}
+
+.feed [data-tone='good'] {
+  font-weight: 600;
+}
+
+.feed [data-tone='great'] {
+  font-size: 2.9rem;
+  font-weight: 700;
+}
+
+.feed [data-tone='bad'] {
+  color: #ffc4bf;
+}
+
+/* --- Speed --- */
+.speed {
+  left: calc(4.5rem + var(--safe-l));
+  bottom: calc(3.6rem + var(--safe-b));
+  width: 20rem;
+  height: 20rem;
+  text-align: center;
+}
+
+.speed svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.speed path {
+  fill: none;
+  stroke: #fff;
+}
+
+.speed .rest {
+  stroke-width: 3;
+  opacity: 0.4;
+}
+
+.speed .arc {
+  stroke-width: 9;
+  stroke: var(--color-primary);
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+}
+
+.speed .rush {
+  stroke-width: 6;
+  stroke: var(--color-secondary);
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+}
+
+.ride[data-way='brake'] .speed .arc {
+  stroke: #ff8a80;
+}
+
+.ride[data-way='slide'] .speed .arc,
+.ride[data-way='boost'] .speed .arc {
+  stroke: var(--color-secondary);
+}
+
+.speed em {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 16.4rem;
+  font-size: 1.7rem;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.ride[data-full='yes'] .speed em {
+  color: var(--color-secondary);
+}
+
+.speed b {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 5.6rem;
+  font-size: 7rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.speed small {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 12.6rem;
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+/* --- The keys, for the first few seconds --- */
+.keys {
+  right: calc(5rem + var(--safe-r));
+  bottom: calc(4.2rem + var(--safe-b));
+  display: grid;
+  justify-items: end;
+  gap: 0.6rem;
+  font-size: 1.8rem;
+  animation: keys 9s linear both;
+}
+
+.keys li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.keys kbd {
+  text-shadow: none;
+}
+
+.keys kbd:first-of-type {
+  margin-left: 0.6rem;
+}
+
+@keyframes keys {
+  0%,
+  92% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* --- The slide is close --- */
+.closing {
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 42%, transparent 52%, rgba(232, 240, 255, 0.72) 100%);
+  opacity: 0;
+}
+
+.chase {
+  left: 0;
+  right: 0;
+  bottom: calc(10% + var(--safe-b));
+  text-align: center;
+  font-size: 2.6rem;
+  font-weight: 600;
+  opacity: 0;
+  transition: opacity 260ms;
+}
+
+.chase small {
+  display: block;
+  margin-top: 0.5rem;
+  font-size: 1.5rem;
+  font-weight: 500;
+  opacity: 0.85;
+}
+
+.ride:is([data-chased='yes'], [data-chased='close']) .chase {
+  opacity: 1;
+}
+
+.ride[data-chased='close'] .chase span {
+  color: var(--color-danger, #ffb09a);
+}
+
+.perf {
+  position: absolute;
+  z-index: 5;
+  left: calc(0.8rem + var(--safe-l));
+  top: calc(0.8rem + var(--safe-t));
+  min-width: 17rem;
+  min-height: 2rem;
+  padding: 0.5rem 0.8rem;
+  background: rgba(8, 14, 28, 0.72);
+  font: 500 1.3rem / 1.35 'DINish', sans-serif;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  contain: layout style paint;
+}
+
+/* --- Thumbs --- */
+.thumbs {
+  inset: 0;
+}
+
+.thumbs .zone {
+  position: absolute;
+  left: 0;
+  top: 22%;
+  bottom: 0;
+  width: 48%;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+[data-hand='left'] .thumbs .zone {
+  left: auto;
+  right: 0;
+}
+
+.thumbs .stick {
+  visibility: visible;
+  opacity: 0;
+  left: -88px;
+  width: 176px;
+}
+
+.thumbs .stick i {
+  left: 64px;
+}
+
+.thumbs .round {
+  position: absolute;
+  left: 50%;
+  top: calc(1.4rem + var(--safe-t));
+  margin-left: -24px;
+  pointer-events: auto;
+}
+
+.ride[data-timed='yes'] .thumbs .round,
+.ride[data-timed='low'] .thumbs .round {
+  margin-left: 10rem;
+}
+
+.thumbs .tuck { --x: 138px; --y: 22px; }
+.thumbs .brake { --x: 24px; --y: 140px; }
+.thumbs .boost { --d: 66px; --x: 122px; --y: 112px; }
+.ride[data-air='yes'] .thumbs .boost { --x: 238px; --y: 84px; }
+
+.sky .up { --d: 68px; --x: 84px; --y: 158px; }
+.sky .left { --d: 68px; --x: 158px; --y: 84px; }
+.sky .right { --d: 68px; --x: 10px; --y: 84px; }
+.sky .down { --d: 68px; --x: 84px; --y: 10px; }
+
+.ride[data-air='yes'] .ground,
+.ride:not([data-air='yes']) .sky {
+  visibility: hidden;
+}
+
+@media (pointer: coarse), (max-height: 500px), (max-aspect-ratio: 1/1) {
+  .goal .peak {
+    display: none;
+  }
+
+  .goal {
+    left: calc(2.2rem + var(--safe-l));
+    top: calc(1.8rem + var(--safe-t));
+    width: 32rem;
+    padding: 0.7rem 1.2rem 0.8rem;
+  }
+
+  .ride .tally {
+    right: calc(2.2rem + var(--safe-r));
+    top: calc(1.6rem + var(--safe-t));
+  }
+
+  .watch {
+    top: calc(1.6rem + var(--safe-t));
+  }
+
+  .speed {
+    left: calc(1.8rem + var(--safe-l));
+    bottom: calc(1.4rem + var(--safe-b));
+    transform: scale(0.8);
+    transform-origin: 0 100%;
+  }
+}
+
+[data-mode='phone'] .feed {
+  right: calc(2.2rem + var(--safe-r));
+  bottom: auto;
+  top: 16rem;
+}
+
+[data-mode='phone'] .now {
+  right: auto;
+  left: 0;
+  bottom: auto;
+  top: 30%;
+  width: 100%;
+  text-align: center;
+}
+
+[data-hand='left'][data-mode='phone'] .speed {
+  left: auto;
+  right: calc(1.8rem + var(--safe-r));
+  transform-origin: 100% 100%;
+}
+
+@media (max-aspect-ratio: 1/1) {
+  .goal {
+    width: 24rem;
+  }
+
+  .goal h2 {
+    font-size: 1.7rem;
+  }
+
+  .goal p {
+    font-size: 1.6rem;
+  }
+
+  .ride .tally {
+    min-width: 13rem;
+  }
+
+  .ride .score {
+    font-size: 3.6rem;
+  }
+
+  .ride .score span {
+    font-size: 2.2rem;
+  }
+
+  .watch {
+    top: calc(13rem + var(--safe-t));
+  }
+
+  [data-mode='phone'] .feed {
+    top: 20rem;
+  }
+
+  .thumbs .round,
+  .ride[data-timed] .thumbs .round {
+    top: calc(11rem + var(--safe-t));
+    left: calc(2.2rem + var(--safe-l));
+    margin-left: 0;
+  }
+
+  [data-mode='phone'] .speed {
+    bottom: calc(24rem + var(--safe-b));
+  }
+}

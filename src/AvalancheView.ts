@@ -5,7 +5,8 @@ import { rimHeight, trackCenter } from './terrain';
 import { ZONES } from './zones';
 import { wobble } from './world/build';
 import { rockGeometry } from './world/props';
-import { blankTexture, loadSurfaces, stoneMaterial } from './world/realism';
+import { loadRaceArt } from './world/alpine';
+import { plainSheet, stoneMaterial } from './world/realism';
 import { SUN_DIR } from './world/sky';
 
 const HALF = FRONT_HALF;
@@ -221,7 +222,7 @@ export class AvalancheView {
   private blocks: THREE.InstancedMesh;
   private rocks: THREE.InstancedMesh;
   private blockMat = new THREE.MeshStandardMaterial({ color: 0xe4edff, roughness: 1, flatShading: true });
-  private stone = { value: blankTexture() as THREE.Texture };
+  private stone = { value: plainSheet() as THREE.Texture };
   private rockMat = stoneMaterial(this.stone);
 
   private swash = new Swash();
@@ -286,7 +287,7 @@ export class AvalancheView {
 
     this.rocks = new THREE.InstancedMesh(rockGeometry(ZONES[0]!, true), this.rockMat, MAX_BOULDERS);
     this.rocks.count = 0;
-    void loadSurfaces().then((s) => (this.stone.value = s.stone)).catch(() => undefined);
+    void loadRaceArt().then((a) => (this.stone.value = a.crag)).catch(() => undefined);
     this.rocks.castShadow = true;
     this.rocks.frustumCulled = false;
 

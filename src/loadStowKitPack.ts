@@ -46,14 +46,15 @@ async function keepTrying(packName: string): Promise<StowKitPack> {
 }
 
 async function load(packName: string): Promise<StowKitPack> {
-  // The skier is who you see first. Nothing else should slow that download down.
+  const file = fetchBig(`${packName}.stow`);
+  file.catch(() => undefined);
+  // The skier is who you see first, so the rest is unpacked after them.
   if (packName !== 'skier') await loadStowKitPack('skier').catch(() => undefined);
   if (import.meta.env.DEV) {
     await AssetMemoryCache.clear();
   }
 
-  const blob = await fetchBig(`${packName}.stow`);
-  const arrayBuffer = await blob.arrayBuffer();
+  const arrayBuffer = await (await file).arrayBuffer();
   bootTo(0.8);
 
   // Decoded art is kept on the player's device under this name. Tie it to the contents of the pack, or anyone

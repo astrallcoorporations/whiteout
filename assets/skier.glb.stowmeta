@@ -6,13 +6,23 @@
   "type": "glbContainer",
   "children": [
     {
+      "name": "Image_1.jpg",
+      "childType": "texture",
+      "stringId": "image_1",
+      "quality": "fast",
+      "resize": "half",
+      "filtering": "linear",
+      "generateMipmaps": true,
+      "pack": "skier"
+    },
+    {
       "name": "Image_0.jpg",
       "childType": "texture",
       "stringId": "image_0",
-      "quality": "fastest",
-      "resize": "quarter",
+      "quality": "fast",
+      "resize": "full",
       "filtering": "linear",
-      "generateMipmaps": false,
+      "generateMipmaps": true,
       "pack": "skier"
     },
     {
@@ -72,22 +82,27 @@
             "fieldType": "float",
             "previewFlag": "none",
             "value": [
-              0.800000011920929,
+              0.5,
               0,
               0,
               0
             ],
             "textureAsset": null
+          },
+          {
+            "fieldName": "NormalMap",
+            "fieldType": "texture",
+            "previewFlag": "none",
+            "value": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "textureAsset": "skier.glb/Image_1.jpg"
           }
         ]
       },
-      "pack": "skier"
-    },
-    {
-      "name": "Armature|clip0|baselayer",
-      "childType": "animationClip",
-      "stringId": "armature|clip0|baselayer",
-      "targetMeshId": null,
       "pack": "skier"
     }
   ]

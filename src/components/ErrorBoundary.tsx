@@ -1,6 +1,8 @@
 import { Component, ReactNode } from 'react';
 import type { ErrorInfo } from 'react';
 import RundotGameAPI from '@series-inc/rundot-game-sdk/api';
+import { bootTo } from '../boot';
+import { Peak } from '../ui/Wordmark';
 
 interface Props {
   children: ReactNode;
@@ -26,6 +28,8 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
     RundotGameAPI.error('[ErrorBoundary] Caught error:', error, errorInfo);
+    // The loading screen would sit on top of the message.
+    bootTo(1);
   }
 
   handleReload = (): void => {
@@ -34,15 +38,14 @@ export class ErrorBoundary extends Component<Props, State> {
 
   render(): ReactNode {
     if (this.state.hasError) {
+      const noGraphics = /webgl/i.test(this.state.error?.message ?? '');
       return (
         <div className="error-screen">
-          <div className="error-icon">⚠️</div>
-          <h2 className="error-title">{/webgl/i.test(this.state.error?.message ?? '') ? 'This browser cannot draw 3D' : 'Something went wrong'}</h2>
-          <p className="error-message">
-            {/webgl/i.test(this.state.error?.message ?? '') ? 'Turn on hardware acceleration in your browser settings, or try Chrome, Edge or Safari' : this.state.error?.message || 'An unexpected error occurred'}
-          </p>
-          <button className="error-reload" onClick={this.handleReload}>
-            Reload App
+          <Peak />
+          <h2>{noGraphics ? 'This browser cannot draw 3D' : 'Something went wrong'}</h2>
+          <p>{noGraphics ? 'Turn on hardware acceleration in your browser settings, or try Chrome, Edge or Safari' : this.state.error?.message || 'An unexpected error occurred'}</p>
+          <button type="button" className="cta" onClick={this.handleReload}>
+            Reload
           </button>
         </div>
       );
