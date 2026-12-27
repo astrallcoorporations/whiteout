@@ -587,6 +587,13 @@
   display: none;
 }
 
+/* With the jobs below it, the event moves up level with the cards. */
+@media (min-height: 501px) and (min-aspect-ratio: 1/1) {
+  .event:has(~ .jobsboard) {
+    top: 20.2rem;
+  }
+}
+
 /* --- Bottom --- */
 .motto {
   position: absolute;
@@ -824,6 +831,10 @@
     text-overflow: ellipsis;
   }
 
+  .event:has(~ .jobsboard) img {
+    display: none;
+  }
+
   .jobsboard .foot {
     display: none;
   }
@@ -959,6 +970,11 @@
   }
 
   /* Upright: a strip of three bars under the event, where the thumb does not need to go. */
+  /* The event keeps only its name, so the jobs fit under it. */
+  .event:has(~ .jobsboard) :is(.about, .pays) {
+    display: none;
+  }
+
   /* The cards give up a little height for it. */
   .cards:has(~ .jobsboard),
   .jobsboard {
