@@ -1,6 +1,6 @@
 import { CHALLENGES, type Progress } from '../../alpine/types';
 import { liveStreak, type DailyState } from '../../daily';
-import type { DailyJobs } from '../../jobs';
+import { jobCount, liveJobStreak, type DailyJobs } from '../../jobs';
 import { TIER_NAMES, medalOf } from '../../medals';
 import { GLIDE, HUNT, TODAY, TRACKS, clock, racesWon, type Career, type Track } from '../../tracks';
 import { Fact, Head, at } from '../bits';
@@ -69,12 +69,12 @@ export function ProgressionPage({ progress: p, career, jobs, daily, stars }: Pro
             </section>
             {jobs && (
               <section>
-                <Head note={jobs.streak ? `${jobs.streak} day streak` : 'All three earn a star'}>Today's jobs</Head>
+                <Head note={liveJobStreak(jobs) ? `${liveJobStreak(jobs)} day streak` : 'All three earn a star'}>Today's jobs</Head>
                 <ul className="jobs">
                   {jobs.jobs.map((j) => (
                     <li key={j.kind} data-done={j.done >= j.goal || undefined}>
                       <span>{j.text}</span>
-                      <b>{j.done >= j.goal ? 'Done' : `${j.done}/${j.goal}`}</b>
+                      <b>{jobCount(j)}</b>
                       <span className="bar">
                         <i style={{ transform: `scaleX(${Math.min(1, j.done / j.goal)})` }} />
                       </span>

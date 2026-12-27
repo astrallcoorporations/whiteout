@@ -487,6 +487,106 @@
   color: var(--color-secondary);
 }
 
+/* --- Today's jobs --------------------------------------------------------------------------- */
+/* Where the motto stood: three jobs and a streak, the reason to come back tomorrow. */
+.jobsboard {
+  position: absolute;
+  right: calc(3.5rem + var(--safe-r));
+  bottom: 8.6rem;
+  display: grid;
+  gap: 0.9rem;
+  width: 31.9rem;
+  padding: 1.3rem 1.5rem 1.2rem;
+  text-align: left;
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--line-bright);
+  contain: content;
+  transition: transform var(--quick);
+}
+
+.jobsboard:active {
+  transform: scale(0.95);
+}
+
+.jobsboard:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 0.28rem #f6fbff, 0 0 2.2rem rgba(98, 164, 255, 0.6);
+}
+
+.jobsboard .head {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.jobsboard .head b {
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.jobsboard .head small,
+.jobsboard .foot {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 1.5rem;
+  color: var(--color-text-muted);
+}
+
+.jobsboard .warm,
+.jobsboard .foot .icon {
+  color: var(--color-secondary);
+}
+
+.jobsboard .job {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.4rem 1rem;
+  align-items: baseline;
+  font-size: 1.6rem;
+  line-height: 1.25;
+}
+
+.jobsboard .job b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.jobsboard .job .what {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.jobsboard .job .bar {
+  grid-column: 1 / 3;
+  height: 0.3rem;
+}
+
+.jobsboard .job[data-done] {
+  color: var(--color-text-muted);
+}
+
+.jobsboard .job[data-done] b,
+.jobsboard .job[data-done] .icon {
+  color: var(--color-secondary);
+}
+
+.jobsboard .foot {
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--line);
+}
+
+.jobsboard .foot time {
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text);
+}
+
+.motto[data-off] {
+  display: none;
+}
+
 /* --- Bottom --- */
 .motto {
   position: absolute;
@@ -708,6 +808,26 @@
     height: 9rem;
   }
 
+  /* Up by the header, clear of the event at the bottom. */
+  .jobsboard {
+    bottom: auto;
+    top: 9.6rem;
+    right: calc(1.4rem + var(--safe-r));
+    width: 30rem;
+    gap: 0.5rem;
+    padding: 0.8rem 1.2rem;
+  }
+
+  .jobsboard .job .what {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .jobsboard .foot {
+    display: none;
+  }
+
   .page {
     inset: 9.6rem calc(2.4rem + var(--safe-r)) calc(1.4rem + var(--safe-b)) calc(2.4rem + var(--safe-l));
   }
@@ -836,6 +956,57 @@
 
   .event .pays > small {
     display: none;
+  }
+
+  /* Upright: a strip of three bars under the event, where the thumb does not need to go. */
+  /* The cards give up a little height for it. */
+  .cards:has(~ .jobsboard),
+  .jobsboard {
+    --gap: 1.1rem;
+    --h: min(8.6rem, calc((100dvh - 49rem - var(--safe-b) - var(--safe-t)) / 5.2));
+  }
+
+  .jobsboard {
+    top: auto;
+    bottom: calc(8.4rem + var(--safe-b) + 5.2 * var(--h) + 4 * var(--gap) + 1.2rem);
+    left: 2rem;
+    right: 2rem;
+    width: auto;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.6rem 1rem;
+    padding: 0.8rem 1.2rem;
+  }
+
+  .jobsboard .head {
+    grid-column: 1 / 4;
+    grid-template-columns: auto 1fr;
+    gap: 1rem;
+  }
+
+  .jobsboard .head small {
+    justify-content: flex-end;
+  }
+
+  .jobsboard .job {
+    grid-template-columns: 1fr;
+    font-size: 1.3rem;
+  }
+
+  .jobsboard .job .what svg,
+  .jobsboard .job b,
+  .jobsboard .foot {
+    display: none;
+  }
+
+  .jobsboard .job .what {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .jobsboard .job .bar {
+    grid-column: 1;
   }
 
   .page {

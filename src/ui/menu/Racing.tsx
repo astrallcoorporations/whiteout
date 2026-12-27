@@ -1,5 +1,5 @@
 import { liveStreak, type DailyState } from '../../daily';
-import type { DailyJobs } from '../../jobs';
+import { countsInRaces, jobCount, type DailyJobs } from '../../jobs';
 import { HEX_BY, PACE_SCALE, medalOf, medalTimes } from '../../medals';
 import type { Ride } from '../../models';
 import type { Ranking } from '../../ranking';
@@ -92,6 +92,7 @@ export function RacingPage({ career, selected, onSelect, onRace, onOnline, ride,
   const times = medalTimes(track);
   const medal = medalOf(track, result?.time);
   const streak = daily ? liveStreak(daily) : 0;
+  const raceJob = jobs?.jobs.find((j) => j.done < j.goal && countsInRaces(j));
 
   const row = (t: Track, tag: string, locked = false) => {
     const r = career.results[t.id];
@@ -176,9 +177,9 @@ export function RacingPage({ career, selected, onSelect, onRace, onOnline, ride,
               <Head>Ride</Head>
               <RidePick ride={ride} onRide={onRide} wins={racesWon(career)} />
             </section>
-            {jobs && !today && jobs.jobs.some((j) => j.done < j.goal) && (
+            {raceJob && !today && (
               <p className="note">
-                Today's job: {jobs.jobs.find((j) => j.done < j.goal)!.text.toLowerCase()} ({jobs.jobs.find((j) => j.done < j.goal)!.done}/{jobs.jobs.find((j) => j.done < j.goal)!.goal})
+                Today's job: {raceJob.text.toLowerCase()} ({jobCount(raceJob)})
               </p>
             )}
             <HexRecPanel />

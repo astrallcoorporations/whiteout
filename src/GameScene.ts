@@ -922,11 +922,15 @@ export class GameScene {
   readonly daily = new Daily((state) => this.events.emit('daily', state));
 
   /** Three small jobs a day. */
-  readonly jobs = new Jobs((state, finished, all) => {
+  readonly jobs = new Jobs((state, news) => {
     this.events.emit('jobs', state);
-    if (!finished) return;
+    if (!news) return;
+    this.events.emit('jobDone', news);
+    note('daily_job_done', { job: news.job.kind, all: news.all, streak: news.streak });
+    // The open mountain tells its own riders. A race tells you here.
+    if (!this.active) return;
     this.audio.escaped();
-    this.events.emit('rating', { title: all ? 'All jobs done' : 'Job done', detail: all ? `${state.streak} day streak. +1 star` : finished.text, level: 2, tone: 'perfect' });
+    this.events.emit('rating', { title: news.all ? 'All jobs done' : 'Job done', detail: news.all ? `${news.streak} day streak. +1 star` : news.job.text, level: 2, tone: 'perfect' });
   });
   /** Who is talking, what they say, and who gets to talk next. Every other letter gets a blip of their voice. */
   readonly chatter = Object.assign(new Chatter(), {
@@ -1381,6 +1385,8 @@ export class GameScene {
     if (race && (!race.hunt || race.hunt.escaped)) this.stage(race.order.map((o) => (o.you ? 0 : 1 + this.rivals.findIndex((r) => r.spec.name === o.name))));
     if (race && !race.rings && !race.hunt && race.order.findIndex((o) => o.you) < 3) this.jobs.add('podium');
     if (race?.online) this.jobs.add('online');
+    if (!race || !race.hunt || race.hunt.escaped) this.jobs.add('runs');
+    if (race?.daily) this.jobs.add('event');
     this.jobs.save();
     const isBest = !race && score > this.best;
     if (isBest) {

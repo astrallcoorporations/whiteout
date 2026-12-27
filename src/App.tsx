@@ -16,7 +16,7 @@ import type { DailyState } from './daily';
 import { sentToRun, type FriendList, type Ping } from './Friends';
 import { GameScene } from './GameScene';
 import type { GameState, Mode, Rating, RunResult } from './GameEvents';
-import type { DailyJobs } from './jobs';
+import type { DailyJobs, JobNews } from './jobs';
 import { DEFAULT_CONTROLS, type Controls } from './keys';
 import { OUTFITS, type Ride } from './models';
 import type { Lobby } from './Online';
@@ -132,6 +132,10 @@ function App() {
   const [online, setOnline] = useState(false);
   const [friends, setFriends] = useState<FriendList>({ code: '', friends: [], asks: [], note: '' });
   const [jobs, setJobs] = useState<DailyJobs | null>(null);
+  /** Jobs the last run on the mountain finished, for its result screen. */
+  const [jobNews, setJobNews] = useState<JobNews[]>([]);
+  /** Days away before this visit, once the jobs have loaded. */
+  const [away, setAway] = useState(0);
   /** The friend whose ghost you are racing from their link. */
   const [rival, setRival] = useState<GameScene['challenger']>(null);
   /** Racing the Hex record run's ghost where you have gold. */
@@ -194,6 +198,9 @@ function App() {
         api.on('result', (r) => {
           setAlpineResult(r);
           setAlpineRanking(null);
+          // Today's jobs count on the mountain too. What this run finished goes on its result screen.
+          setJobNews([]);
+          gameRef.current?.jobs.mountain(r);
           reached('finished_run');
           note('run_ended', { course: `mountain_${r.mode}`, score: Math.round(r.points), distance: Math.round(r.distance), reason: 'finished', time: Math.round(r.time) });
           if ((r.newBest && r.points > 0) || r.medal > 0) void askForLike(() => api.state === 'finished');
@@ -332,7 +339,13 @@ function App() {
       // A friend's challenge link has already picked.
       if (lastState.current !== 'playing' && !game.challenger) setSelected(nextTrack(c).id);
     });
-    game.events.on('jobs', setJobs);
+    game.events.on('jobs', (state) => {
+      setJobs(state);
+      setAway(game.jobs.away);
+    });
+    game.events.on('jobDone', (news) => {
+      if (stageRef.current !== 'race') setJobNews((was) => [...was, news]);
+    });
     game.events.on('friends', setFriends);
     game.events.on('ping', (p) => {
       // Strangers looking for a race can wait until yours is over.
@@ -688,6 +701,9 @@ function App() {
         from={from}
         onPage={open}
         daily={daily}
+        jobs={jobs}
+        away={away}
+        stars={stars}
         best={career.results[TODAY.id]?.time ?? null}
         board={todayBoard}
         onEvent={() => {
@@ -697,6 +713,7 @@ function App() {
         onNewDay={() => {
           // Yesterday's track is gone. Draw the new one.
           if (newDay()) setTodayBoard(null);
+          gameRef.current?.jobs.roll();
           void readBoard('today').then((found) => found && setTodayBoard(found));
         }}
       />
@@ -828,7 +845,7 @@ function App() {
           onLeave={leaveMap}
         />
       )}
-      {!racing && alpineState === 'finished' && alpineResult && run && !run.options.map && <AlpineOverScreen result={alpineResult} region={run.options.region} ranking={alpineRanking} unsaved={unsaved} onAgain={again} onMenu={backToMenu} />}
+      {!racing && alpineState === 'finished' && alpineResult && run && !run.options.map && <AlpineOverScreen result={alpineResult} region={run.options.region} ranking={alpineRanking} unsaved={unsaved} jobs={jobs} news={jobNews} onAgain={again} onMenu={backToMenu} />}
 
       {racing && gameState === 'paused' && (
         <PauseScreen

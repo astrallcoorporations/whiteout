@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { CHALLENGES, REGIONS, type AlpineResult, type Region } from '../alpine/types';
+import { jobCount, type DailyJobs, type JobNews } from '../jobs';
 import type { ShareResult } from '../challenge';
 import type { RaceResult, RunResult } from '../GameEvents';
 import { HEX_BY } from '../medals';
@@ -442,11 +443,31 @@ interface AlpineOverProps {
   ranking: Ranking | null;
   /** The record has not reached storage yet. */
   unsaved: boolean;
+  /** Today's jobs, and the ones this run finished. */
+  jobs?: DailyJobs | null;
+  news?: JobNews[];
   onAgain: () => void;
   onMenu: () => void;
 }
 
-export function AlpineOverScreen({ result: r, region, ranking, unsaved, onAgain, onMenu }: AlpineOverProps) {
+/** Where today's jobs stand after a run on the mountain, and what it just finished. */
+function JobsLine({ jobs, news }: { jobs: DailyJobs; news: JobNews[] }) {
+  const done = jobs.jobs.filter((j) => j.done >= j.goal).length;
+  const all = news.find((n) => n.all);
+  const open = jobs.jobs.find((j) => j.done < j.goal);
+  return (
+    <p className="jobsline in" style={at(4)} data-new={news.length > 0 || undefined}>
+      <b>{all ? `All jobs done. ${all.streak} day streak, +1 star` : news.length ? `Job done: ${news.map((n) => n.job.text).join(', ')}` : `Today's jobs ${done}/3`}</b>
+      {!all && open && (
+        <span>
+          Next: {open.text.toLowerCase()} ({jobCount(open)})
+        </span>
+      )}
+    </p>
+  );
+}
+
+export function AlpineOverScreen({ result: r, region, ranking, unsaved, jobs, news = [], onAgain, onMenu }: AlpineOverProps) {
   const c = r.mode === 'challenge' ? CHALLENGES.find((x) => x.id === r.challenge) : undefined;
   const timed = c?.kind === 'gates';
   const far = r.mode === 'endless';
@@ -485,6 +506,7 @@ export function AlpineOverScreen({ result: r, region, ranking, unsaved, onAgain,
           {r.bestTrick && <Fact name="Best trick">{r.bestTrick}</Fact>}
           {!timed && <Fact name="Time">{clock(r.time)}</Fact>}
         </dl>
+        {jobs && <JobsLine jobs={jobs} news={news} />}
         {unsaved && (
           <p className="note" role="status">
             Not saved yet. Still trying

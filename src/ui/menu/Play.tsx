@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { liveStreak, todayDay, type DailyState } from '../../daily';
+import { jobCount, liveJobStreak, type DailyJobs } from '../../jobs';
 import { medalTimes } from '../../medals';
+import { OUTFITS } from '../../models';
 import type { Ranking } from '../../ranking';
 import { TODAY, clock } from '../../tracks';
 import { EndlessIcon, FlagIcon, FlameIcon, MountainIcon, StarIcon, TickIcon, TrickIcon, TrophyIcon } from '../icons';
@@ -30,6 +32,11 @@ interface PlayProps {
   from: Page;
   onPage: (page: Page) => void;
   daily: DailyState | null;
+  /** Today's three jobs. */
+  jobs: DailyJobs | null;
+  /** Days since the last visit. */
+  away: number;
+  stars: number;
   best: number | null;
   board: Ranking | null;
   onEvent: () => void;
@@ -37,7 +44,7 @@ interface PlayProps {
   onNewDay: () => void;
 }
 
-export function PlayPage({ from, onPage, daily, best, board, onEvent, onNewDay }: PlayProps) {
+export function PlayPage({ from, onPage, daily, jobs, away, stars, best, board, onEvent, onNewDay }: PlayProps) {
   const [lit, setLit] = useState(() => Math.max(0, CARDS.findIndex(([id]) => id === from)));
   const left = useNode<HTMLTimeElement>(
     (el) => {
@@ -51,6 +58,15 @@ export function PlayPage({ from, onPage, daily, best, board, onEvent, onNewDay }
       return () => clearInterval(timer);
     },
     [TODAY.id],
+  );
+  const soon = useNode<HTMLTimeElement>(
+    (el) => {
+      const tell = () => (el.textContent = untilTomorrow());
+      tell();
+      const timer = setInterval(tell, 1000);
+      return () => clearInterval(timer);
+    },
+    [jobs?.day],
   );
   const done = daily !== null && daily.last >= todayDay();
   const streak = daily ? liveStreak(daily) : 0;
@@ -122,7 +138,9 @@ export function PlayPage({ from, onPage, daily, best, board, onEvent, onNewDay }
         </span>
       </button>
 
-      <div className="motto in right" style={{ '--i': 5 } as React.CSSProperties} aria-hidden="true">
+      {jobs && <JobsBoard jobs={jobs} away={away} stars={stars} soon={soon} onOpen={() => onPage('progression')} />}
+
+      <div className="motto in right" style={{ '--i': 5 } as React.CSSProperties} data-off={jobs ? true : undefined} aria-hidden="true">
         <p>
           <span>Ski</span>
           <span>Sledge</span>
@@ -133,5 +151,65 @@ export function PlayPage({ from, onPage, daily, best, board, onEvent, onNewDay }
         </div>
       </div>
     </>
+  );
+}
+
+interface JobsBoardProps {
+  jobs: DailyJobs;
+  away: number;
+  stars: number;
+  /** Where the time to tomorrow's jobs is written. */
+  soon: (el: HTMLTimeElement | null) => void;
+  onOpen: () => void;
+}
+
+/** Today's three jobs on the front page: the reason to come back tomorrow is on show from the first visit. */
+function JobsBoard({ jobs, away, stars, soon, onOpen }: JobsBoardProps) {
+  const streak = liveJobStreak(jobs);
+  const left = jobs.jobs.filter((j) => j.done < j.goal).length;
+  const all = left === 0;
+  const next = OUTFITS.find((o) => o.stars > stars);
+  const head = all ? `${streak} day streak` : streak > 0 ? (away === 1 ? `Welcome back. ${streak} day streak` : `Keep your ${streak} day streak`) : 'All three: +1 star';
+  return (
+    <button type="button" className="jobsboard in right" style={{ '--i': 5 } as React.CSSProperties} data-all={all || undefined} onClick={onOpen} aria-label={`Today's jobs, ${3 - left} of 3 done. ${head}`}>
+      <span className="head">
+        <b>Today's jobs</b>
+        <small>
+          {streak > 0 && (
+            <span className="warm">
+              <FlameIcon />
+            </span>
+          )}
+          {head}
+        </small>
+      </span>
+      {jobs.jobs.map((j) => (
+        <span key={j.kind} className="job" data-done={j.done >= j.goal || undefined}>
+          <span className="what">
+            {j.done >= j.goal && <TickIcon />}
+            {j.text}
+          </span>
+          <b>{jobCount(j)}</b>
+          <span className="bar">
+            <i style={{ transform: `scaleX(${Math.min(1, j.done / j.goal)})` }} />
+          </span>
+        </span>
+      ))}
+      <span className="foot">
+        {all ? (
+          <>
+            New jobs in <time ref={soon} />
+          </>
+        ) : next ? (
+          <>
+            <StarIcon /> {stars}/{next.stars} for the {next.name} outfit
+          </>
+        ) : (
+          <>
+            <StarIcon /> {stars} stars
+          </>
+        )}
+      </span>
+    </button>
   );
 }

@@ -1,4 +1,4 @@
-import type { DailyJobs } from './jobs';
+import type { DailyJobs, JobNews } from './jobs';
 import type { DailyState } from './daily';
 import type { FriendList, Ping } from './Friends';
 import type { Lobby } from './Online';
@@ -187,6 +187,8 @@ export type GameEventMap = {
   friends: FriendList;
   ping: Ping;
   jobs: DailyJobs;
+  /** One of today's jobs was finished, on the mountain or in a race. */
+  jobDone: JobNews;
   daily: DailyState;
 };
 
